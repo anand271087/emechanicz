@@ -50,7 +50,7 @@ def _quotes_since(db, start: date) -> list[dict]:
     rows, offset = [], 0
     while True:
         page = (db.table("quotes")
-                .select("id, ref_no, subtotal, created_by, created_at, customers(company_name)")
+                .select("id, ref_no, subtotal, currency, created_by, created_at, customers(company_name)")
                 .gte("created_at", since).order("created_at", desc=True)
                 .range(offset, offset + PAGE - 1).execute().data)
         rows += page
@@ -63,6 +63,17 @@ def _money(v) -> float:
     return round(float(v or 0), 2)
 
 
+def _is_usd(q: dict) -> bool:
+    return (q.get("currency") or "INR") == "USD"
+
+
+def _sums(qs: list[dict]) -> tuple[float, float]:
+    """(INR total, USD total): currencies are never added together."""
+    inr = _money(sum(_money(q["subtotal"]) for q in qs if not _is_usd(q)))
+    usd = _money(sum(_money(q["subtotal"]) for q in qs if _is_usd(q)))
+    return inr, usd
+
+
 def build(db, period: str) -> dict:
     start, end = period_range(period, today_ist())
     quotes = [q for q in _quotes_since(db, start) if start <= _created_ist(q).date() <= end]
@@ -72,43 +83,50 @@ def build(db, period: str) -> dict:
         return {"id": q["id"], "ref_no": q["ref_no"],
                 "customer": (q.get("customers") or {}).get("company_name", ""),
                 "created_at": q["created_at"], "value": _money(q["subtotal"]),
+                "currency": "USD" if _is_usd(q) else "INR",
                 "created_by_name": creator_name(names, q.get("created_by"))}
 
     people: dict[str, list[dict]] = defaultdict(list)
-    customers: dict[str, list[float]] = defaultdict(list)
+    customers: dict[str, list[dict]] = defaultdict(list)
     for q in quotes:
         people[q.get("created_by") or ""].append(q)
-        customers[(q.get("customers") or {}).get("company_name") or "Unknown customer"].append(_money(q["subtotal"]))
+        customers[(q.get("customers") or {}).get("company_name") or "Unknown customer"].append(q)
 
-    by_person = sorted(
-        ({"user_id": uid, "name": creator_name(names, uid), "quotations": len(qs),
-          "value": _money(sum(_money(q["subtotal"]) for q in qs)),
-          "quotes": [brief(q) for q in sorted(qs, key=lambda q: q["created_at"], reverse=True)]}
-         for uid, qs in people.items()),
-        key=lambda p: (-p["quotations"], -p["value"], p["name"].lower()))
+    by_person = []
+    for uid, qs in people.items():
+        inr, usd = _sums(qs)
+        by_person.append({"user_id": uid, "name": creator_name(names, uid), "quotations": len(qs),
+                          "value": inr, "value_usd": usd,
+                          "quotes": [brief(q) for q in sorted(qs, key=lambda q: q["created_at"], reverse=True)]})
+    by_person.sort(key=lambda p: (-p["quotations"], -p["value"], -p["value_usd"], p["name"].lower()))
 
-    top_customers = sorted(({"name": n, "quotations": len(v), "value": _money(sum(v))} for n, v in customers.items()),
-                           key=lambda c: (-c["value"], c["name"].lower()))[:5]
+    top_customers = []
+    for name, qs in customers.items():
+        inr, usd = _sums(qs)
+        top_customers.append({"name": name, "quotations": len(qs), "value": inr, "value_usd": usd})
+    top_customers = sorted(top_customers, key=lambda c: (-c["value"], -c["value_usd"], c["name"].lower()))[:5]
 
     monthly = []
     if period == "year":
-        counts: dict[tuple[int, int], list[float]] = defaultdict(list)
+        by_month: dict[tuple[int, int], list[dict]] = defaultdict(list)
         for q in quotes:
             d = _created_ist(q)
-            counts[(d.year, d.month)].append(_money(q["subtotal"]))
+            by_month[(d.year, d.month)].append(q)
         y, m = start.year, start.month
         while (y, m) <= (end.year, end.month):
-            vals = counts.get((y, m), [])
+            qs = by_month.get((y, m), [])
+            inr, usd = _sums(qs)
             monthly.append({"month": f"{y}-{m:02d}", "label": MONTHS[m - 1],
-                            "quotations": len(vals), "value": _money(sum(vals))})
+                            "quotations": len(qs), "value": inr, "value_usd": usd})
             y, m = (y + 1, 1) if m == 12 else (y, m + 1)
 
-    total = _money(sum(_money(q["subtotal"]) for q in quotes))
+    inr_total, usd_total = _sums(quotes)
+    inr_count = sum(1 for q in quotes if not _is_usd(q))
     return {
         "period": period, "label": _label(period, start, end),
         "start": start.isoformat(), "end": end.isoformat(),
-        "totals": {"quotations": len(quotes), "value": total,
-                   "average": _money(total / len(quotes)) if quotes else 0},
+        "totals": {"quotations": len(quotes), "value": inr_total,
+                   "average": _money(inr_total / inr_count) if inr_count else 0, "value_usd": usd_total},
         "by_person": by_person,
         "top_customers": top_customers,
         "recent": [brief(q) for q in sorted(quotes, key=lambda q: q["created_at"], reverse=True)[:10]],

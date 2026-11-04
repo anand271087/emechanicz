@@ -77,7 +77,8 @@ def _row(body: QuoteIn, subtotal) -> dict:
         "ref_no": body.ref_no, "customer_id": body.customer_id, "kind_attn": body.kind_attn,
         "quote_date": body.quote_date.isoformat(), "issue_status": body.issue_status,
         "intro": body.intro, "terms": body.terms, "subtotal": float(subtotal),
-        "amount_in_words": amount_in_words(subtotal),
+        "amount_in_words": amount_in_words(subtotal, body.currency),
+        "format": body.format, "currency": body.currency, "details": body.details.model_dump(),
     }
 
 
@@ -138,7 +139,8 @@ def duplicate_quote(db, qid: str, user_id: str) -> dict:
     body = QuoteIn(
         ref_no=suggest_ref(db, today), customer_id=src["customer_id"], kind_attn=src.get("kind_attn", ""),
         quote_date=today, issue_status="1.1", intro=src.get("intro", ""),
-        terms=src["terms"],
+        terms=src["terms"], format=src.get("format") or "standard", currency=src.get("currency") or "INR",
+        details=src.get("details") or {},
         items=[QuoteItemIn(**{k: i[k] for k in ("sl_no", "description", "qty", "unit_price", "group_id")})
                for i in src["quote_items"]],
     )

@@ -118,22 +118,22 @@
         <td>{{ r.description | lines }}</td>
         {% if r.span >= 1 %}
         <td class="c"{% if r.span > 1 %} rowspan="{{ r.span }}"{% endif %}>{{ r.qty | qty }}</td>
-        <td class="r"{% if r.span > 1 %} rowspan="{{ r.span }}"{% endif %}>{{ r.unit_price | inr }}</td>
-        <td class="r"{% if r.span > 1 %} rowspan="{{ r.span }}"{% endif %}>{{ r.total | inr }}</td>
+        <td class="r"{% if r.span > 1 %} rowspan="{{ r.span }}"{% endif %}>{{ r.unit_price | money(cur) }}</td>
+        <td class="r"{% if r.span > 1 %} rowspan="{{ r.span }}"{% endif %}>{{ r.total | money(cur) }}</td>
         {% endif %}
       </tr>
       {% endfor %}
-      <tr class="grand"><td></td><td></td><td></td><td></td><td class="r">{{ q.subtotal | inr }}</td></tr>
+      <tr class="grand"><td></td><td></td><td></td><td></td><td class="r">{{ q.subtotal | money(cur) }}</td></tr>
     </tbody>
   </table>
 
-  <table class="words"><tr><td class="cur">INR</td><td>{{ q.amount_in_words }}</td></tr></table>
+  <table class="words"><tr><td class="cur">{{ cur }}</td><td>{{ q.amount_in_words }}</td></tr></table>
 
-  {% if q.terms %}
+  {% if terms %}
   <div class="terms">
     <h3>Terms and Conditions:</h3>
     <table>
-      {% for t in q.terms %}
+      {% for t in terms %}
       {% set lines = t.split("\n") %}
       <tr><td class="n">{{ loop.index }}</td><td>{{ lines[0] }}</td></tr>
       {% for extra in lines[1:] %}<tr><td class="n"></td><td class="extra">{{ extra }}</td></tr>{% endfor %}

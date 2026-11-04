@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.deps import CurrentUser, get_current_user, get_db
 from app.routers.documents import DOCX_TYPE
 from app.schemas.email import SendEmailIn
-from app.services.app_settings import get_setting
+from app.services.app_settings import document_company, get_setting
 from app.services.docx_gen import quote_docx
 from app.services.formatting import download_name
 from app.services.mailer import MailError, MailNotConfigured, send_mail
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api/v1/quotes", tags=["email"])
 def email_draft(qid: str, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     quote = fetch_quote(db, qid)
     customer = quote.get("customers") or {}
-    company = get_setting(db, "company")
+    company = document_company(db)
     attn = quote.get("kind_attn") or customer.get("contact_person") or "Sir/Madam"
     return {
         "to": [customer["email"]] if customer.get("email") else [],
@@ -35,7 +35,7 @@ def email_draft(qid: str, db=Depends(get_db), user: CurrentUser = Depends(get_cu
 def send_quote_email(qid: str, body: SendEmailIn, db=Depends(get_db),
                      user: CurrentUser = Depends(get_current_user)):
     quote = fetch_quote(db, qid)
-    company = get_setting(db, "company")
+    company = document_company(db)
     attachments = [(download_name(quote, "pdf"), quote_pdf(quote, company), "application/pdf")]
     if body.attach_docx:
         attachments.append((download_name(quote, "docx"), quote_docx(quote, company), DOCX_TYPE))

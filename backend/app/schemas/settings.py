@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.quote import DetailedFields
+
 
 class CompanySettings(BaseModel):
     name: str
@@ -20,7 +22,13 @@ class QuoteSeqSettings(BaseModel):
     seq: int = Field(ge=0)
 
 
+class DetailedDefaults(DetailedFields):
+    cover_address: str = ""
+    terms: list[str] = []
+
+
 SETTING_MODELS = {
+    "detailed_defaults": DetailedDefaults,
     "company": CompanySettings,
     "quote_seq": QuoteSeqSettings,
     "default_terms": list[str],

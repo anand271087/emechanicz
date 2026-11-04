@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quotation {{ q.ref_no }}</title>
+{% set money_cur = "USD" if cur == "USD" else "INR" %}
+{% set sym = "$" if cur == "USD" else "" %}
+{% set cur_word = "USD" if cur == "USD" else "Rupees" %}
+<style>
+  @font-face { font-family: "Carlito"; font-weight: 400; src: url("{{ static }}/fonts/Carlito-Regular.ttf"); }
+  @font-face { font-family: "Carlito"; font-weight: 700; src: url("{{ static }}/fonts/Carlito-Bold.ttf"); }
+
+  /* Letterhead: logo top-right and page numbers on every page. */
+  @page {
+    size: A4;
+    margin: 82pt 56pt 60pt 56pt;
+    @top-right { content: element(pageHeader); vertical-align: bottom; padding-bottom: 8pt; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font-family: "Carlito", Calibri, sans-serif;
+                    font-size: 9pt; color: #555; vertical-align: top; padding-top: 12pt; }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "Carlito", Calibri, "Segoe UI", Arial, sans-serif; font-size: 10.5pt; color: #000; line-height: 1.3; }
+  .page-header { position: running(pageHeader); text-align: right; }
+  .page-header img { width: 52pt; height: 49pt; }
+  .navy { color: #1F3864; }
+  p { margin: 0 0 8pt 0; }
+
+  .cover-top { display: flex; justify-content: space-between; align-items: flex-start; }
+  .cover-top h1 { margin: 30pt 0 0 0; font-size: 22pt; color: #2F5496; }
+  .cover-address { width: 190pt; font-size: 9.5pt; color: #2F5496; white-space: pre-line; line-height: 1.25; }
+  .prepared { margin-top: 56pt; font-size: 13pt; color: #2F5496; }
+  .project { margin-top: 26pt; font-size: 15pt; font-weight: 700; color: #2F5496; width: 300pt; letter-spacing: 0.3pt; }
+  .to { margin-top: 56pt; font-size: 14pt; font-weight: 700; color: #2F5496; line-height: 1.35; }
+  .refs { margin-top: 40pt; font-weight: 700; line-height: 1.45; }
+
+  h2 { font-size: 12pt; font-weight: 700; color: #1F3864; margin: 26pt 0 10pt 0; }
+  h2 span { text-decoration: underline; }
+  .intro p { text-align: justify; white-space: pre-line; }
+  .overview { white-space: pre-line; }
+  .break { page-break-before: always; }
+
+  table { border-collapse: collapse; }
+  .items { width: 100%; margin-top: 14pt; table-layout: fixed; }
+  .items th, .items td { border: 0.75pt solid #7f7f7f; padding: 4pt 5pt; vertical-align: middle; }
+  .items th { font-weight: 700; text-align: center; font-size: 11pt; }
+  .items td { text-align: center; }
+  .items td.desc { white-space: pre-line; }
+  .items .grand td { font-weight: 700; }
+  .items thead { display: table-header-group; }
+  .items tr { page-break-inside: avoid; }
+
+  ul.deliverables { margin: 4pt 0 0 0; padding-left: 50pt; }
+  ul.deliverables li { margin: 1pt 0; }
+
+  .terms td { vertical-align: top; padding: 1.5pt 0; }
+  .terms .n { width: 34pt; }
+  .block { margin: 2pt 0 10pt 34pt; }
+  .order { font-weight: 700; white-space: pre-line; margin-left: 70pt; }
+  .contact { margin: 10pt 0 0 70pt; font-weight: 700; line-height: 1.45; }
+  .bank h3 { font-size: 10.5pt; color: #1F3864; margin: 14pt 0 4pt 0; }
+  .bank ol { list-style: lower-alpha; margin: 0; padding-left: 60pt; }
+  .sign { margin-top: 16pt; page-break-inside: avoid; }
+  .sign p { margin: 0 0 10pt 0; }
+  .sign .note { margin-top: 38pt; font-family: "Times New Roman", serif; }
+
+  @media screen {
+    body { background: #fff; }
+    .sheet { position: relative; width: 210mm; min-height: 297mm; padding: 82pt 56pt 40pt 56pt; margin: 0 auto; }
+    .page-header { position: absolute; top: 25pt; right: 56pt; }
+    .break { margin-top: 30pt; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+<div class="page-header"><img src="{{ static }}/logo.png" alt="EMechanicz"></div>
+
+<div class="cover-top">
+  <h1>Quotation</h1>
+  <div class="cover-address">{{ c.detailed_cover_address }}</div>
+</div>
+<div class="prepared">Prepared for</div>
+<div class="project">{{ d.project_title | lines }}</div>
+<div class="to">{{ customer.company_name }},{% if q.kind_attn %}<br>Kind Attn: {{ q.kind_attn }}{% endif %}</div>
+<div class="refs">
+  ETS Ref No: {{ q.ref_no }}<br>
+  Issue Status: {{ q.issue_status }}<br>
+  Date: {{ q.quote_date | date }}
+</div>
+
+<h2>1. <span>Introduction</span></h2>
+<div class="intro">{% for para in (d.introduction or "").split("\n\n") if para.strip() %}<p>{{ para.strip() }}</p>{% endfor %}</div>
+
+<h2 class="break">2. <span>Overview of the proposal</span></h2>
+<div class="overview">{{ d.overview }}</div>
+
+<h2>3. <span>Price Details for Scope of Work:</span></h2>
+<table class="items">
+  <colgroup><col style="width:9%"><col style="width:49%"><col style="width:10%"><col style="width:16%"><col style="width:16%"></colgroup>
+  <thead>
+    <tr><th>Sl No</th><th>Description</th><th>Qty</th><th>Unit Price {{ cur_word }}</th><th>Total Price {{ cur_word }}</th></tr>
+  </thead>
+  <tbody>
+    {% for r in rows %}
+    <tr>
+      <td>{{ r.sl_no }}</td>
+      <td class="desc">{{ r.description }}</td>
+      {% if r.span >= 1 %}
+      <td{% if r.span > 1 %} rowspan="{{ r.span }}"{% endif %}>{{ r.qty | qty }}</td>
+      <td{% if r.span > 1 %} rowspan="{{ r.span }}"{% endif %}>{% if r.unit_price is not none %}{{ sym }}{{ r.unit_price | money(money_cur) }}{% endif %}</td>
+      <td{% if r.span > 1 %} rowspan="{{ r.span }}"{% endif %}>{% if r.total is not none %}{{ sym }}{{ r.total | money(money_cur) }}{% endif %}</td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+    {% if rows | length > 1 %}
+    <tr class="grand"><td></td><td>Total</td><td></td><td></td><td>{{ sym }}{{ q.subtotal | money(money_cur) }}</td></tr>
+    {% endif %}
+  </tbody>
+</table>
+
+{% if d.deliverables %}
+<h2>4. <span>List of Deliverables as per the specification of {{ customer.company_name }}:</span></h2>
+<ul class="deliverables">{% for x in d.deliverables if x.strip() %}<li>{{ x }}</li>{% endfor %}</ul>
+{% endif %}
+
+<h2>{{ 5 if d.deliverables else 4 }}. <span>Payment terms and conditions</span></h2>
+<table class="terms">
+  {% for t in terms %}<tr><td class="n">{{ loop.index }}.</td><td>{{ t | lines }}</td></tr>{% endfor %}
+</table>
+{% if d.order_address %}<div class="order">{{ d.order_address }}</div>{% endif %}
+{% for label, who in [("Sales", d.sales_contact), ("Technical", d.technical_contact)] if who and who.name %}
+<div class="contact">
+  Point of Contact for {{ label }}: {{ who.name }}<br>
+  {% if who.mobile %}Mobile: {{ who.mobile }}<br>{% endif %}
+  {% if who.email %}Email: {{ who.email }}{% endif %}
+</div>
+{% endfor %}
+{% if d.bank_details %}
+<div class="bank">
+  <h3>Our Bank Details:</h3>
+  <ol>{% for b in d.bank_details if b.strip() %}<li>{{ b }}</li>{% endfor %}</ol>
+</div>
+{% endif %}
+{% if d.terms_after %}
+<table class="terms" style="margin-top:10pt">
+  {% for t in d.terms_after if t.strip() %}<tr><td class="n">{{ terms | length + loop.index }}.</td><td>{{ t | lines }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+<div class="sign">
+  {% if d.closing %}<p>{{ d.closing }}</p>{% endif %}
+  <p>Signed for and on behalf of</p>
+  <p>For {{ c.signatory_name or c.name }}.</p>
+  <p>Authorized Signatory</p>
+  {% if c.system_generated_note %}<p class="note">{{ c.system_generated_note }}</p>{% endif %}
+</div>
+</div>
+</body>
+</html>

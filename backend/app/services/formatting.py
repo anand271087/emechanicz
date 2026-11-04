@@ -20,6 +20,13 @@ def inr(value) -> str:
     return f"{sign}{digits}.{dec}"
 
 
+def money(value, currency: str = "INR") -> str:
+    """Figure with grouping for the currency: Indian (21,38,000.00) for INR, western (2,138,000.00) for USD."""
+    if value is None:
+        return ""
+    return f"{float(value):,.2f}" if currency == "USD" else inr(value)
+
+
 def qty(value) -> str:
     if value is None:
         return ""

@@ -7,8 +7,8 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
-from app.services.formatting import ORDINAL_RE, format_date, inr, qty
-from app.services.pdf import STATIC_DIR
+from app.services.formatting import ORDINAL_RE, format_date, money, qty
+from app.services.pdf import STATIC_DIR, fill_placeholders
 from app.services.quote_layout import table_rows
 
 NAVY = RGBColor(0x17, 0x36, 0x5D)
@@ -108,6 +108,7 @@ def _intro(doc, quote: dict) -> None:
 
 
 def _items(doc, quote: dict) -> None:
+    cur = quote.get("currency") or "INR"
     rows = table_rows(quote.get("quote_items", []))
     t = doc.add_table(rows=len(rows) + 2, cols=5)
     t.style = "Table Grid"
@@ -122,17 +123,17 @@ def _items(doc, quote: dict) -> None:
         _write(t.cell(n, 1), r["description"])
         if r["span"] == 0:
             continue
-        for col, text, align in ((2, qty(r["qty"]), CENTER), (3, inr(r["unit_price"]), RIGHT),
-                                 (4, inr(r["total"]), RIGHT)):
+        for col, text, align in ((2, qty(r["qty"]), CENTER), (3, money(r["unit_price"], cur), RIGHT),
+                                 (4, money(r["total"], cur), RIGHT)):
             cell = t.cell(n, col)
             if r["span"] > 1:
                 cell = cell.merge(t.cell(n + r["span"] - 1, col))
             _write(cell, text, align)
-    _write(t.cell(len(rows) + 1, 4), inr(quote.get("subtotal")), RIGHT, bold=True)
+    _write(t.cell(len(rows) + 1, 4), money(quote.get("subtotal"), cur), RIGHT, bold=True)
 
     words = doc.add_table(rows=1, cols=2)
     _set_widths(words, [Pt(39), Pt(464)])
-    _write(words.cell(0, 0), "INR", CENTER)
+    _write(words.cell(0, 0), cur, CENTER)
     _write(words.cell(0, 1), quote.get("amount_in_words", ""))
 
 
@@ -188,6 +189,10 @@ def _page_footer(section, company: dict) -> None:
 
 
 def quote_docx(quote: dict, company: dict) -> bytes:
+    if quote.get("format") == "detailed":
+        from app.services.docx_detailed import detailed_docx
+        return detailed_docx(quote, company)
+    quote = {**quote, "terms": fill_placeholders(quote.get("terms") or [], quote)}
     doc = Document()
     section = doc.sections[0]
     section.page_width, section.page_height = Mm(210), Mm(297)

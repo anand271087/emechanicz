@@ -61,7 +61,7 @@ QUOTES = [
 def test_today_counts_by_india_date(monkeypatch):
     c, _ = setup(monkeypatch, QUOTES)
     d = dash(c, "today")
-    assert d["totals"] == {"quotations": 2, "value": 300000, "average": 150000}
+    assert d["totals"] == {"quotations": 2, "value": 300000, "average": 150000, "value_usd": 0}
     assert {p["name"]: p["quotations"] for p in d["by_person"]} == {"Admin": 1, "Ravi Kumar": 1}
 
 
@@ -89,8 +89,8 @@ def test_deleted_member_still_counted(monkeypatch):
 def test_top_customers_by_value(monkeypatch):
     c, _ = setup(monkeypatch, QUOTES)
     top = dash(c, "year")["top_customers"]
-    assert top == [{"name": "Yale Electronics", "quotations": 3, "value": 330000},
-                   {"name": "MaxEye Technologies", "quotations": 2, "value": 60000}]
+    assert top == [{"name": "Yale Electronics", "quotations": 3, "value": 330000, "value_usd": 0},
+                   {"name": "MaxEye Technologies", "quotations": 2, "value": 60000, "value_usd": 0}]
 
 
 def test_recent_lists_latest_ten_with_creator(monkeypatch):
@@ -113,7 +113,7 @@ def test_monthly_buckets_cover_fy_months_to_date(monkeypatch):
 def test_empty_period(monkeypatch):
     c, _ = setup(monkeypatch, [])
     d = dash(c, "today")
-    assert d["totals"] == {"quotations": 0, "value": 0, "average": 0}
+    assert d["totals"] == {"quotations": 0, "value": 0, "average": 0, "value_usd": 0}
     assert d["by_person"] == [] and d["recent"] == [] and d["top_customers"] == []
 
 
@@ -136,3 +136,15 @@ def test_unknown_period_rejected():
 def test_quote_list_shows_creator_name(monkeypatch):
     c, db = setup(monkeypatch, QUOTES[:1])
     assert c.get("/api/v1/quotes").json()[0]["created_by_name"] == "Ravi Kumar"
+
+
+def test_usd_quotes_are_totalled_separately(monkeypatch):
+    c, db = setup(monkeypatch, [("u-ravi", "c1", 100000, ist(2026, 9, 27)), ("u-ravi", "c2", 18090, ist(2026, 9, 27))])
+    db.tables["quotes"][1]["currency"] = "USD"
+    d = dash(c, "today")
+    assert d["totals"] == {"quotations": 2, "value": 100000, "average": 100000, "value_usd": 18090}
+    ravi = d["by_person"][0]
+    assert (ravi["quotations"], ravi["value"], ravi["value_usd"]) == (2, 100000, 18090)
+    assert {t["name"]: (t["value"], t["value_usd"]) for t in d["top_customers"]} == {
+        "Yale Electronics": (100000, 0), "MaxEye Technologies": (0, 18090)}
+    assert [r["currency"] for r in d["recent"]] == ["INR", "USD"] or [r["currency"] for r in d["recent"]] == ["USD", "INR"]

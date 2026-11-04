@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 
 from app.deps import get_current_user, get_db
-from app.services.app_settings import get_setting
+from app.services.app_settings import document_company
 from app.services.docx_gen import quote_docx
 from app.services.formatting import download_name
 from app.services.pdf import quote_pdf, render_quote_html
@@ -25,14 +25,14 @@ def preview_html(qid: str, request: Request, db=Depends(get_db)):
     scheme = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
     host = request.headers.get("x-forwarded-host", request.url.netloc)
     static_url = f"{scheme}://{host}/static"
-    return render_quote_html(fetch_quote(db, qid), get_setting(db, "company"), static_url)
+    return render_quote_html(fetch_quote(db, qid), document_company(db), static_url)
 
 
 @router.get("/{qid}/pdf")
 def download_pdf(qid: str, db=Depends(get_db)):
     quote = fetch_quote(db, qid)
     remember_descriptions(db, quote)
-    return _attachment(quote_pdf(quote, get_setting(db, "company")), "application/pdf",
+    return _attachment(quote_pdf(quote, document_company(db)), "application/pdf",
                        download_name(quote, "pdf"))
 
 
@@ -40,5 +40,5 @@ def download_pdf(qid: str, db=Depends(get_db)):
 def download_docx(qid: str, db=Depends(get_db)):
     quote = fetch_quote(db, qid)
     remember_descriptions(db, quote)
-    return _attachment(quote_docx(quote, get_setting(db, "company")), DOCX_TYPE,
+    return _attachment(quote_docx(quote, document_company(db)), DOCX_TYPE,
                        download_name(quote, "docx"))

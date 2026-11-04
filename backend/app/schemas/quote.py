@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -28,6 +29,30 @@ class QuoteItemIn(BaseModel):
         return self.qty is not None
 
 
+class Contact(BaseModel):
+    name: str = ""
+    mobile: str = ""
+    email: str = ""
+
+
+class DetailedFields(BaseModel):
+    """Sections only the Detailed (proposal) format prints. Text may use {customer}, {project}, {currency}."""
+    project_title: str = ""
+    introduction: str = ""
+    overview: str = ""
+    deliverables: list[str] = []
+    order_address: str = ""
+    sales_contact: Contact = Contact()
+    technical_contact: Contact = Contact()
+    bank_details: list[str] = []
+    terms_after: list[str] = []
+    closing: str = ""
+
+
+QuoteFormat = Literal["standard", "detailed"]
+Currency = Literal["INR", "USD"]
+
+
 class QuoteIn(BaseModel):
     ref_no: str
     customer_id: str
@@ -37,6 +62,9 @@ class QuoteIn(BaseModel):
     intro: str = ""
     terms: list[str] = []
     items: list[QuoteItemIn] = []
+    format: QuoteFormat = "standard"
+    currency: Currency = "INR"
+    details: DetailedFields = DetailedFields()
 
     @field_validator("ref_no")
     @classmethod
