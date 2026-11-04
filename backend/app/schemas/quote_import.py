@@ -2,7 +2,7 @@ from datetime import date
 
 from pydantic import BaseModel, field_validator
 
-from app.schemas.quote import QuoteItemIn
+from app.schemas.quote import Currency, DetailedFields, QuoteFormat, QuoteItemIn
 
 
 class ImportSaveIn(BaseModel):
@@ -15,6 +15,9 @@ class ImportSaveIn(BaseModel):
     terms: list[str] = []
     items: list[QuoteItemIn] = []
     owner_id: str | None = None
+    format: QuoteFormat = "standard"
+    currency: Currency = "INR"
+    details: DetailedFields = DetailedFields()
 
     @field_validator("customer_name", "ref_no")
     @classmethod

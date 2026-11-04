@@ -70,7 +70,8 @@ def save(db, body: ImportSaveIn, user: CurrentUser) -> dict:
 
     quote_in = QuoteIn(ref_no=body.ref_no, customer_id=customer["id"], kind_attn=body.kind_attn,
                        quote_date=body.quote_date, issue_status=body.issue_status or "1.1", intro=body.intro,
-                       terms=body.terms, items=body.items)
+                       terms=body.terms, items=body.items, format=body.format, currency=body.currency,
+                       details=body.details)
     # Imported quotations count on the dashboard on the date printed on them.
     created_at = datetime.combine(body.quote_date, time(12, 0), IST).astimezone(timezone.utc).isoformat()
     return quotes.create_quote(db, quote_in, owner, created_at=created_at, status="sent")

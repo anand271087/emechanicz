@@ -13,6 +13,8 @@ import tempfile
 from datetime import date, datetime
 from pathlib import Path
 
+from app.services.quote_reader_detailed import is_detailed, parse_detailed
+
 Cell = str | None
 Grid = list[list[Cell]]
 
@@ -27,7 +29,7 @@ def parse_number(value) -> float | None:
         return None
     if isinstance(value, (int, float)):
         return float(value)
-    text = re.sub(r"(?i)₹|rs\.?|inr|,|\s", "", str(value))
+    text = re.sub(r"(?i)₹|\$|rs\.?|inr|usd|,|\s", "", str(value))
     try:
         return float(text) if text else None
     except ValueError:
@@ -175,7 +177,7 @@ READERS = {".pdf": _from_pdf, ".xlsx": _from_xlsx, ".xls": _from_xls, ".docx": _
 _END = r"(?=\s*\||\s+(?:ETS\s+)?Ref\.?\s*No|\s+Kind\s+Attn|\s+Issue\s|\s+Date\s*:|$)"
 FIELDS = {
     "customer_name": re.compile(r"Customer\s*:+\s*(?:\|\s*)?(?P<v>.+?)" + _END, re.I),
-    "kind_attn": re.compile(r"Kind\s*Attn\.?\s*:+\s*(?:\|\s*)?(?P<v>.+?)" + _END, re.I),
+    "kind_attn": re.compile(r"Kind\s*A\S{0,3}n\.?\s*:+\s*(?:\|\s*)?(?P<v>.+?)" + _END, re.I),
     "ref_no": re.compile(r"Ref\.?\s*No\.?\s*:+\s*(?:\|\s*)?(?P<v>[A-Za-z0-9][A-Za-z0-9/._-]*)", re.I),
     "issue_status": re.compile(r"Issue\s*(?:Status|Ref|No)?\.?\s*:+\s*(?:\|\s*)?(?P<v>\d+(?:\.\d+)?)", re.I),
     "date": re.compile(r"\bDate\s*:+\s*(?:\|\s*)?(?P<v>\d{1,2}[./-]\d{1,2}[./-]\d{2,4})", re.I),
@@ -222,6 +224,9 @@ def _items(tables: list[Grid], continuations: bool = False) -> tuple[list[dict],
             first = next((c for c in row if c), "")
             if first.upper().startswith("INR") or re.match(r"terms", first, re.I):
                 break
+            if desc.strip().lower() == "total" and not sl:
+                total = parse_number(total_c)
+                break
             if not desc:
                 if desc is None and items:  # description merged downwards: nothing new
                     continue
@@ -245,6 +250,17 @@ def _items(tables: list[Grid], continuations: bool = False) -> tuple[list[dict],
                           "qty": qty, "unit_price": price, "join_above": join_above})
         return items, total, True
     return [], None, False
+
+
+def _currency(tables: list[Grid]) -> str:
+    """USD when the price headings or values say so (USD, $), otherwise INR."""
+    for grid in tables:
+        for h, header in enumerate(grid):
+            if _find_columns(header):
+                head = " ".join(c or "" for c in header).lower()
+                values = " ".join(c or "" for row in grid[h + 1:] for c in row)
+                return "USD" if "usd" in head or "dollar" in head or "$" in values else "INR"
+    return "INR"
 
 
 def _table_start(lines: list[str]) -> int:
@@ -287,7 +303,9 @@ def _terms(lines: list[str]) -> list[str]:
     return terms
 
 
-def _parse(lines: list[str], tables: list[Grid], continuations: bool = False) -> dict:
+def _parse(lines: list[str], tables: list[Grid], continuations: bool = False, source: str = "") -> dict:
+    detailed = is_detailed(lines)
+    extra = parse_detailed(lines, source) if detailed else None
     head = lines[:_table_start(lines)]
     found: dict[str, str] = {}
     for key, pattern in FIELDS.items():
@@ -297,6 +315,8 @@ def _parse(lines: list[str], tables: list[Grid], continuations: bool = False) ->
                 found[key] = m.group("v").strip(" .,|") if key != "customer_name" else m.group("v").strip(" ,|")
                 break
     customer = re.sub(r"\.{2,}", ".", found.get("customer_name", "")).strip()
+    if detailed and not customer:
+        customer = extra["customer_name"]
     quote_date = _parse_date(found.get("date", "")) or next((d for d in map(_parse_date, head) if d), None)
 
     items, printed_total, has_table = _items(tables, continuations)
@@ -313,14 +333,19 @@ def _parse(lines: list[str], tables: list[Grid], continuations: bool = False) ->
         warnings.append("No item table found")
     elif not items:
         warnings.append("The item table is empty")
+    if detailed:
+        warnings += extra["warnings"]
+    currency = _currency(tables)
+    sign = "$" if currency == "USD" else "₹"
     if printed_total is not None and abs(printed_total - computed) > 1:
-        warnings.append(f"Line items don't add up to the printed total (items ₹{computed:,.2f}, "
-                        f"printed ₹{printed_total:,.2f}). Check the rows.")
+        warnings.append(f"Line items don't add up to the printed total (items {sign}{computed:,.2f}, "
+                        f"printed {sign}{printed_total:,.2f}). Check the rows.")
 
     return {"customer_name": customer, "kind_attn": found.get("kind_attn", ""), "ref_no": found.get("ref_no", ""),
             "issue_status": found.get("issue_status", "1.1"), "quote_date": quote_date, "intro": _intro(head),
-            "items": items, "terms": _terms(lines), "printed_total": printed_total,
-            "computed_total": computed, "warnings": warnings}
+            "items": items, "terms": extra["terms"] if detailed else _terms(lines), "printed_total": printed_total,
+            "computed_total": computed, "warnings": warnings, "format": "detailed" if detailed else "standard",
+            "currency": currency, "details": extra["details"] if detailed else {}}
 
 
 def read_quote(filename: str, content: bytes) -> dict:
@@ -334,4 +359,4 @@ def read_quote(filename: str, content: bytes) -> dict:
         raise
     except Exception:
         raise ValueError("This file couldn't be opened. Check it opens normally on your computer, then try again.")
-    return _parse(lines, tables, continuations=ext == ".doc")
+    return _parse(lines, tables, continuations=ext == ".doc", source=ext)
