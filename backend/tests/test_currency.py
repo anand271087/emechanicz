@@ -22,3 +22,11 @@ def test_money_grouping_per_currency():
     assert money(2138000, "INR") == "21,38,000.00"
     assert money(2138000, "USD") == "2,138,000.00"
     assert money(None, "USD") == ""
+
+
+def test_amount_words_endpoint_takes_currency():
+    from tests.fakes import make_client
+    c, _ = make_client()
+    assert c.get("/api/v1/quotes/amount-words?amount=18090&currency=USD").json() == {"words": "Eighteen Thousand Ninety Only"}
+    assert c.get("/api/v1/quotes/amount-words?amount=100000").json() == {"words": "One Lakh Only"}
+    assert c.get("/api/v1/quotes/amount-words?amount=100000&currency=USD").json() == {"words": "One Hundred Thousand Only"}

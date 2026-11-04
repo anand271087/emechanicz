@@ -3,7 +3,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query
 
 from app.deps import CurrentUser, get_current_user, get_db
-from app.schemas.quote import QuoteIn
+from app.schemas.quote import Currency, QuoteIn
 from app.services import quotes as svc
 from app.services.amount_words import amount_in_words
 
@@ -17,8 +17,8 @@ def next_ref(on: date | None = Query(None, alias="date"), db=Depends(get_db)):
 
 
 @router.get("/amount-words")
-def words(amount: float):
-    return {"words": amount_in_words(amount)}
+def words(amount: float, currency: Currency = "INR"):
+    return {"words": amount_in_words(amount, currency)}
 
 
 @router.get("")
