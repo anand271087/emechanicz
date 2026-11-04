@@ -5,6 +5,7 @@ import { api, apiFetch, del, downloadFile, post } from "../../lib/api";
 import { formatDate, formatMoney } from "../../lib/inr";
 import type { Quote } from "../../lib/types";
 import { useLoad } from "../../lib/useLoad";
+import { margin } from "./bomLogic";
 import DocumentFrame from "./DocumentFrame";
 import SendEmailDialog from "./SendEmailDialog";
 
@@ -76,6 +77,13 @@ export default function QuotePreview() {
               <dt className="text-muted">Date</dt><dd>{formatDate(quote.quote_date)}</dd>
               <dt className="text-muted">Total</dt><dd className="font-semibold">{formatMoney(quote.subtotal, quote.currency)}</dd>
               <dt className="text-muted">Format</dt><dd>{quote.format === "detailed" ? "Detailed (proposal)" : "Standard"}</dd>
+              {quote.bom_total > 0 && (<>
+                <dt className="text-muted">BOM</dt><dd>{formatMoney(quote.bom_total, "INR")}{quote.show_bom ? ", printed" : ", not printed"}</dd>
+                {(() => { const m = margin(quote.subtotal, quote.bom_total, quote.currency); return m && (<>
+                  <dt className="text-muted">Margin</dt>
+                  <dd className={m.amount < 0 ? "text-danger" : "text-sent"}>{formatMoney(m.amount, "INR")} ({m.percent}%)</dd>
+                </>); })()}
+              </>)}
             </dl>
           </div>
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">

@@ -16,6 +16,32 @@ export interface QuoteItemIn {
   qty: number | null;
   unit_price: number | null;
   group_id: number | null;
+  ets_part_no?: string;
+  material_part_no?: string;
+  category?: string;
+}
+
+export interface BomRowIn {
+  sl_no: number;
+  ets_part_no: string;
+  description: string;
+  material_part_no: string;
+  qty: number | null;
+  unit_price: number | null;
+  category: string;
+}
+
+export interface BomRow extends BomRowIn {
+  total: number | null;
+}
+
+export interface Part {
+  id: string;
+  ets_part_no: string;
+  description: string;
+  material_part_no: string;
+  category: string;
+  unit_price: number | null;
 }
 
 export interface QuoteItem extends QuoteItemIn {
@@ -64,9 +90,13 @@ export interface QuoteIn {
   format: QuoteFormat;
   currency: Currency;
   details: DetailedFields;
+  bom: BomRowIn[];
+  show_bom: boolean;
 }
 
-export interface Quote extends Omit<QuoteIn, "items"> {
+export interface Quote extends Omit<QuoteIn, "items" | "bom"> {
+  bom: BomRow[];
+  bom_total: number;
   id: string;
   status: QuoteStatus;
   subtotal: number;

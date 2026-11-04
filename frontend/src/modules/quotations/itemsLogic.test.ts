@@ -10,8 +10,10 @@ const row = (description: string, qty = "", unit_price = "", joinAbove = false):
 describe("toApiItems", () => {
   it("numbers rows and nulls blank qty/price", () => {
     expect(toApiItems([row("Rack", "1", "75200"), row("Training")])).toEqual([
-      { sl_no: 1, description: "Rack", qty: 1, unit_price: 75200, group_id: null },
-      { sl_no: 2, description: "Training", qty: null, unit_price: null, group_id: null },
+      { sl_no: 1, description: "Rack", qty: 1, unit_price: 75200, group_id: null,
+        ets_part_no: "", material_part_no: "", category: "" },
+      { sl_no: 2, description: "Training", qty: null, unit_price: null, group_id: null,
+        ets_part_no: "", material_part_no: "", category: "" },
     ]);
   });
 
@@ -86,5 +88,15 @@ describe("validateRows", () => {
 
   it("does not allow the first row to join above", () => {
     expect(validateRows([row("A", "", "", true)])).toEqual(["Row 1 has no row above to share a price with"]);
+  });
+});
+
+describe("part details on price lines", () => {
+  it("are sent with each line and read back", () => {
+    const rows = [{ ...row("Rack", "1", "5"), partNo: "ETS-R1", materialNo: "RIT-8", category: "Mechanical" }];
+    const [item] = toApiItems(rows);
+    expect([item.ets_part_no, item.material_part_no, item.category]).toEqual(["ETS-R1", "RIT-8", "Mechanical"]);
+    const back = fromApiItems([{ ...item }]);
+    expect([back[0].partNo, back[0].materialNo, back[0].category]).toEqual(["ETS-R1", "RIT-8", "Mechanical"]);
   });
 });

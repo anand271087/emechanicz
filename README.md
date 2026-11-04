@@ -24,7 +24,7 @@ key cannot read or write any table.
 ## First-time setup
 
 1. **Database.** In the Supabase dashboard, open SQL Editor and run each file in
-   `supabase/migrations/` in order (`001_…`, `002_…`, `003_…`). It creates the tables and default
+   `supabase/migrations/` in order (`001_…` through `005_…`). It creates the tables and default
    settings (company details, terms, and quote numbering starting after ETS/P301).
 2. **Turn off public sign-ups.** Authentication → Sign In / Providers → turn off "Allow new users to
    sign up". Team members are added by an admin under Settings. (The API also rejects any account
@@ -113,6 +113,15 @@ overview, price table, deliverables, payment terms with order address, contacts,
 and is priced in **INR** or **USD**. New quotations start as Standard in INR. Detailed text defaults live in
 Settings → Defaults for Detailed quotations; `{customer}`, `{project}` and `{currency}` are filled in when the
 document is made. Dashboard totals never mix currencies: USD totals are shown beside the rupee figures.
+
+## Bill of Materials (BOM)
+
+Every quotation can have an optional BOM (ETS part number, description, material part no, quantity, unit
+price, total, category; prices always in INR). Rows with an ETS part number are remembered in a parts list
+and suggested as you type. A BOM can be uploaded from Excel (`frontend/public/bom-template.xlsx`). The builder
+and quote page show the BOM total and, for rupee quotations, the margin; the margin is never printed. Tick
+"Include the BOM in the quotation document" to print it as an annexure page. Price lines can also carry an
+ETS part no, material part no and category, printed as extra columns only when filled in.
 
 ## Uploading existing quotations
 

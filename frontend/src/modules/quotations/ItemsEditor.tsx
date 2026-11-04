@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Button, Input } from "../../components/ui";
 import DescriptionInput from "./DescriptionInput";
 import { formatINR, formatMoney, type Currency } from "../../lib/inr";
@@ -10,7 +11,10 @@ interface Props {
   currency?: Currency;
 }
 
+export const CATEGORY_LIST_ID = "category-suggestions";
+
 export default function ItemsEditor({ rows, onChange, words, currency = "INR" }: Props) {
+  const [showParts, setShowParts] = useState(() => rows.some((r) => r.partNo || r.materialNo || r.category));
   const update = (i: number, patch: Partial<Row>) =>
     onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const remove = (i: number) => {
@@ -29,6 +33,10 @@ export default function ItemsEditor({ rows, onChange, words, currency = "INR" }:
 
   return (
     <div>
+      <label className="flex items-center gap-2 border-b border-line px-3 py-2 text-sm text-muted">
+        <input type="checkbox" checked={showParts} onChange={(e) => setShowParts(e.target.checked)} className="size-4 accent-navy" />
+        Show ETS part no, material part no and category for each line (optional; printed only when filled in)
+      </label>
       <div className="hidden grid-cols-[2.5rem_1fr_5rem_8rem_8rem_5.5rem] gap-2 border-b border-line bg-fixture
         px-3 py-2 text-sm font-semibold text-navy md:grid">
         <span className="text-center">Sl.No.</span><span>Description</span><span className="text-center">Qty</span>
@@ -53,6 +61,16 @@ export default function ItemsEditor({ rows, onChange, words, currency = "INR" }:
                       onChange={(e) => update(i, { joinAbove: e.target.checked })} />
                     Share one price with the row above
                   </label>
+                )}
+                {showParts && (
+                  <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                    <Input aria-label={`Row ${i + 1} ETS part no`} placeholder="ETS part no" value={r.partNo ?? ""}
+                      onChange={(e) => update(i, { partNo: e.target.value })} />
+                    <Input aria-label={`Row ${i + 1} material part no`} placeholder="Material part no" value={r.materialNo ?? ""}
+                      onChange={(e) => update(i, { materialNo: e.target.value })} />
+                    <Input aria-label={`Row ${i + 1} category`} placeholder="Category" list={CATEGORY_LIST_ID}
+                      value={r.category ?? ""} onChange={(e) => update(i, { category: e.target.value })} />
+                  </div>
                 )}
               </div>
 

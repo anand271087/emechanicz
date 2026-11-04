@@ -8,11 +8,16 @@ export interface Row {
   unit_price: string;
   /** Shares one merged qty/price cell with the row above. */
   joinAbove: boolean;
+  /** Optional part details, printed as extra columns when any line has them. */
+  partNo?: string;
+  materialNo?: string;
+  category?: string;
 }
 
 let nextKey = 0;
 export const newRow = (partial: Partial<Row> = {}): Row => ({
-  key: `r${nextKey++}`, description: "", qty: "", unit_price: "", joinAbove: false, ...partial,
+  key: `r${nextKey++}`, description: "", qty: "", unit_price: "", joinAbove: false,
+  partNo: "", materialNo: "", category: "", ...partial,
 });
 
 const num = (s: string) => (s.trim() === "" ? null : Number(s));
@@ -36,6 +41,9 @@ export function toApiItems(rows: Row[]): QuoteItemIn[] {
     qty: num(r.qty),
     unit_price: num(r.unit_price),
     group_id: ids[i],
+    ets_part_no: (r.partNo ?? "").trim(),
+    material_part_no: (r.materialNo ?? "").trim(),
+    category: (r.category ?? "").trim(),
   }));
 }
 
@@ -47,6 +55,7 @@ export function fromApiItems(items: QuoteItemIn[]): Row[] {
       qty: it.qty === null ? "" : String(it.qty),
       unit_price: it.unit_price === null ? "" : String(it.unit_price),
       joinAbove: i > 0 && it.group_id !== null && it.group_id === sorted[i - 1].group_id,
+      partNo: it.ets_part_no ?? "", materialNo: it.material_part_no ?? "", category: it.category ?? "",
     }),
   );
 }

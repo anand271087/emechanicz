@@ -8,13 +8,15 @@ import type { AppSettings, Currency, Customer, Quote, QuoteFormat, QuoteIn } fro
 import CustomerForm from "../customers/CustomerForm";
 import { PaymentSection, ProposalSections } from "./DetailedSections";
 import { emptyDetails, switchFormat } from "./formatLogic";
-import ItemsEditor from "./ItemsEditor";
+import BomEditor from "./BomEditor";
+import { fromApiBom, toApiBom, type BomEditRow } from "./bomLogic";
+import ItemsEditor, { CATEGORY_LIST_ID } from "./ItemsEditor";
 import {
   financialYear, fromApiItems, newRow, subtotal, toApiItems, validateRows, type Row,
 } from "./itemsLogic";
 import TermsEditor from "./TermsEditor";
 
-type Form = Omit<QuoteIn, "items">;
+type Form = Omit<QuoteIn, "items" | "bom">;
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
@@ -34,6 +36,8 @@ export default function QuoteBuilder() {
   const [words, setWords] = useState("");
   const [addingCustomer, setAddingCustomer] = useState(false);
   const [refTouched, setRefTouched] = useState(false);
+  const [bom, setBom] = useState<BomEditRow[]>([]);
+  const [categories, setCategories] = useState<string[]>([]);
 
   useEffect(() => {
     (async () => {
@@ -43,17 +47,20 @@ export default function QuoteBuilder() {
         ]);
         setSettings(s);
         setCustomers(cs);
+        api<string[]>("/api/v1/parts/categories").then(setCategories).catch(() => setCategories([]));
         if (id) {
           const q = await api<Quote>(`/api/v1/quotes/${id}`);
           setForm({ ref_no: q.ref_no, customer_id: q.customer_id, kind_attn: q.kind_attn,
             quote_date: q.quote_date, issue_status: q.issue_status, intro: q.intro, terms: q.terms,
             format: q.format ?? "standard", currency: q.currency ?? "INR",
-            details: { ...emptyDetails(), ...(q.details ?? {}) } });
+            details: { ...emptyDetails(), ...(q.details ?? {}) }, show_bom: q.show_bom ?? false });
+          setBom(fromApiBom(q.bom ?? []));
           setRows(q.quote_items.length ? fromApiItems(q.quote_items) : [newRow()]);
         } else {
           const { ref_no } = await api<{ ref_no: string }>("/api/v1/quotes/next-ref");
           setForm({ ref_no, customer_id: "", kind_attn: "", quote_date: today(), issue_status: "1.1",
-            intro: s.default_intro, terms: s.default_terms, format: "standard", currency: "INR", details: emptyDetails() });
+            intro: s.default_intro, terms: s.default_terms, format: "standard", currency: "INR", details: emptyDetails(),
+            show_bom: false });
           setRows([newRow()]);
         }
       } catch (e) {
@@ -115,7 +122,8 @@ export default function QuoteBuilder() {
     if (problems.length) return;
     setSaving(true);
     try {
-      const body: QuoteIn = { ...form!, terms: form!.terms.filter((t) => t.trim()), items: toApiItems(rows) };
+      const body: QuoteIn = { ...form!, terms: form!.terms.filter((t) => t.trim()), items: toApiItems(rows),
+        bom: toApiBom(bom) };
       const saved = id
         ? await put<Quote>(`/api/v1/quotes/${id}`, body)
         : await post<Quote>("/api/v1/quotes", body);
@@ -218,6 +226,11 @@ export default function QuoteBuilder() {
           <ItemsEditor rows={rows} onChange={setRows} words={words} currency={currency} />
         </section>
 
+        <Panel title="Bill of Materials (optional)">
+          <BomEditor rows={bom} onChange={setBom} showBom={form.show_bom} onShowBomChange={(v) => set("show_bom", v)}
+            quoteTotal={total} currency={currency} />
+        </Panel>
+
         {detailed ? (
           <Panel title="5. Payment terms and conditions">
             <PaymentSection details={form.details} onChange={(d) => set("details", d)} terms={form.terms}
@@ -248,6 +261,8 @@ export default function QuoteBuilder() {
           <Button onClick={save} busy={saving}>Save and preview</Button>
         </div>
       </div>
+
+      <datalist id={CATEGORY_LIST_ID}>{categories.map((c) => <option key={c} value={c} />)}</datalist>
 
       <Modal open={addingCustomer} onClose={() => setAddingCustomer(false)} title="Add customer">
         {addingCustomer && (
