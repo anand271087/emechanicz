@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button, EmptyState, ErrorNote, Input, PageHeader, RefBlock, Spinner, useToast } from "../../components/ui";
 import { api, post } from "../../lib/api";
-import { formatDate, formatINR } from "../../lib/inr";
+import { formatDate, formatMoney } from "../../lib/inr";
 import type { Quote, QuoteSummary } from "../../lib/types";
 import { useLoad } from "../../lib/useLoad";
 
@@ -60,7 +60,7 @@ export default function QuoteList() {
                 <th className="px-4 py-2.5 font-semibold">Customer</th>
                 <th className="px-4 py-2.5 font-semibold">Date</th>
                 <th className="px-4 py-2.5 font-semibold">Created by</th>
-                <th className="px-4 py-2.5 text-right font-semibold">Total (INR)</th>
+                <th className="px-4 py-2.5 text-right font-semibold">Total</th>
                 <th className="px-4 py-2.5"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -71,7 +71,7 @@ export default function QuoteList() {
                   <td className="px-4 py-3 font-medium">{q.customers?.company_name}</td>
                   <td className="px-4 py-3 text-muted">{formatDate(q.quote_date)}</td>
                   <td className="px-4 py-3 text-muted">{q.created_by_name}</td>
-                  <td className="px-4 py-3 text-right font-semibold">{formatINR(q.subtotal)}</td>
+                  <td className="px-4 py-3 text-right font-semibold whitespace-nowrap">{formatMoney(q.subtotal, q.currency)}</td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     <Link to={`/quotes/${q.id}`} className="mr-4 font-medium text-navy hover:underline">Open</Link>
                     <button onClick={() => duplicate(q.id)} className="font-medium text-navy hover:underline">Duplicate</button>
@@ -89,7 +89,7 @@ export default function QuoteList() {
                   <p className="mt-2 font-semibold">{q.customers?.company_name}</p>
                   <div className="mt-0.5 flex justify-between text-sm text-muted">
                     <span>{formatDate(q.quote_date)}, by {q.created_by_name}</span>
-                    <span className="font-semibold text-ink">₹ {formatINR(q.subtotal)}</span>
+                    <span className="font-semibold text-ink">{formatMoney(q.subtotal, q.currency)}</span>
                   </div>
                 </Link>
               </li>

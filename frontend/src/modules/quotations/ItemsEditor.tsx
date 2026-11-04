@@ -1,15 +1,16 @@
 import { Button, Input } from "../../components/ui";
 import DescriptionInput from "./DescriptionInput";
-import { formatINR } from "../../lib/inr";
+import { formatINR, formatMoney, type Currency } from "../../lib/inr";
 import { newRow, rowTotal, subtotal, type Row } from "./itemsLogic";
 
 interface Props {
   rows: Row[];
   onChange: (rows: Row[]) => void;
   words: string;
+  currency?: Currency;
 }
 
-export default function ItemsEditor({ rows, onChange, words }: Props) {
+export default function ItemsEditor({ rows, onChange, words, currency = "INR" }: Props) {
   const update = (i: number, patch: Partial<Row>) =>
     onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const remove = (i: number) => {
@@ -68,7 +69,7 @@ export default function ItemsEditor({ rows, onChange, words }: Props) {
                 </label>
                 <div>
                   <span className="mb-0.5 block text-xs text-muted md:sr-only">Total</span>
-                  <p className="py-2 text-right font-semibold">{total === null ? "—" : formatINR(total)}</p>
+                  <p className="py-2 text-right font-semibold">{total === null ? "—" : currency === "USD" ? formatMoney(total, "USD").slice(2) : formatINR(total)}</p>
                 </div>
               </div>
 
@@ -86,8 +87,8 @@ export default function ItemsEditor({ rows, onChange, words }: Props) {
       <div className="flex flex-col gap-3 border-t border-line px-3 py-3 sm:flex-row sm:items-start sm:justify-between">
         <Button variant="secondary" onClick={() => onChange([...rows, newRow()])}>Add row</Button>
         <div className="text-right">
-          <p className="text-sm text-muted">Grand total (INR)</p>
-          <p className="text-2xl font-bold text-navy">{formatINR(subtotal(rows))}</p>
+          <p className="text-sm text-muted">Grand total ({currency})</p>
+          <p className="text-2xl font-bold text-navy">{formatMoney(subtotal(rows), currency)}</p>
           <p className="text-sm text-muted">{words}</p>
         </div>
       </div>

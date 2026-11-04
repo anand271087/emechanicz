@@ -3,7 +3,7 @@ import { Link, Navigate } from "react-router-dom";
 import { EmptyState, ErrorNote, PageHeader, Panel, RefBlock, Spinner } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { compactINR, formatDate, formatINR } from "../../lib/inr";
+import { compactINR, formatDate, formatINR, formatMoney } from "../../lib/inr";
 import type { DashboardData, DashboardPeriod, DashboardQuote } from "../../lib/types";
 import { useLoad } from "../../lib/useLoad";
 import MonthlyChart from "./MonthlyChart";
@@ -43,8 +43,13 @@ export default function Dashboard() {
         <div className={`space-y-5 transition-opacity ${loading ? "opacity-60" : ""}`}>
           <div className="grid gap-3 sm:grid-cols-3">
             <Stat label="Quotations created" value={String(data.totals.quotations)} />
-            <Stat label="Value quoted" value={compactINR(data.totals.value)} detail={`₹ ${formatINR(data.totals.value)}`} />
-            <Stat label="Average quotation" value={compactINR(data.totals.average)} detail={`₹ ${formatINR(data.totals.average)}`} />
+            {data.totals.value === 0 && data.totals.value_usd > 0 ? (
+              <Stat label="Value quoted" value={formatMoney(data.totals.value_usd, "USD")} detail="All in USD quotations" />
+            ) : (
+              <Stat label="Value quoted" value={compactINR(data.totals.value)}
+                detail={`₹ ${formatINR(data.totals.value)}${data.totals.value_usd ? `, plus ${formatMoney(data.totals.value_usd, "USD")} in USD quotations` : ""}`} />
+            )}
+            <Stat label="Average quotation (₹)" value={compactINR(data.totals.average)} detail={`₹ ${formatINR(data.totals.average)}`} />
           </div>
 
           {data.totals.quotations === 0 ? (
@@ -58,7 +63,7 @@ export default function Dashboard() {
                       <tr>
                         <th className="px-4 py-2.5 font-semibold">Team member</th>
                         <th className="px-4 py-2.5 text-right font-semibold">Quotations</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Value (INR)</th>
+                        <th className="px-4 py-2.5 text-right font-semibold">Value</th>
                         <th className="px-4 py-2.5"><span className="sr-only">Show quotations</span></th>
                       </tr>
                     </thead>
@@ -70,7 +75,7 @@ export default function Dashboard() {
                             <tr className="hover:bg-paper">
                               <td className="px-4 py-3 font-semibold">{p.name}</td>
                               <td className="px-4 py-3 text-right font-semibold">{p.quotations}</td>
-                              <td className="px-4 py-3 text-right">{formatINR(p.value)}</td>
+                              <td className="px-4 py-3 text-right"><Values inr={p.value} usd={p.value_usd} /></td>
                               <td className="px-4 py-3 text-right">
                                 <button onClick={() => setOpen(expanded ? null : p.user_id)} aria-expanded={expanded}
                                   className="text-sm font-medium text-navy hover:underline">
@@ -100,7 +105,7 @@ export default function Dashboard() {
                           <span className="block truncate font-medium">{c.name}</span>
                           <span className="text-sm text-muted">{c.quotations} {c.quotations === 1 ? "quotation" : "quotations"}</span>
                         </span>
-                        <span className="shrink-0 font-semibold">₹ {formatINR(c.value)}</span>
+                        <span className="shrink-0 font-semibold"><Values inr={c.value} usd={c.value_usd} /></span>
                       </li>
                     ))}
                   </ol>
@@ -120,6 +125,16 @@ export default function Dashboard() {
         </div>
       )}
     </>
+  );
+}
+
+/** Rupee and dollar totals, each on its own line; never added together. */
+function Values({ inr, usd }: { inr: number; usd: number }) {
+  return (
+    <span className="inline-flex flex-col items-end whitespace-nowrap">
+      {(inr > 0 || !usd) && <span>{formatMoney(inr, "INR")}</span>}
+      {usd > 0 && <span>{formatMoney(usd, "USD")}</span>}
+    </span>
   );
 }
 
@@ -145,7 +160,7 @@ function QuoteRows({ quotes, showCreator }: { quotes: DashboardQuote[]; showCrea
             </span>
             <span className="mt-1 flex items-baseline justify-between gap-3 text-sm">
               <span className="text-muted">{showCreator ? `${q.created_by_name}, ` : ""}{istDate(q.created_at)}</span>
-              <span className="font-semibold">₹ {formatINR(q.value)}</span>
+              <span className="font-semibold">{formatMoney(q.value, q.currency)}</span>
             </span>
           </Link>
         </li>

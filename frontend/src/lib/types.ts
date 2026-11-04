@@ -25,6 +25,33 @@ export interface QuoteItem extends QuoteItemIn {
 
 export type QuoteStatus = "draft" | "sent";
 
+export type QuoteFormat = "standard" | "detailed";
+export type Currency = "INR" | "USD";
+
+export interface Contact {
+  name: string;
+  mobile: string;
+  email: string;
+}
+
+export interface DetailedFields {
+  project_title: string;
+  introduction: string;
+  overview: string;
+  deliverables: string[];
+  order_address: string;
+  sales_contact: Contact;
+  technical_contact: Contact;
+  bank_details: string[];
+  terms_after: string[];
+  closing: string;
+}
+
+export interface DetailedDefaults extends DetailedFields {
+  cover_address: string;
+  terms: string[];
+}
+
 export interface QuoteIn {
   ref_no: string;
   customer_id: string;
@@ -34,6 +61,9 @@ export interface QuoteIn {
   intro: string;
   terms: string[];
   items: QuoteItemIn[];
+  format: QuoteFormat;
+  currency: Currency;
+  details: DetailedFields;
 }
 
 export interface Quote extends Omit<QuoteIn, "items"> {
@@ -74,6 +104,7 @@ export interface AppSettings {
   quote_seq: QuoteSeq;
   default_terms: string[];
   default_intro: string;
+  detailed_defaults?: DetailedDefaults;
 }
 
 export interface EmailDraft {
@@ -114,15 +145,17 @@ export interface DashboardQuote {
   customer: string;
   created_at: string;
   value: number;
+  currency: Currency;
   created_by_name: string;
 }
 
 export interface DashboardData {
   period: DashboardPeriod;
   label: string;
-  totals: { quotations: number; value: number; average: number };
-  by_person: { user_id: string; name: string; quotations: number; value: number; quotes: DashboardQuote[] }[];
-  top_customers: { name: string; quotations: number; value: number }[];
+  totals: { quotations: number; value: number; average: number; value_usd: number };
+  by_person: { user_id: string; name: string; quotations: number; value: number; value_usd: number;
+    quotes: DashboardQuote[] }[];
+  top_customers: { name: string; quotations: number; value: number; value_usd: number }[];
   recent: DashboardQuote[];
   monthly: { month: string; label: string; quotations: number; value: number }[];
 }
@@ -147,6 +180,9 @@ export interface ImportDraft {
   printed_total: number | null;
   computed_total: number;
   warnings: string[];
+  format: QuoteFormat;
+  currency: Currency;
+  details: Partial<DetailedFields>;
 }
 
 export interface ImportReadResult {

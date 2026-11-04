@@ -26,3 +26,14 @@ export function compactINR(value: number): string {
   }
   return `₹${Math.round(value)}`;
 }
+
+export type Currency = "INR" | "USD";
+
+/** Figure with its currency: ₹ 10,51,944.00 (Indian grouping) or $ 18,090.00 (western grouping). */
+export function formatMoney(value: number | null | undefined, currency: Currency = "INR"): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "";
+  if (currency === "USD") {
+    return `$ ${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  return `₹ ${formatINR(value)}`;
+}

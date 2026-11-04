@@ -3,8 +3,10 @@ import { Link, useNavigate } from "react-router-dom";
 import { Button, EmptyState, ErrorNote, Field, Input, PageHeader, Panel, Select, Textarea, useToast } from "../../components/ui";
 import { api, post, uploadFiles } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { formatINR } from "../../lib/inr";
-import type { AppUser, ImportReadResult, Quote } from "../../lib/types";
+import { formatMoney } from "../../lib/inr";
+import type { AppUser, Currency, DetailedFields, ImportReadResult, Quote, QuoteFormat } from "../../lib/types";
+import { PaymentSection, ProposalSections } from "./DetailedSections";
+import { emptyDetails } from "./formatLogic";
 import { draftRows, fileStatus, type FileStatus } from "./importLogic";
 import ItemsEditor from "./ItemsEditor";
 import { subtotal, toApiItems, validateRows, type Row } from "./itemsLogic";
@@ -25,7 +27,7 @@ interface Entry {
   result: ImportReadResult;
   status: FileStatus;
   form: { customer_name: string; kind_attn: string; ref_no: string; quote_date: string; issue_status: string;
-    intro: string; terms: string[] };
+    intro: string; terms: string[]; format: QuoteFormat; currency: Currency; details: DetailedFields };
   rows: Row[];
   errors: string[];
   savedId?: string;
@@ -40,6 +42,8 @@ function toEntry(result: ImportReadResult, n: number): Entry {
     form: {
       customer_name: d?.customer_name ?? "", kind_attn: d?.kind_attn ?? "", ref_no: d?.ref_no ?? "",
       quote_date: d?.quote_date ?? "", issue_status: d?.issue_status || "1.1", intro: d?.intro ?? "", terms: d?.terms ?? [],
+      format: d?.format ?? "standard", currency: d?.currency ?? "INR",
+      details: { ...emptyDetails(), ...(d?.details ?? {}) },
     },
     rows: d ? draftRows(d.items) : [],
     errors: [],
@@ -178,7 +182,8 @@ function EntryCard({ entry, onChange, onSave }:
   const { result, status, form, rows } = entry;
   const d = result.draft;
   const s = STATUS[status];
-  const set = (k: keyof Entry["form"], v: string | string[]) => onChange({ form: { ...form, [k]: v } });
+  const set = <K extends keyof Entry["form"]>(k: K, v: Entry["form"][K]) => onChange({ form: { ...form, [k]: v } });
+  const detailed = form.format === "detailed";
   const total = subtotal(rows);
   const mismatch = d?.printed_total != null && Math.abs(d.printed_total - total) > 1;
   const editable = status !== "saved" && status !== "error";
@@ -190,7 +195,7 @@ function EntryCard({ entry, onChange, onSave }:
         <span className="min-w-0 flex-1">
           <span className="block truncate font-semibold">{form.ref_no || result.filename}</span>
           <span className="block truncate text-sm text-muted">
-            {d ? `${form.customer_name || "No customer"}, ₹ ${formatINR(total)}` : result.error}
+            {d ? `${form.customer_name || "No customer"}, ${formatMoney(total, form.currency)}${detailed ? ", Detailed proposal" : ""}` : result.error}
           </span>
         </span>
         <span className="flex gap-3 text-sm font-medium">
@@ -232,23 +237,55 @@ function EntryCard({ entry, onChange, onSave }:
             <Field label="Issue status">
               {(id) => <Input id={id} value={form.issue_status} onChange={(e) => set("issue_status", e.target.value)} />}
             </Field>
-            <Field label="Opening lines" className="md:col-span-3">
-              {(id) => <Textarea id={id} rows={2} value={form.intro} onChange={(e) => set("intro", e.target.value)} />}
+            <Field label="Format">
+              {(id) => (
+                <Select id={id} value={form.format} onChange={(e) => set("format", e.target.value as QuoteFormat)}>
+                  <option value="standard">Standard (1 page)</option>
+                  <option value="detailed">Detailed (proposal)</option>
+                </Select>
+              )}
             </Field>
+            <Field label="Currency">
+              {(id) => (
+                <Select id={id} value={form.currency} onChange={(e) => set("currency", e.target.value as Currency)}>
+                  <option value="INR">₹ INR</option>
+                  <option value="USD">$ USD</option>
+                </Select>
+              )}
+            </Field>
+            {!detailed && (
+              <Field label="Opening lines" className="md:col-span-3">
+                {(id) => <Textarea id={id} rows={2} value={form.intro} onChange={(e) => set("intro", e.target.value)} />}
+              </Field>
+            )}
           </div>
+          {detailed && (
+            <div className="rounded-md border border-line p-3">
+              <p className="mb-3 font-semibold text-navy">Proposal</p>
+              <ProposalSections details={form.details} onChange={(v) => set("details", v)} />
+            </div>
+          )}
           <section className="overflow-hidden rounded-md border border-line">
-            <ItemsEditor rows={rows} onChange={(r) => onChange({ rows: r })} words="" />
+            <ItemsEditor rows={rows} onChange={(r) => onChange({ rows: r })} words="" currency={form.currency} />
           </section>
           {d.printed_total != null && (
             <p className={`text-sm ${mismatch ? "font-semibold text-danger" : "text-muted"}`}>
-              Total printed on the file: ₹ {formatINR(d.printed_total)}
+              Total printed on the file: {formatMoney(d.printed_total, form.currency)}
               {mismatch ? ". The items above add up to a different amount." : ", matches the items."}
             </p>
           )}
-          <div>
-            <p className="mb-2 text-sm font-medium text-muted">Terms and conditions</p>
-            <TermsEditor terms={form.terms} onChange={(t) => set("terms", t)} onReset={() => set("terms", d.terms)} />
-          </div>
+          {detailed ? (
+            <div className="rounded-md border border-line p-3">
+              <p className="mb-3 font-semibold text-navy">Payment terms and conditions</p>
+              <PaymentSection details={form.details} onChange={(v) => set("details", v)} terms={form.terms}
+                onTermsChange={(t) => set("terms", t)} onResetTerms={() => set("terms", d.terms)} />
+            </div>
+          ) : (
+            <div>
+              <p className="mb-2 text-sm font-medium text-muted">Terms and conditions</p>
+              <TermsEditor terms={form.terms} onChange={(t) => set("terms", t)} onReset={() => set("terms", d.terms)} />
+            </div>
+          )}
           {entry.errors.length > 0 && (
             <div role="alert" className="space-y-1 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">
               {entry.errors.map((m) => <p key={m}>{m}</p>)}

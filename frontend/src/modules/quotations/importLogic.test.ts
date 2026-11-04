@@ -5,6 +5,7 @@ import { draftRows, fileStatus } from "./importLogic";
 const draft = {
   customer_name: "Yale", kind_attn: "Mr J", ref_no: "ETS/SS10/26-27", issue_status: "1.1", quote_date: "2026-05-23",
   intro: "", terms: [], printed_total: 100, computed_total: 100, warnings: [],
+  format: "standard" as const, currency: "INR" as const, details: {},
   items: [{ sl_no: 1, description: "Rack", qty: 1, unit_price: 100, join_above: false },
           { sl_no: 2, description: "Labview", qty: null, unit_price: null, join_above: true }],
 };

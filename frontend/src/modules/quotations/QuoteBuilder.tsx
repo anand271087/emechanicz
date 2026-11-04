@@ -4,8 +4,10 @@ import {
   Button, ErrorNote, Field, Input, Modal, PageHeader, Panel, Select, Spinner, Textarea, useToast,
 } from "../../components/ui";
 import { api, ApiError, post, put } from "../../lib/api";
-import type { AppSettings, Customer, Quote, QuoteIn } from "../../lib/types";
+import type { AppSettings, Currency, Customer, Quote, QuoteFormat, QuoteIn } from "../../lib/types";
 import CustomerForm from "../customers/CustomerForm";
+import { PaymentSection, ProposalSections } from "./DetailedSections";
+import { emptyDetails, switchFormat } from "./formatLogic";
 import ItemsEditor from "./ItemsEditor";
 import {
   financialYear, fromApiItems, newRow, subtotal, toApiItems, validateRows, type Row,
@@ -44,12 +46,14 @@ export default function QuoteBuilder() {
         if (id) {
           const q = await api<Quote>(`/api/v1/quotes/${id}`);
           setForm({ ref_no: q.ref_no, customer_id: q.customer_id, kind_attn: q.kind_attn,
-            quote_date: q.quote_date, issue_status: q.issue_status, intro: q.intro, terms: q.terms });
+            quote_date: q.quote_date, issue_status: q.issue_status, intro: q.intro, terms: q.terms,
+            format: q.format ?? "standard", currency: q.currency ?? "INR",
+            details: { ...emptyDetails(), ...(q.details ?? {}) } });
           setRows(q.quote_items.length ? fromApiItems(q.quote_items) : [newRow()]);
         } else {
           const { ref_no } = await api<{ ref_no: string }>("/api/v1/quotes/next-ref");
           setForm({ ref_no, customer_id: "", kind_attn: "", quote_date: today(), issue_status: "1.1",
-            intro: s.default_intro, terms: s.default_terms });
+            intro: s.default_intro, terms: s.default_terms, format: "standard", currency: "INR", details: emptyDetails() });
           setRows([newRow()]);
         }
       } catch (e) {
@@ -59,18 +63,26 @@ export default function QuoteBuilder() {
   }, [id]);
 
   const total = subtotal(rows);
+  const currency: Currency = form?.currency ?? "INR";
   useEffect(() => {
     const t = setTimeout(() => {
-      api<{ words: string }>(`/api/v1/quotes/amount-words?amount=${total}`)
-        .then((r) => setWords(`INR ${r.words}`)).catch(() => setWords(""));
+      api<{ words: string }>(`/api/v1/quotes/amount-words?amount=${total}&currency=${currency}`)
+        .then((r) => setWords(`${currency} ${r.words}`)).catch(() => setWords(""));
     }, 300);
     return () => clearTimeout(t);
-  }, [total]);
+  }, [total, currency]);
 
   if (loadError) return <ErrorNote message={loadError} />;
   if (!form || !settings) return <Spinner />;
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm({ ...form, [k]: v });
+  const detailed = form.format === "detailed";
+
+  function changeFormat(to: QuoteFormat) {
+    const next = switchFormat({ terms: form!.terms, details: form!.details }, to, settings!.default_terms,
+      settings!.detailed_defaults);
+    setForm({ ...form!, format: to, ...next });
+  }
 
   async function changeDate(quote_date: string) {
     setForm({ ...form!, quote_date });
@@ -162,25 +174,62 @@ export default function QuoteBuilder() {
                   onChange={(e) => set("issue_status", e.target.value)} />}
               </Field>
             </div>
-            <Field label="Opening lines" className="md:col-span-2"
-              hint="Printed above the item table. Leave empty to skip.">
-              {(fid) => <Textarea id={fid} rows={2} value={form.intro} onChange={(e) => set("intro", e.target.value)} />}
-            </Field>
+            <div className="flex flex-wrap items-end gap-4 md:col-span-2">
+              <div>
+                <p className="mb-1 text-sm font-medium text-muted">Format</p>
+                <div className="inline-flex gap-1 rounded-md border border-line bg-white p-1" role="group" aria-label="Format">
+                  {(["standard", "detailed"] as const).map((f) => (
+                    <button key={f} type="button" onClick={() => changeFormat(f)} aria-pressed={form.format === f}
+                      className={`rounded px-3 py-1.5 text-sm font-medium ${form.format === f ? "bg-navy text-white" : "text-muted hover:text-navy"}`}>
+                      {f === "standard" ? "Standard (1 page)" : "Detailed (proposal)"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <Field label="Currency" className="w-40">
+                {(fid) => (
+                  <Select id={fid} value={form.currency} onChange={(e) => set("currency", e.target.value as Currency)}>
+                    <option value="INR">₹ INR</option>
+                    <option value="USD">$ USD</option>
+                  </Select>
+                )}
+              </Field>
+            </div>
+            {!detailed && (
+              <Field label="Opening lines" className="md:col-span-2"
+                hint="Printed above the item table. Leave empty to skip.">
+                {(fid) => <Textarea id={fid} rows={2} value={form.intro} onChange={(e) => set("intro", e.target.value)} />}
+              </Field>
+            )}
           </div>
         </Panel>
+
+        {detailed && (
+          <Panel title="Proposal">
+            <ProposalSections details={form.details} onChange={(d) => set("details", d)} />
+          </Panel>
+        )}
 
         <section className="overflow-hidden rounded-lg border border-line bg-white">
           <header className="border-b border-line px-4 py-2.5">
             <h2 className="font-semibold text-navy">Items</h2>
             <p className="text-sm text-muted">Leave qty and price blank for a description-only row.</p>
           </header>
-          <ItemsEditor rows={rows} onChange={setRows} words={words} />
+          <ItemsEditor rows={rows} onChange={setRows} words={words} currency={currency} />
         </section>
 
-        <Panel title="Terms and conditions">
-          <TermsEditor terms={form.terms} onChange={(t) => set("terms", t)}
-            onReset={() => set("terms", settings.default_terms)} />
-        </Panel>
+        {detailed ? (
+          <Panel title="5. Payment terms and conditions">
+            <PaymentSection details={form.details} onChange={(d) => set("details", d)} terms={form.terms}
+              onTermsChange={(t) => set("terms", t)}
+              onResetTerms={settings.detailed_defaults ? () => set("terms", settings.detailed_defaults!.terms) : undefined} />
+          </Panel>
+        ) : (
+          <Panel title="Terms and conditions">
+            <TermsEditor terms={form.terms} onChange={(t) => set("terms", t)}
+              onReset={() => set("terms", settings.default_terms)} />
+          </Panel>
+        )}
 
         {errors.length > 0 && (
           <div role="alert" className="space-y-1 rounded-md bg-danger-soft px-4 py-3 text-sm text-danger">

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, ErrorNote, RefBlock, Spinner, useToast } from "../../components/ui";
 import { api, apiFetch, del, downloadFile, post } from "../../lib/api";
-import { formatDate, formatINR } from "../../lib/inr";
+import { formatDate, formatMoney } from "../../lib/inr";
 import type { Quote } from "../../lib/types";
 import { useLoad } from "../../lib/useLoad";
 import DocumentFrame from "./DocumentFrame";
@@ -74,7 +74,8 @@ export default function QuotePreview() {
             <p className="mt-2 text-lg font-semibold text-navy">{quote.customers?.company_name}</p>
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-sm">
               <dt className="text-muted">Date</dt><dd>{formatDate(quote.quote_date)}</dd>
-              <dt className="text-muted">Total</dt><dd className="font-semibold">₹ {formatINR(quote.subtotal)}</dd>
+              <dt className="text-muted">Total</dt><dd className="font-semibold">{formatMoney(quote.subtotal, quote.currency)}</dd>
+              <dt className="text-muted">Format</dt><dd>{quote.format === "detailed" ? "Detailed (proposal)" : "Standard"}</dd>
             </dl>
           </div>
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">

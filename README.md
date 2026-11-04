@@ -106,6 +106,14 @@ The Items page can add items one at a time or upload an Excel list (`frontend/pu
 uploads only append, skipping items already in the list (any upper/lower case), repeats and blank rows.
 Typos can be fixed or removed there too.
 
+## Quotation formats and currency
+
+Each quotation is **Standard** (the one-page layout) or **Detailed** (a 3-page proposal: cover, introduction,
+overview, price table, deliverables, payment terms with order address, contacts, bank details and closing),
+and is priced in **INR** or **USD**. New quotations start as Standard in INR. Detailed text defaults live in
+Settings → Defaults for Detailed quotations; `{customer}`, `{project}` and `{currency}` are filled in when the
+document is made. Dashboard totals never mix currencies: USD totals are shown beside the rupee figures.
+
 ## Uploading existing quotations
 
 Quotations → Upload quotations reads old quotations from PDF, Excel (.xlsx, .xls) or Word (.docx, .doc)

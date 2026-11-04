@@ -3,8 +3,10 @@ import { Button, ErrorNote, Field, Input, Modal, PageHeader, Panel, Select, Spin
 import { api, post, put } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { supabase } from "../../lib/supabase";
-import type { AppSettings, AppUser, CompanySettings, QuoteSeq } from "../../lib/types";
+import type { AppSettings, AppUser, CompanySettings, DetailedDefaults, QuoteSeq } from "../../lib/types";
 import { useLoad } from "../../lib/useLoad";
+import { PaymentSection, ProposalSections } from "../quotations/DetailedSections";
+import { emptyDetails } from "../quotations/formatLogic";
 import TermsEditor from "../quotations/TermsEditor";
 
 export default function Settings() {
@@ -21,6 +23,7 @@ export default function Settings() {
             <CompanyForm initial={data.company} onSaved={reload} />
             <NumberingForm initial={data.quote_seq} onSaved={reload} />
             <DefaultsForm intro={data.default_intro} terms={data.default_terms} onSaved={reload} />
+            <DetailedDefaultsForm initial={data.detailed_defaults} onSaved={reload} />
             <Users />
           </>
         ))}
@@ -166,6 +169,31 @@ function DefaultsForm({ intro, terms, onSaved }: { intro: string; terms: string[
       </Field>
       <p className="text-sm font-medium text-muted">Terms and conditions</p>
       <TermsEditor terms={termList} onChange={setTermList} onReset={() => setTermList(terms)} />
+    </FormPanel>
+  );
+}
+
+function DetailedDefaultsForm({ initial, onSaved }: { initial?: DetailedDefaults; onSaved: () => void }) {
+  const [form, setForm] = useState<DetailedDefaults>({
+    ...emptyDetails(), cover_address: "", terms: [], ...(initial ?? {}),
+  });
+  const { busy, error, save } = useSave("Detailed defaults", onSaved);
+  const { cover_address, terms, ...details } = form;
+  return (
+    <FormPanel title="Defaults for Detailed (proposal) quotations" busy={busy} error={error}
+      submitLabel="Save Detailed defaults"
+      onSubmit={() => save(() => put("/api/v1/settings/detailed_defaults", { value: form }))}>
+      <p className="text-sm text-muted">
+        Copied into each new Detailed quotation, where they can still be changed. {"{customer}"}, {"{project}"} and
+        {" {currency}"} are filled in automatically.
+      </p>
+      <Field label="Company address on the cover">
+        {(id) => <Textarea id={id} rows={4} value={cover_address} onChange={(e) => setForm({ ...form, cover_address: e.target.value })} />}
+      </Field>
+      <ProposalSections hideProject details={details} onChange={(d) => setForm({ ...form, ...d })} />
+      <p className="text-sm font-medium text-muted">5. Payment terms and conditions</p>
+      <PaymentSection details={details} onChange={(d) => setForm({ ...form, ...d })} terms={terms}
+        onTermsChange={(t) => setForm({ ...form, terms: t })} />
     </FormPanel>
   );
 }
