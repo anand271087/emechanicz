@@ -7,9 +7,9 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
-from app.services.docx_gen import CENTER, LEFT, RIGHT, _borders, _page_header, _para, _set_widths, _write
+from app.services.docx_gen import CENTER, LEFT, RIGHT, _borders, _page_header, _para, _set_widths, _write, bom_annexure
 from app.services.formatting import format_date, money, qty
-from app.services.pdf import fill_placeholders
+from app.services.pdf import fill_placeholders, part_columns
 from app.services.quote_layout import table_rows
 
 BLUE = RGBColor(0x2F, 0x54, 0x96)
@@ -89,22 +89,27 @@ def _price_table(doc, quote: dict) -> None:
     cur = quote.get("currency") or "INR"
     sym, word = ("$", "USD") if cur == "USD" else ("", "Rupees")
     rows = table_rows(quote.get("quote_items", []))
+    parts_cols = part_columns(quote.get("quote_items", []))
+    k = len(parts_cols)
     extra = 1 if len(rows) > 1 else 0
-    t = doc.add_table(rows=len(rows) + 1 + extra, cols=5)
+    t = doc.add_table(rows=len(rows) + 1 + extra, cols=5 + k)
     t.style = "Table Grid"
     _borders(t)
-    _set_widths(t, COLS)
-    for i, h in enumerate(["Sl No", "Description", "Qty", f"Unit Price {word}", f"Total Price {word}"]):
+    _set_widths(t, [COLS[0], Pt(236 - 54 * k), *[Pt(54)] * k, *COLS[2:]])
+    headings = ["Sl No", "Description", *[label for _, label in parts_cols], "Qty", f"Unit Price {word}", f"Total Price {word}"]
+    for i, h in enumerate(headings):
         _write(t.cell(0, i), h, CENTER, bold=True)
     for n, r in enumerate(rows, start=1):
         _write(t.cell(n, 0), str(r["sl_no"]), CENTER)
         _write(t.cell(n, 1), r["description"], CENTER)
+        for j, (key, _) in enumerate(parts_cols):
+            _write(t.cell(n, 2 + j), r.get(key) or "", CENTER)
         if r["span"] == 0:
             continue
         values = (qty(r["qty"]),
                   f"{sym}{money(r['unit_price'], cur)}" if r["unit_price"] is not None else "",
                   f"{sym}{money(r['total'], cur)}" if r["total"] is not None else "")
-        for col, text in zip((2, 3, 4), values):
+        for col, text in zip((2 + k, 3 + k, 4 + k), values):
             cell = t.cell(n, col)
             if r["span"] > 1:
                 cell = cell.merge(t.cell(n + r["span"] - 1, col))
@@ -112,7 +117,7 @@ def _price_table(doc, quote: dict) -> None:
     if extra:
         last = len(rows) + 1
         _write(t.cell(last, 1), "Total", CENTER, bold=True)
-        _write(t.cell(last, 4), f"{sym}{money(quote.get('subtotal'), cur)}", CENTER, bold=True)
+        _write(t.cell(last, 4 + k), f"{sym}{money(quote.get('subtotal'), cur)}", CENTER, bold=True)
 
 
 def _numbered(doc, items: list[str], start: int) -> None:
@@ -185,6 +190,7 @@ def detailed_docx(quote: dict, company: dict) -> bytes:
     _text(doc, "Authorized Signatory", space_after=30)
     if company.get("system_generated_note"):
         _text(doc, company["system_generated_note"])
+    bom_annexure(doc, quote)
 
     buf = io.BytesIO()
     doc.save(buf)

@@ -1,0 +1,35 @@
+{# Bill of Materials annexure, shared by both quotation formats. Prices are always INR; the margin is never printed. #}
+{% if q.show_bom and q.bom %}
+<style>
+  .bom-annexure { page-break-before: always; }
+  .bom-annexure h2 { font-size: 12pt; font-weight: 700; color: #1F3864; margin: 0 0 10pt 0; }
+  .bom-annexure table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 9pt; }
+  .bom-annexure th, .bom-annexure td { border: 0.75pt solid #7f7f7f; padding: 3pt 4pt; vertical-align: middle; }
+  .bom-annexure th { background: #A6C9EC; font-weight: 700; text-align: center; }
+  .bom-annexure thead { display: table-header-group; }
+  .bom-annexure tr { page-break-inside: avoid; }
+  .bom-annexure .c { text-align: center; }
+  .bom-annexure .r { text-align: right; white-space: nowrap; }
+  .bom-annexure .total td { font-weight: 700; }
+</style>
+<div class="bom-annexure">
+  <h2>Annexure: Bill of Materials</h2>
+  <table>
+    <colgroup><col style="width:6%"><col style="width:13%"><col style="width:27%"><col style="width:14%">
+      <col style="width:11%"><col style="width:7%"><col style="width:11%"><col style="width:11%"></colgroup>
+    <thead>
+      <tr><th>Sl No</th><th>ETS Part No</th><th>Description</th><th>Material Part No</th><th>Category</th>
+        <th>Qty</th><th>Unit Price (INR)</th><th>Total (INR)</th></tr>
+    </thead>
+    <tbody>
+      {% for b in q.bom %}
+      <tr><td class="c">{{ b.sl_no }}</td><td>{{ b.ets_part_no }}</td><td>{{ b.description }}</td>
+        <td>{{ b.material_part_no }}</td><td>{{ b.category }}</td><td class="c">{{ b.qty | qty }}</td>
+        <td class="r">{{ b.unit_price | money("INR") }}</td><td class="r">{{ b.total | money("INR") }}</td></tr>
+      {% endfor %}
+      <tr class="total"><td></td><td></td><td>BOM Total</td><td></td><td></td><td></td><td></td>
+        <td class="r">{{ (q.bom_total or 0) | money("INR") }}</td></tr>
+    </tbody>
+  </table>
+</div>
+{% endif %}

@@ -41,12 +41,21 @@ def fill_placeholders(value, quote: dict):
     return value
 
 
+PART_COLUMNS = (("ets_part_no", "ETS Part No"), ("material_part_no", "Material Part No"), ("category", "Category"))
+
+
+def part_columns(items: list[dict]) -> list[tuple[str, str]]:
+    """Optional price-table columns, only those that at least one line fills in."""
+    return [(k, label) for k, label in PART_COLUMNS if any((i.get(k) or "").strip() for i in items)]
+
+
 def render_quote_html(quote: dict, company: dict, static_url: str | None = None) -> str:
     """HTML of the quote document in its format; static_url defaults to local files (for PDF)."""
     detailed = quote.get("format") == "detailed"
     return _env.get_template("quote_detailed.html" if detailed else "quote.html").render(
         q=quote, c=company, rows=table_rows(quote.get("quote_items", [])),
         customer=quote.get("customers") or {}, cur=quote.get("currency") or "INR",
+        part_cols=part_columns(quote.get("quote_items", [])),
         terms=fill_placeholders(quote.get("terms") or [], quote),
         d=fill_placeholders(quote.get("details") or {}, quote),
         static=static_url or STATIC_DIR.as_uri(),

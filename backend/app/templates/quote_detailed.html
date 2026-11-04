@@ -98,15 +98,16 @@
 
 <h2>3. <span>Price Details for Scope of Work:</span></h2>
 <table class="items">
-  <colgroup><col style="width:9%"><col style="width:49%"><col style="width:10%"><col style="width:16%"><col style="width:16%"></colgroup>
+  <colgroup><col style="width:9%"><col style="width:{{ 49 - 11 * part_cols | length }}%">{% for _ in part_cols %}<col style="width:11%">{% endfor %}<col style="width:10%"><col style="width:16%"><col style="width:16%"></colgroup>
   <thead>
-    <tr><th>Sl No</th><th>Description</th><th>Qty</th><th>Unit Price {{ cur_word }}</th><th>Total Price {{ cur_word }}</th></tr>
+    <tr><th>Sl No</th><th>Description</th>{% for _, label in part_cols %}<th>{{ label }}</th>{% endfor %}<th>Qty</th><th>Unit Price {{ cur_word }}</th><th>Total Price {{ cur_word }}</th></tr>
   </thead>
   <tbody>
     {% for r in rows %}
     <tr>
       <td>{{ r.sl_no }}</td>
       <td class="desc">{{ r.description }}</td>
+      {% for key, _ in part_cols %}<td>{{ r[key] or "" }}</td>{% endfor %}
       {% if r.span >= 1 %}
       <td{% if r.span > 1 %} rowspan="{{ r.span }}"{% endif %}>{{ r.qty | qty }}</td>
       <td{% if r.span > 1 %} rowspan="{{ r.span }}"{% endif %}>{% if r.unit_price is not none %}{{ sym }}{{ r.unit_price | money(money_cur) }}{% endif %}</td>
@@ -115,7 +116,7 @@
     </tr>
     {% endfor %}
     {% if rows | length > 1 %}
-    <tr class="grand"><td></td><td>Total</td><td></td><td></td><td>{{ sym }}{{ q.subtotal | money(money_cur) }}</td></tr>
+    <tr class="grand"><td></td><td>Total</td>{% for _ in part_cols %}<td></td>{% endfor %}<td></td><td></td><td>{{ sym }}{{ q.subtotal | money(money_cur) }}</td></tr>
     {% endif %}
   </tbody>
 </table>
@@ -155,6 +156,7 @@
   <p>For {{ c.signatory_name or c.name }}.</p>
   <p>Authorized Signatory</p>
   {% if c.system_generated_note %}<p class="note">{{ c.system_generated_note }}</p>{% endif %}
+{% include "_bom_annexure.html" %}
 </div>
 </div>
 </body>

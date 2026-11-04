@@ -8,7 +8,7 @@ from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
 from app.services.formatting import ORDINAL_RE, format_date, money, qty
-from app.services.pdf import STATIC_DIR, fill_placeholders
+from app.services.pdf import STATIC_DIR, fill_placeholders, part_columns
 from app.services.quote_layout import table_rows
 
 NAVY = RGBColor(0x17, 0x36, 0x5D)
@@ -110,26 +110,31 @@ def _intro(doc, quote: dict) -> None:
 def _items(doc, quote: dict) -> None:
     cur = quote.get("currency") or "INR"
     rows = table_rows(quote.get("quote_items", []))
-    t = doc.add_table(rows=len(rows) + 2, cols=5)
+    extra = part_columns(quote.get("quote_items", []))
+    n_extra = len(extra)
+    t = doc.add_table(rows=len(rows) + 2, cols=5 + n_extra)
     t.style = "Table Grid"
     _borders(t)
-    _set_widths(t, COL_WIDTHS)
-    for i, h in enumerate(["Sl.No.", "Description", "Qty", "Unit Price", "TotalPrice"]):
+    _set_widths(t, [Pt(38), Pt(291 - 64 * n_extra), *[Pt(64)] * n_extra, Pt(27), Pt(76), Pt(71)])
+    headings = ["Sl.No.", "Description", *[label for _, label in extra], "Qty", "Unit Price", "TotalPrice"]
+    for i, h in enumerate(headings):
         cell = t.cell(0, i)
         _write(cell, h, CENTER, bold=True)
         _shade(cell, HEADER_FILL)
     for n, r in enumerate(rows, start=1):
         _write(t.cell(n, 0), str(r["sl_no"]), CENTER)
         _write(t.cell(n, 1), r["description"])
+        for j, (key, _) in enumerate(extra):
+            _write(t.cell(n, 2 + j), r.get(key) or "", CENTER)
         if r["span"] == 0:
             continue
-        for col, text, align in ((2, qty(r["qty"]), CENTER), (3, money(r["unit_price"], cur), RIGHT),
-                                 (4, money(r["total"], cur), RIGHT)):
+        for col, text, align in ((2 + n_extra, qty(r["qty"]), CENTER), (3 + n_extra, money(r["unit_price"], cur), RIGHT),
+                                 (4 + n_extra, money(r["total"], cur), RIGHT)):
             cell = t.cell(n, col)
             if r["span"] > 1:
                 cell = cell.merge(t.cell(n + r["span"] - 1, col))
             _write(cell, text, align)
-    _write(t.cell(len(rows) + 1, 4), money(quote.get("subtotal"), cur), RIGHT, bold=True)
+    _write(t.cell(len(rows) + 1, 4 + n_extra), money(quote.get("subtotal"), cur), RIGHT, bold=True)
 
     words = doc.add_table(rows=1, cols=2)
     _set_widths(words, [Pt(39), Pt(464)])
@@ -188,6 +193,34 @@ def _page_footer(section, company: dict) -> None:
           color=RGBColor(0x0E, 0x28, 0x41))
 
 
+def bom_annexure(doc, quote: dict) -> None:
+    """'Annexure: Bill of Materials' on a new page; prices in INR; the margin is never printed."""
+    bom = quote.get("bom") or []
+    if not (quote.get("show_bom") and bom):
+        return
+    heading = doc.add_paragraph()
+    heading.paragraph_format.page_break_before = True
+    heading.paragraph_format.space_after = Pt(8)
+    run = heading.add_run("Annexure: Bill of Materials")
+    run.bold, run.font.size, run.font.color.rgb = True, Pt(12), RGBColor(0x1F, 0x38, 0x64)
+    t = doc.add_table(rows=len(bom) + 2, cols=8)
+    t.style = "Table Grid"
+    _borders(t)
+    _set_widths(t, [Pt(w) for w in (30, 62, 132, 68, 54, 34, 56, 59)])
+    for i, h in enumerate(["Sl No", "ETS Part No", "Description", "Material Part No", "Category", "Qty",
+                           "Unit Price (INR)", "Total (INR)"]):
+        _write(t.cell(0, i), h, CENTER, bold=True)
+        _shade(t.cell(0, i), HEADER_FILL)
+    for n, b in enumerate(bom, start=1):
+        for col, text, align in ((0, str(b["sl_no"]), CENTER), (1, b.get("ets_part_no") or "", LEFT),
+                                 (2, b.get("description") or "", LEFT), (3, b.get("material_part_no") or "", LEFT),
+                                 (4, b.get("category") or "", LEFT), (5, qty(b.get("qty")), CENTER),
+                                 (6, money(b.get("unit_price"), "INR"), RIGHT), (7, money(b.get("total"), "INR"), RIGHT)):
+            _write(t.cell(n, col), text, align)
+    _write(t.cell(len(bom) + 1, 2), "BOM Total", LEFT, bold=True)
+    _write(t.cell(len(bom) + 1, 7), money(quote.get("bom_total") or 0, "INR"), RIGHT, bold=True)
+
+
 def quote_docx(quote: dict, company: dict) -> bytes:
     if quote.get("format") == "detailed":
         from app.services.docx_detailed import detailed_docx
@@ -211,6 +244,7 @@ def quote_docx(quote: dict, company: dict) -> bytes:
     _items(doc, quote)
     _terms(doc, quote, company)
     _signature(doc, company)
+    bom_annexure(doc, quote)
 
     buf = io.BytesIO()
     doc.save(buf)

@@ -12,6 +12,9 @@ class QuoteItemIn(BaseModel):
     qty: float | None = Field(None, ge=0)
     unit_price: float | None = Field(None, ge=0)
     group_id: int | None = None
+    ets_part_no: str = ""
+    material_part_no: str = ""
+    category: str = ""
 
     @field_validator("description")
     @classmethod
@@ -27,6 +30,22 @@ class QuoteItemIn(BaseModel):
     @property
     def priced(self) -> bool:
         return self.qty is not None
+
+
+class BomRowIn(BaseModel):
+    """One Bill of Materials line; every field is optional."""
+    sl_no: int = 0
+    ets_part_no: str = ""
+    description: str = ""
+    material_part_no: str = ""
+    qty: float | None = Field(None, ge=0)
+    unit_price: float | None = Field(None, ge=0)
+    category: str = ""
+
+    @property
+    def blank(self) -> bool:
+        return not any([self.ets_part_no.strip(), self.description.strip(), self.material_part_no.strip(),
+                        self.category.strip(), self.qty is not None, self.unit_price is not None])
 
 
 class Contact(BaseModel):
@@ -65,6 +84,8 @@ class QuoteIn(BaseModel):
     format: QuoteFormat = "standard"
     currency: Currency = "INR"
     details: DetailedFields = DetailedFields()
+    bom: list[BomRowIn] = []
+    show_bom: bool = False
 
     @field_validator("ref_no")
     @classmethod

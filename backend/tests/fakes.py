@@ -15,6 +15,7 @@ from app.services.ref_no import financial_year
 RELATIONS = {
     ("quotes", "customers"): ("one", "customer_id"),
     ("quotes", "quote_items"): ("many", "quote_id"),
+    ("quotes", "quote_bom"): ("many", "quote_id"),
 }
 
 _ids = itertools.count(1)
@@ -128,8 +129,8 @@ class FakeQuery:
             self.db.tables[self.table] = [r for r in rows if r not in data]
             if self.table == "quotes":
                 gone = {r["id"] for r in data}
-                self.db.tables["quote_items"] = [
-                    i for i in self.db.tables["quote_items"] if i["quote_id"] not in gone]
+                for child in ("quote_items", "quote_bom"):
+                    self.db.tables[child] = [i for i in self.db.tables[child] if i["quote_id"] not in gone]
         else:
             data = [self._embed(r) for r in self._matches()]
             if self._order:
@@ -186,7 +187,7 @@ class FakeAuth:
 class FakeDB:
     def __init__(self):
         self.tables = {"customers": [], "quotes": [], "quote_items": [], "app_settings": [],
-                       "item_descriptions": []}
+                       "item_descriptions": [], "quote_bom": [], "parts": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.seed_settings()

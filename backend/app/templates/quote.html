@@ -105,17 +105,19 @@
 
   <table class="items">
     <colgroup>
-      <col style="width:38pt"><col style="width:291pt"><col style="width:27pt">
+      <col style="width:38pt"><col style="width:{{ 291 - 64 * part_cols | length }}pt">
+      {% for _ in part_cols %}<col style="width:64pt">{% endfor %}<col style="width:27pt">
       <col style="width:76pt"><col style="width:71pt">
     </colgroup>
     <thead>
-      <tr><th>Sl.No.</th><th>Description</th><th>Qty</th><th>Unit Price</th><th>TotalPrice</th></tr>
+      <tr><th>Sl.No.</th><th>Description</th>{% for _, label in part_cols %}<th>{{ label }}</th>{% endfor %}<th>Qty</th><th>Unit Price</th><th>TotalPrice</th></tr>
     </thead>
     <tbody>
       {% for r in rows %}
       <tr>
         <td class="c">{{ r.sl_no }}</td>
         <td>{{ r.description | lines }}</td>
+        {% for key, _ in part_cols %}<td class="c">{{ r[key] or "" }}</td>{% endfor %}
         {% if r.span >= 1 %}
         <td class="c"{% if r.span > 1 %} rowspan="{{ r.span }}"{% endif %}>{{ r.qty | qty }}</td>
         <td class="r"{% if r.span > 1 %} rowspan="{{ r.span }}"{% endif %}>{{ r.unit_price | money(cur) }}</td>
@@ -123,7 +125,7 @@
         {% endif %}
       </tr>
       {% endfor %}
-      <tr class="grand"><td></td><td></td><td></td><td></td><td class="r">{{ q.subtotal | money(cur) }}</td></tr>
+      <tr class="grand"><td></td><td></td>{% for _ in part_cols %}<td></td>{% endfor %}<td></td><td></td><td class="r">{{ q.subtotal | money(cur) }}</td></tr>
     </tbody>
   </table>
 
@@ -149,6 +151,7 @@
     <p>Authorised Signatory</p>
     {% if c.system_generated_note %}<p class="note">{{ c.system_generated_note }}</p>{% endif %}
   </div>
+{% include "_bom_annexure.html" %}
 </div>
 </div>
 </body>

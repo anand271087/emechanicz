@@ -3,14 +3,14 @@ from datetime import date, datetime, timezone
 
 from fastapi import HTTPException
 
-from app.schemas.quote import QuoteIn, QuoteItemIn
-from app.services import item_descriptions, users
+from app.schemas.quote import BomRowIn, QuoteIn, QuoteItemIn
+from app.services import item_descriptions, parts, users
 from app.services.amount_words import amount_in_words
 from app.services.app_settings import get_setting, set_setting
 from app.services.quote_logic import compute_totals
 from app.services.ref_no import financial_year, format_ref, parse_seq, today_ist
 
-QUOTE_SELECT = "*, customers(*), quote_items(*)"
+QUOTE_SELECT = "*, customers(*), quote_items(*), quote_bom(*)"
 
 
 def _ref_taken(db, ref_no: str, exclude_id: str | None = None) -> bool:
@@ -54,6 +54,8 @@ def fetch_quote(db, qid: str) -> dict:
         raise HTTPException(404, "Quote not found")
     quote = rows[0]
     quote["quote_items"].sort(key=lambda i: i["sl_no"])
+    quote["bom"] = sorted(quote.pop("quote_bom", None) or [], key=lambda r: r["sl_no"])
+    quote["bom_total"] = round(sum(r["total"] or 0 for r in quote["bom"]), 2)
     return quote
 
 
@@ -79,6 +81,7 @@ def _row(body: QuoteIn, subtotal) -> dict:
         "intro": body.intro, "terms": body.terms, "subtotal": float(subtotal),
         "amount_in_words": amount_in_words(subtotal, body.currency),
         "format": body.format, "currency": body.currency, "details": body.details.model_dump(),
+        "show_bom": body.show_bom,
     }
 
 
@@ -91,6 +94,30 @@ def _replace_items(db, qid: str, items: list[dict]) -> None:
     db.table("quote_items").delete().eq("quote_id", qid).execute()
     if items:
         db.table("quote_items").insert([{**it, "quote_id": qid} for it in items]).execute()
+
+
+ITEM_TEXT = ("description", "ets_part_no", "material_part_no", "category")
+ITEM_FIELDS = ("sl_no", "qty", "unit_price", "group_id") + ITEM_TEXT
+BOM_FIELDS = ("sl_no", "ets_part_no", "description", "material_part_no", "qty", "unit_price", "category")
+
+
+def _bom_rows(body: QuoteIn) -> list[dict]:
+    """BOM rows to store, numbered 1..n, blank rows dropped, totals worked out."""
+    rows = []
+    for row in (r for r in body.bom if not r.blank):
+        d = {k: (v.strip() if isinstance(v, str) else v) for k, v in row.model_dump().items()}
+        d["sl_no"] = len(rows) + 1
+        d["total"] = round(row.qty * row.unit_price, 2) if row.qty is not None and row.unit_price is not None else None
+        rows.append(d)
+    return rows
+
+
+def _replace_bom(db, qid: str, body: QuoteIn) -> None:
+    rows = _bom_rows(body)
+    db.table("quote_bom").delete().eq("quote_id", qid).execute()
+    if rows:
+        db.table("quote_bom").insert([{**r, "quote_id": qid} for r in rows]).execute()
+    parts.record(db, rows)
 
 
 def _conflict(db, body: QuoteIn):
@@ -113,6 +140,7 @@ def create_quote(db, body: QuoteIn, user_id: str, created_at: str | None = None,
             raise _conflict(db, body)
         raise
     _replace_items(db, quote["id"], items)
+    _replace_bom(db, quote["id"], body)
     _advance_sequence(db, body.ref_no, body.quote_date)
     item_descriptions.record(db, [i.description for i in body.items])
     return fetch_quote(db, quote["id"])
@@ -128,6 +156,7 @@ def update_quote(db, qid: str, body: QuoteIn) -> dict:
                                "updated_at": datetime.now(timezone.utc).isoformat()}
                               ).eq("id", qid).execute()
     _replace_items(db, qid, items)
+    _replace_bom(db, qid, body)
     _advance_sequence(db, body.ref_no, body.quote_date)
     item_descriptions.record(db, [i.description for i in body.items])
     return fetch_quote(db, qid)
@@ -140,9 +169,10 @@ def duplicate_quote(db, qid: str, user_id: str) -> dict:
         ref_no=suggest_ref(db, today), customer_id=src["customer_id"], kind_attn=src.get("kind_attn", ""),
         quote_date=today, issue_status="1.1", intro=src.get("intro", ""),
         terms=src["terms"], format=src.get("format") or "standard", currency=src.get("currency") or "INR",
-        details=src.get("details") or {},
-        items=[QuoteItemIn(**{k: i[k] for k in ("sl_no", "description", "qty", "unit_price", "group_id")})
+        details=src.get("details") or {}, show_bom=bool(src.get("show_bom")),
+        items=[QuoteItemIn(**{k: i.get(k) or ("" if k in ITEM_TEXT else None) for k in ITEM_FIELDS})
                for i in src["quote_items"]],
+        bom=[BomRowIn(**{k: r.get(k) for k in BOM_FIELDS}) for r in src.get("bom", [])],
     )
     return create_quote(db, body, user_id)
 
