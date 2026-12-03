@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, ErrorNote, Field, Input, PageHeader, Panel, Select, Spinner, Textarea, useToast } from "../../components/ui";
-import { api, ApiError, del, downloadFile, post, put, uploadFile, uploadFiles } from "../../lib/api";
+import { api, ApiError, del, downloadFile, post, put, uploadFiles } from "../../lib/api";
 import { formatINR, formatMoney } from "../../lib/inr";
 import type { Customer } from "../../lib/types";
 import TermsEditor from "../quotations/TermsEditor";
@@ -12,6 +12,7 @@ import {
   type EditItem, type PoDefaults, type PurchaseOrder, type TaxSplit, type Vendor,
 } from "./poLogic";
 import { VendorDialog } from "./Vendors";
+import VendorPicker from "./VendorPicker";
 
 export interface CustomerPoOption { id: string; po_no: string; project_name: string; customer_id: string | null; customer: string; status: string }
 
@@ -36,8 +37,6 @@ interface Form {
   items: EditItem[];
 }
 
-interface ImportResult { added: string[]; updated: string[]; unchanged: number }
-
 const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 /** Create a PO, or edit a draft / approved one (an approved PO goes back to draft when saved). */
@@ -57,11 +56,11 @@ export default function POBuilder() {
   const [customerPos, setCustomerPos] = useState<CustomerPoOption[]>([]);
   const [ourGstin, setOurGstin] = useState("");
   const [quoteFiles, setQuoteFiles] = useState<File[]>([]);
-  const [addingVendor, setAddingVendor] = useState(false);
+  // The vendor dialog: null = closed, "new" = add one, a vendor = edit its details from the PO.
+  const [vendorDialog, setVendorDialog] = useState<Vendor | "new" | null>(null);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
-  const vendorFile = useRef<HTMLInputElement>(null);
   const quoteInput = useRef<HTMLInputElement>(null);
   const quoteBox = useRef<HTMLDivElement>(null);
   const loaded = form !== null;
@@ -147,7 +146,10 @@ export default function POBuilder() {
   // Picking a vendor fills in its payment terms and the GST type for its state.
   const pickVendor = (vid: string, list = vendors) => {
     const v = list.find((x) => x.id === vid);
-    setForm((f) => f && ({ ...f, vendor_id: vid, payment_terms: f.payment_terms || v?.payment_terms || "",
+    const was = list.find((x) => x.id === form.vendor_id);
+    // The vendor's credit terms replace the terms unless someone typed their own for this PO.
+    const ownTerms = form.payment_terms && form.payment_terms !== (was?.payment_terms ?? "");
+    setForm((f) => f && ({ ...f, vendor_id: vid, payment_terms: ownTerms ? f.payment_terms : v?.payment_terms || f.payment_terms,
       tax_split: v ? suggestTaxSplit(v.gstin, ourGstin, v.state) : f.tax_split }));
   };
   const savedPos = customerPos.filter((c) => c.customer_id === form.customer_id);
@@ -207,23 +209,6 @@ export default function POBuilder() {
     }
   }
 
-  async function importVendors(file: File) {
-    setBusy("vendors");
-    setError("");
-    try {
-      const r = await uploadFile<ImportResult>("/api/v1/vendors/import", file);
-      const list = await api<Vendor[]>("/api/v1/vendors");
-      setVendors(list);
-      const touched = [...r.added, ...r.updated];
-      if (touched.length === 1) pickVendor(list.find((v) => v.name === touched[0])?.id ?? "", list);
-      toast(`Vendors: ${r.added.length} added, ${r.updated.length} updated${r.unchanged ? `, ${r.unchanged} already up to date` : ""}`);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy("");
-    }
-  }
-
   const PdfButton = (
     <Button variant="secondary" busy={busy === "pdf"} disabled={problems.length > 0} onClick={downloadPdf}
       title={problems.length ? `To download: ${problems.join("; ")}` : "Download the PO as it will print (marked DRAFT until approved)"}>
@@ -250,17 +235,8 @@ export default function POBuilder() {
           <Field label="Vendor" className="sm:col-span-2">
             {(fid) => (
               <div className="flex flex-wrap gap-2">
-                <Select id={fid} value={form.vendor_id} onChange={(e) => pickVendor(e.target.value)} className="min-w-0 flex-1">
-                  <option value="">Pick a vendor…</option>
-                  {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </Select>
-                <Button type="button" variant="secondary" onClick={() => setAddingVendor(true)}>New vendor</Button>
-                <Button type="button" variant="secondary" busy={busy === "vendors"} onClick={() => vendorFile.current?.click()}
-                  title="Upload an Excel or CSV file with your vendors' details">
-                  <span className="inline-flex items-center gap-1.5">{UPLOAD_ICON}Upload vendors</span>
-                </Button>
-                <input ref={vendorFile} type="file" accept=".xlsx,.xlsm,.csv" hidden
-                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) importVendors(f); }} />
+                <VendorPicker id={fid} vendors={vendors} value={form.vendor_id} onPick={(v) => pickVendor(v)} />
+                <Button type="button" variant="secondary" onClick={() => setVendorDialog("new")}>New vendor</Button>
               </div>
             )}
           </Field>
@@ -271,16 +247,26 @@ export default function POBuilder() {
             {(fid) => <Input id={fid} type="date" value={form.po_date} onChange={(e) => set("po_date", e.target.value)} />}
           </Field>
         </div>
-        <p className="mt-1.5 text-xs text-muted">
-          Have your vendor list in Excel? Use Upload vendors (columns: Vendor name, Address, GSTIN, State, Contact person, Phone, Email,
-          Payment terms). <button type="button" className="font-medium text-navy hover:underline"
-            onClick={() => downloadFile("/api/v1/vendors/template.xlsx").catch((e) => setError(e.message))}>Download the template</button>
-        </p>
         {vendor && (
-          <p className="mt-2 rounded-md bg-paper px-3 py-2 text-sm text-muted">
-            <b className="text-ink">{vendor.name}</b>{vendor.gstin && ` · GSTIN ${vendor.gstin}`}{vendor.state && ` · ${vendor.state}`}
-            {!vendor.email && " · no email yet (add one to email the PO)"}
-          </p>
+          <div className="mt-3 rounded-md bg-paper px-3 py-2.5 text-sm">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <b className="text-ink">{vendor.name}</b>
+              <button type="button" className="text-sm font-medium text-navy hover:underline" onClick={() => setVendorDialog(vendor)}>
+                Edit vendor details
+              </button>
+            </div>
+            <dl className="mt-1.5 grid gap-x-6 gap-y-1 sm:grid-cols-[auto_1fr_auto_1fr]">
+              <dt className="text-muted">Address</dt>
+              <dd className="whitespace-pre-line">{vendor.address || <span className="text-muted">not saved yet</span>}</dd>
+              <dt className="text-muted">GST no</dt>
+              <dd>{vendor.gstin || <span className="text-muted">not saved yet</span>}</dd>
+              <dt className="text-muted">Location</dt>
+              <dd>{[vendor.location, vendor.state].filter(Boolean).join(", ") || <span className="text-muted">not saved yet</span>}</dd>
+              <dt className="text-muted">Payment terms</dt>
+              <dd>{vendor.payment_terms || <span className="text-muted">not saved yet</span>}</dd>
+            </dl>
+            {!vendor.email && <p className="mt-1 text-xs text-muted">No email saved yet: add one to email the PO.</p>}
+          </div>
         )}
 
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -460,11 +446,12 @@ export default function POBuilder() {
         <Button busy={busy === "save"} disabled={problems.length > 0} onClick={save}>Save PO</Button>
       </div>
 
-      {addingVendor && (
-        <VendorDialog vendor={null} onClose={() => setAddingVendor(false)}
+      {vendorDialog && (
+        <VendorDialog vendor={vendorDialog === "new" ? null : vendorDialog} onClose={() => setVendorDialog(null)}
           onSaved={(v) => {
-            const list = [...vendors, v].sort((a, b) => a.name.localeCompare(b.name));
-            setVendors(list); pickVendor(v.id, list); setAddingVendor(false); toast(`Added ${v.name}`);
+            const list = [...vendors.filter((x) => x.id !== v.id), v].sort((a, b) => a.name.localeCompare(b.name));
+            setVendors(list); pickVendor(v.id, list); setVendorDialog(null);
+            toast(vendorDialog === "new" ? `Added ${v.name}` : `Saved ${v.name}`);
           }} />
       )}
     </div>

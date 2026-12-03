@@ -15,7 +15,6 @@ import QuotePreview from "./modules/quotations/QuotePreview";
 import POBuilder from "./modules/purchase-orders/POBuilder";
 import POList from "./modules/purchase-orders/POList";
 import POView from "./modules/purchase-orders/POView";
-import PurchaseSummary from "./modules/purchase-orders/PurchaseSummary";
 import Vendors from "./modules/purchase-orders/Vendors";
 import CustomerPOList from "./modules/customer-pos/CustomerPOList";
 import CustomerPOView from "./modules/customer-pos/CustomerPOView";
@@ -54,7 +53,6 @@ export default function App() {
                 <Route path="/purchase-orders/new" element={<POBuilder />} />
                 <Route path="/vendors" element={<Vendors />} />
                 <Route path="/purchase-orders/vendors" element={<Navigate to="/vendors" replace />} />
-                <Route path="/purchase-orders/by-customer" element={<PurchaseSummary />} />
                 <Route path="/customer-pos" element={<CustomerPOList />} />
                 <Route path="/customer-pos/:id" element={<CustomerPOView />} />
                 <Route path="/delivery-challans" element={<DCList />} />

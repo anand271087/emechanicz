@@ -40,8 +40,6 @@ export default function POList() {
   return (
     <>
       <PageHeader title="Vendor purchase orders" actions={<>
-        <Button variant="secondary" onClick={() => navigate("/purchase-orders/by-customer")}>By customer</Button>
-        <Button variant="secondary" onClick={() => navigate("/vendors")}>Vendor list</Button>
         <Button onClick={() => navigate("/purchase-orders/new")}>New PO</Button>
       </>} />
 
