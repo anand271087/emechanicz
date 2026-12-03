@@ -69,7 +69,7 @@ def test_bank_list_layout_account_supplies_loose_terms_and_repeats():
     alpha, beta = read_vendors(buf.getvalue(), "vendor list.xlsx")
     assert alpha["bank_details"] == "SBI A/c 12345678901"
     assert alpha["specialisation"] == "Resistors"
-    assert alpha["notes"] == ""
+    assert "notes" not in alpha  # not a column in that file
     assert alpha["payment_terms"] == "30 days"
     assert beta["name"] == "Beta Tools"
     assert beta["bank_details"] == "HDFC A/c 00412\nCiti A/c 0099"
@@ -84,3 +84,42 @@ def test_credit_terms_normalised():
     assert credit_terms("100% advance") == "Advance"
     assert credit_terms("Immediate with Invoice") == "Immediate with Invoice"
     assert credit_terms("") == ""
+
+
+def test_export_reads_back_and_overwrite_replaces_details():
+    c, db = make_client(role="admin")
+    c.post("/api/v1/vendors", json={"name": "Alpha Works", "gstin": "29AAAAA0000A1Z5", "payment_terms": "30 days",
+                                     "bank_details": "SBI A/c 1\nHDFC A/c 2", "phone": "111"})
+    c.post("/api/v1/vendors", json={"name": "Beta Tools", "location": "Hosur"})
+    r = c.get("/api/v1/vendors/export.xlsx")
+    assert r.status_code == 200
+    # Unchanged export: nothing to do, in either mode.
+    assert upload(c, r.content).json() == {"added": [], "updated": [], "unchanged": 2}
+    ws = load_workbook(io.BytesIO(r.content)).active
+    head = [c.value for c in ws[1]]
+    alpha = next(row for row in ws.iter_rows(min_row=2) if row[0].value == "Alpha Works")
+    alpha[head.index("GSTIN")].value = None          # emptied in Excel
+    alpha[head.index("Credit terms")].value = "60"   # changed
+    buf = io.BytesIO()
+    ws.parent.save(buf)
+    edited = buf.getvalue()
+
+    upload(c, edited)  # merge: a blank cell keeps the saved GSTIN
+    a = next(v for v in db.tables["vendors"] if v["name"] == "Alpha Works")
+    assert (a["gstin"], a["payment_terms"]) == ("29AAAAA0000A1Z5", "60 days")
+
+    res = c.post("/api/v1/vendors/import", data={"mode": "overwrite"},
+                 files={"file": ("Vendor list.xlsx", edited, "application/octet-stream")}).json()
+    assert res == {"added": [], "updated": ["Alpha Works"], "unchanged": 1}
+    a = next(v for v in db.tables["vendors"] if v["name"] == "Alpha Works")
+    assert (a["gstin"], a["payment_terms"], a["bank_details"], a["phone"]) == ("", "60 days", "SBI A/c 1\nHDFC A/c 2", "111")
+
+
+def test_overwrite_leaves_columns_the_file_lacks():
+    c, db = make_client(role="admin")
+    c.post("/api/v1/vendors", json={"name": "Alpha Works", "gstin": "29AAAAA0000A1Z5", "phone": "111"})
+    res = c.post("/api/v1/vendors/import", data={"mode": "overwrite"},
+                 files={"file": ("v.xlsx", xlsx([["Vendor name", "Phone"], ["Alpha Works", None]]), "x")}).json()
+    assert res["updated"] == ["Alpha Works"]
+    a = db.tables["vendors"][0]
+    assert (a["gstin"], a["phone"]) == ("29AAAAA0000A1Z5", "")

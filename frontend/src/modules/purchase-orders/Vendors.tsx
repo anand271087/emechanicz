@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, EmptyState, ErrorNote, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, useToast } from "../../components/ui";
-import { api, del, downloadFile, post, put, uploadFile } from "../../lib/api";
-import { UPLOAD_ICON } from "../customer-pos/FileDrop";
+import { api, del, downloadFile, post, put } from "../../lib/api";
+import { DOWNLOAD_ICON, UPLOAD_ICON } from "../customer-pos/FileDrop";
 import { useLoad } from "../../lib/useLoad";
-import { CREDIT_TERMS, emptyVendor, filterVendors, type Vendor, type VendorIn } from "./poLogic";
+import {
+  CREDIT_TERMS, emptyVendor, filterVendorColumns, filterVendors, type Vendor, type VendorFilters, type VendorIn,
+} from "./poLogic";
 
 /** Vendors eMechanicz buys from, as an editable table: change a cell and it saves when you leave it. */
 export default function Vendors() {
@@ -12,10 +14,14 @@ export default function Vendors() {
   const [editing, setEditing] = useState<Vendor | "new" | null>(null);
   const [importing, setImporting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<File | null>(null);
+  const [exporting, setExporting] = useState(false);
   const { data, error, loading, reload } = useLoad(() => api<Vendor[]>("/api/v1/vendors"), []);
   const [rows, setRows] = useState<Vendor[]>([]);
   useEffect(() => { if (data) setRows(data); }, [data]);
-  const shown = useMemo(() => filterVendors(rows, search), [rows, search]);
+  const [filters, setFilters] = useState<VendorFilters>({});
+  const shown = useMemo(() => filterVendorColumns(filterVendors(rows, search), filters), [rows, search, filters]);
+  const filtering = !!search.trim() || Object.values(filters).some((f) => f?.trim());
   const replace = (v: Vendor) => setRows((rs) => rs.map((r) => (r.id === v.id ? v : r)));
 
   async function remove(v: Vendor) {
@@ -29,11 +35,15 @@ export default function Vendors() {
     }
   }
 
-  async function importFile(file: File) {
+  async function importFile(file: File, mode: "overwrite" | "merge") {
+    setPending(null);
     setImporting(true);
     try {
-      const r = await uploadFile<{ added: string[]; updated: string[]; unchanged: number }>("/api/v1/vendors/import", file);
-      toast(`Vendors: ${r.added.length} added, ${r.updated.length} updated${r.unchanged ? `, ${r.unchanged} already up to date` : ""}`);
+      const form = new FormData();
+      form.append("file", file);
+      form.append("mode", mode);
+      const r = await api<{ added: string[]; updated: string[]; unchanged: number }>("/api/v1/vendors/import", { method: "POST", body: form });
+      toast(`Vendors: ${r.added.length} added, ${r.updated.length} updated${r.unchanged ? `, ${r.unchanged} unchanged` : ""}`);
       reload();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -45,42 +55,95 @@ export default function Vendors() {
   return (
     <>
       <PageHeader title="Vendor list" actions={<>
+        <Button variant="secondary" busy={exporting} onClick={async () => {
+          setExporting(true);
+          try { await downloadFile("/api/v1/vendors/export.xlsx"); } catch (e) { toast((e as Error).message, "error"); }
+          finally { setExporting(false); }
+        }} title="Every vendor with every detail, to edit in Excel and upload back">
+          <span className="inline-flex items-center gap-1.5">{DOWNLOAD_ICON}Download in Excel</span>
+        </Button>
         <Button variant="secondary" busy={importing} onClick={() => fileInput.current?.click()}
           title="Excel or CSV with a Vendor name column; other columns are picked up by their headings">
-          <span className="inline-flex items-center gap-1.5">{UPLOAD_ICON}Upload vendor list</span>
+          <span className="inline-flex items-center gap-1.5">{UPLOAD_ICON}Upload Excel</span>
         </Button>
         <Button onClick={() => setEditing("new")}>Add vendor</Button>
       </>}>
         <p className="text-sm text-muted">
-          Click any cell to change it; it saves when you move on. Uploading a list adds new names and fills in saved ones.{" "}
-          <button type="button" className="font-medium text-navy hover:underline"
-            onClick={() => downloadFile("/api/v1/vendors/template.xlsx").catch((e) => toast(e.message, "error"))}>Download the template</button>
+          Click a cell to edit; it saves when you move on.
         </p>
       </PageHeader>
       <input ref={fileInput} type="file" accept=".xlsx,.xlsm,.csv" hidden
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) importFile(f); }} />
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setPending(f); }} />
+      {pending && (
+        <Modal open onClose={() => setPending(null)} title={`Upload ${pending.name}`}>
+          <p className="text-sm text-muted">New vendor names in the file are added. Vendors not in the file stay as they are. For vendors already saved:</p>
+          <div className="mt-4 grid gap-2">
+            <button type="button" onClick={() => importFile(pending, "overwrite")}
+              className="rounded-lg border-2 border-navy bg-fixture-soft p-3 text-left hover:bg-white">
+              <span className="font-semibold text-navy">Overwrite with the file</span>
+              <span className="block text-sm text-muted">Every column in the file replaces what's saved; a blank cell empties that detail. Use this after editing a downloaded list.</span>
+            </button>
+            <button type="button" onClick={() => importFile(pending, "merge")}
+              className="rounded-lg border border-line p-3 text-left hover:border-navy">
+              <span className="font-semibold text-navy">Only take what the file fills in</span>
+              <span className="block text-sm text-muted">Filled cells replace saved details; blank cells keep what's saved.</span>
+            </button>
+          </div>
+          <p className="mt-3 text-xs text-muted">
+            Columns: Vendor name, Address, Specialisation, GSTIN, Location, State, Credit terms, Contact person, Phone, Email, Bank details, Notes.{" "}
+            <button type="button" className="font-medium text-navy hover:underline"
+              onClick={() => downloadFile("/api/v1/vendors/template.xlsx").catch((e) => toast(e.message, "error"))}>Download a blank template</button>
+          </p>
+        </Modal>
+      )}
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <Input type="search" placeholder="Search name, specialisation, location, GST…" value={search}
-          onChange={(e) => setSearch(e.target.value)} className="sm:max-w-sm" aria-label="Search vendors" />
-        {data && <span className="text-sm text-muted">{search ? `${shown.length} of ${rows.length}` : rows.length} vendors</span>}
+        <Input type="search" placeholder="Search all columns" value={search}
+          onChange={(e) => setSearch(e.target.value)} className="sm:max-w-xs" aria-label="Search vendors" />
+        {data && <span className="text-sm text-muted">{filtering ? `${shown.length} of ${rows.length}` : rows.length} vendors</span>}
+        {filtering && (
+          <button type="button" className="text-sm font-medium text-navy hover:underline"
+            onClick={() => { setSearch(""); setFilters({}); }}>Clear filters</button>
+        )}
       </div>
       {error && <ErrorNote message={error} />}
       {loading && !data ? <Spinner /> : data && rows.length === 0 ? (
         <EmptyState title="No vendors yet" body="Upload your vendor list from Excel, or add them one by one."
           action={<Button onClick={() => setEditing("new")}>Add vendor</Button>} />
       ) : data && (
-        <div className="overflow-x-auto rounded-lg border border-line bg-white">
-          <table className="w-full min-w-[68rem] table-fixed text-left text-sm">
-            <thead className="border-b border-line bg-fixture-soft text-navy">
+        // The table scrolls inside the page (both ways); its heading and filter row stay in view.
+        <div className="max-h-[calc(100dvh-13rem)] overflow-auto rounded-lg border border-line bg-white">
+          <table className="w-full min-w-[44rem] table-fixed text-left text-sm">
+            <colgroup>
+              <col className="w-[4%]" /><col className="w-[32%]" /><col className="w-[22%]" /><col className="w-[17%]" />
+              <col className="w-[15%]" /><col className="w-[10%]" />
+            </colgroup>
+            <thead className="sticky top-0 z-10 bg-fixture-soft text-navy shadow-[0_1px_0_var(--color-line)]">
               <tr>
-                <th className="w-10 px-3 py-2.5 font-semibold">#</th>
-                <th className="w-56 px-2 py-2.5 font-semibold">Vendor name</th>
-                <th className="px-2 py-2.5 font-semibold">Address</th>
-                <th className="w-40 px-2 py-2.5 font-semibold">Specialisation</th>
-                <th className="w-40 px-2 py-2.5 font-semibold">GST no</th>
-                <th className="w-36 px-2 py-2.5 font-semibold">Location</th>
-                <th className="w-40 px-2 py-2.5 font-semibold">Credit terms</th>
-                <th className="w-28 px-2 py-2.5"><span className="sr-only">Actions</span></th>
+                <th className="px-2 pb-1 pt-2.5 font-semibold">#</th>
+                <th className="px-2 pb-1 pt-2.5 font-semibold">Vendor name</th>
+                <th className="px-2 pb-1 pt-2.5 font-semibold">Specialisation</th>
+                <th className="px-2 pb-1 pt-2.5 font-semibold">Location</th>
+                <th className="px-2 pb-1 pt-2.5 font-semibold">Credit terms</th>
+                <th className="px-2 pb-1 pt-2.5"><span className="sr-only">Actions</span></th>
+              </tr>
+              <tr>
+                <th />
+                {(["name", "specialisation", "location"] as const).map((col) => (
+                  <th key={col} className="px-1 pb-2 font-normal">
+                    <input type="search" placeholder="Filter" aria-label={`Filter ${COLUMN_LABELS[col]}`} value={filters[col] ?? ""}
+                      onChange={(e) => setFilters({ ...filters, [col]: e.target.value })} className={FILTER} />
+                  </th>
+                ))}
+                <th className="px-1 pb-2 font-normal">
+                  <select aria-label="Filter credit terms" value={filters.payment_terms ?? ""} className={FILTER}
+                    onChange={(e) => setFilters({ ...filters, payment_terms: e.target.value })}>
+                    <option value="">All</option>
+                    {CREDIT_TERMS.map((t) => <option key={t} value={t}>{t}</option>)}
+                    <option value="(other)">Other wording</option>
+                    <option value="(none)">Not set</option>
+                  </select>
+                </th>
+                <th />
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -89,7 +152,7 @@ export default function Vendors() {
                   onMore={() => setEditing(v)} onDelete={() => remove(v)} />
               ))}
               {shown.length === 0 && (
-                <tr><td colSpan={8} className="px-4 py-6 text-center text-muted">No vendor matches "{search}".</td></tr>
+                <tr><td colSpan={6} className="px-4 py-6 text-center text-muted">No vendor matches these filters.</td></tr>
               )}
             </tbody>
           </table>
@@ -108,6 +171,8 @@ export default function Vendors() {
   );
 }
 
+const COLUMN_LABELS = { name: "vendor name", specialisation: "specialisation", location: "location" };
+const FILTER = "w-full rounded-md border border-line bg-white px-2 py-1 text-sm font-normal text-ink placeholder:text-muted focus:border-navy focus:outline-none";
 const CELL = "w-full rounded-md border border-transparent bg-transparent px-2 py-1.5 hover:border-line focus:border-navy focus:bg-white focus:outline-none";
 
 /** One vendor as a table row; each field saves on its own when it loses focus. */
@@ -136,7 +201,7 @@ function VendorRow({ n, vendor, onSaved, onMore, onDelete }:
     }
   }
 
-  const text = (k: "name" | "specialisation" | "gstin" | "location", label: string, extra = "") => (
+  const text = (k: "name" | "specialisation" | "location", label: string, extra = "") => (
     <input aria-label={`${label}, ${vendor.name}`} value={draft[k]} className={`${CELL} ${extra}`}
       onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} onBlur={() => save(draft)}
       onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
@@ -146,14 +211,9 @@ function VendorRow({ n, vendor, onSaved, onMore, onDelete }:
 
   return (
     <tr className="align-top hover:bg-paper/60">
-      <td className="px-3 py-3 text-muted">{n}</td>
+      <td className="px-2 py-3 text-muted">{n}</td>
       <td className="px-1 py-1.5">{text("name", "Vendor name", "font-semibold")}</td>
-      <td className="px-1 py-1.5">
-        <textarea aria-label={`Address, ${vendor.name}`} rows={Math.min(5, Math.max(1, draft.address.split("\n").reduce((n, l) => n + Math.ceil((l.length || 1) / 20), 0)))} value={draft.address}
-          className={`${CELL} resize-none`} onChange={(e) => setDraft({ ...draft, address: e.target.value })} onBlur={() => save(draft)} />
-      </td>
       <td className="px-1 py-1.5">{text("specialisation", "Specialisation")}</td>
-      <td className="px-1 py-1.5">{text("gstin", "GST no", "uppercase")}</td>
       <td className="px-1 py-1.5">{text("location", "Location")}</td>
       <td className="px-1 py-1.5">
         <select aria-label={`Credit terms, ${vendor.name}`} value={draft.payment_terms} className={CELL}
@@ -166,7 +226,7 @@ function VendorRow({ n, vendor, onSaved, onMore, onDelete }:
         <span className="mr-2 inline-block w-4 text-xs text-muted" aria-live="polite">
           {state === "saving" ? "…" : state === "saved" ? "✓" : ""}
         </span>
-        <button type="button" onClick={onMore} className="font-medium text-navy hover:underline" title="Contact, phone, email, bank details, notes">More</button>
+        <button type="button" onClick={onMore} className="font-medium text-navy hover:underline" title="Address, GST no, contact, phone, email, state, bank details, notes">More</button>
         <button type="button" onClick={onDelete} aria-label={`Delete ${vendor.name}`} className="ml-3 text-danger hover:underline">✕</button>
       </td>
     </tr>

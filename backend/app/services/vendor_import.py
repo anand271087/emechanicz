@@ -40,8 +40,13 @@ def credit_terms(text: str) -> str:
     if m and f"{int(m.group(1))} days" in CREDIT_TERMS:
         return f"{int(m.group(1))} days"
     return t
-TEMPLATE_HEADERS = ["Vendor name", "Address", "Specialisation", "GSTIN", "Location", "State", "Credit terms",
-                    "Contact person", "Phone", "Email", "Bank details", "Notes"]
+# Columns of the template and of the exported vendor list, which reads back in unchanged.
+COLUMNS = [("Vendor name", "name"), ("Address", "address"), ("Specialisation", "specialisation"), ("GSTIN", "gstin"),
+           ("Location", "location"), ("State", "state"), ("Credit terms", "payment_terms"),
+           ("Contact person", "contact_person"), ("Phone", "phone"), ("Email", "email"),
+           ("Bank details", "bank_details"), ("Notes", "notes")]
+TEMPLATE_HEADERS = [h for h, _ in COLUMNS]
+WIDTHS = [32, 48, 22, 20, 20, 14, 14, 20, 16, 26, 30, 24]
 
 
 def _norm(v) -> str:
@@ -101,14 +106,17 @@ def read_vendors(content: bytes, filename: str) -> list[dict]:
         cols[empty[0]] = loose[0]
     get = lambda r, f: _cell(r[cols[f]]) if f in cols and cols[f] < len(r) else ""
 
+    present = [f for f in FIELDS if f in cols] + (["bank_details"] if "account" in cols and "bank_details" not in cols else [])
     merged: dict[str, dict] = {}
-    for r in data:
-        v = {f: get(r, f) for f in FIELDS}
-        v["gstin"] = v["gstin"].upper()
+    for r in data:  # only the columns the file has, so an overwrite never blanks a column the file doesn't carry
+        v = {f: get(r, f) for f in present}
+        if "gstin" in v:
+            v["gstin"] = v["gstin"].upper()
         account = get(r, "account")
         if account:
-            v["bank_details"] = f"{v['bank_details']} A/c {account}".strip()
-        v["payment_terms"] = credit_terms(v["payment_terms"])
+            v["bank_details"] = f"{v.get('bank_details', '')} A/c {account}".strip()
+        if "payment_terms" in v:
+            v["payment_terms"] = credit_terms(v["payment_terms"])
         key = " ".join(v["name"].lower().split())
         if key not in merged:
             merged[key] = v
@@ -123,19 +131,22 @@ def read_vendors(content: bytes, filename: str) -> list[dict]:
     return list(merged.values())
 
 
-def import_vendors(db, vendors: list[dict]) -> dict:
-    """Add new vendors; for ones already saved (same name), fill in the details the file has."""
+def import_vendors(db, vendors: list[dict], overwrite: bool = False) -> dict:
+    """Add new vendors. For saved ones (same name): overwrite=False takes only the details the file fills in;
+    overwrite=True makes every column the file has match it, emptying details whose cell is blank.
+    Vendors not in the file are left alone."""
     saved = {" ".join(v["name"].lower().split()): v for v in db.table("vendors").select("*").execute().data}
     added, updated, unchanged = [], [], 0
     for v in vendors:
         key = " ".join(v["name"].lower().split())
         hit = saved.get(key)
         if hit is None:
-            row = db.table("vendors").insert(v).execute().data[0]
+            row = db.table("vendors").insert({**{f: "" for f in FIELDS}, **v}).execute().data[0]
             saved[key] = row
             added.append(row["name"])
             continue
-        changes = {f: val for f, val in v.items() if f != "name" and val and val != (hit.get(f) or "")}
+        changes = {f: val for f, val in v.items()
+                   if f != "name" and (val or overwrite) and val != (hit.get(f) or "")}
         if changes:
             db.table("vendors").update(changes).eq("id", hit["id"]).execute()
             hit.update(changes)
@@ -145,7 +156,7 @@ def import_vendors(db, vendors: list[dict]) -> dict:
     return {"added": added, "updated": updated, "unchanged": unchanged}
 
 
-def template_xlsx() -> bytes:
+def _sheet(rows: list[list]) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "Vendors"
@@ -153,11 +164,22 @@ def template_xlsx() -> bytes:
     for c in ws[1]:
         c.font = Font(bold=True)
         c.fill = PatternFill("solid", fgColor="A6C9EC")
-    ws.append(["Sample Engineering Works", "12, 2nd Main, Peenya Industrial Area, Bangalore 560058", "Sheet metal",
-               "29ABCDE1234F1Z5", "Peenya, Bangalore", "Karnataka", "30 days", "Mr. Kumar", "9800000000",
-               "sales@example.com", "", "Delete this sample row"])
-    for col, width in zip("ABCDEFGHIJKL", [32, 48, 22, 20, 20, 14, 14, 20, 16, 26, 30, 24]):
-        ws.column_dimensions[col].width = width
+    for r in rows:
+        ws.append(r)
+    for n, width in enumerate(WIDTHS):
+        ws.column_dimensions[chr(ord("A") + n)].width = width
+    ws.freeze_panes = "B2"
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def template_xlsx() -> bytes:
+    return _sheet([["Sample Engineering Works", "12, 2nd Main, Peenya Industrial Area, Bangalore 560058", "Sheet metal",
+                    "29ABCDE1234F1Z5", "Peenya, Bangalore", "Karnataka", "30 days", "Mr. Kumar", "9800000000",
+                    "sales@example.com", "", "Delete this sample row"]])
+
+
+def export_xlsx(vendors: list[dict]) -> bytes:
+    """Every saved vendor with every column: edit it in Excel and upload it back with overwrite."""
+    return _sheet([[v.get(f) or "" for _, f in COLUMNS] for v in vendors])

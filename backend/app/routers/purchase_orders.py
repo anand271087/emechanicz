@@ -1,6 +1,6 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 
 from app.deps import CurrentUser, get_current_user, get_db, require_admin
@@ -8,7 +8,7 @@ from app.schemas.email import SendEmailIn
 from app.schemas.purchase_order import PaymentIn, PurchaseOrderIn, ReceiptIn, VendorIn
 from app.services import purchase_orders as svc
 from app.services.customer_pos import MAX_FILE_BYTES, options as customer_po_choices
-from app.services.vendor_import import import_vendors, read_vendors, template_xlsx
+from app.services.vendor_import import export_xlsx, import_vendors, read_vendors, template_xlsx
 from app.services.mailer import MailError, MailNotConfigured, send_mail
 from app.services.po_document import po_company, po_file_name, po_pdf, render_po_html
 
@@ -28,13 +28,23 @@ def vendor_template():
                     headers={"Content-Disposition": 'attachment; filename="Vendor list template.xlsx"'})
 
 
+@router.get("/vendors/export.xlsx")
+def vendor_export(db=Depends(get_db)):
+    return Response(export_xlsx(svc.list_vendors(db)),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="Vendor list.xlsx"'})
+
+
 @router.post("/vendors/import")
-async def vendor_import(file: UploadFile = File(...), db=Depends(get_db)):
-    """Vendor details from Excel/CSV: new names are added, saved ones get the details the file fills in."""
+async def vendor_import(file: UploadFile = File(...), mode: str = Form("merge"), db=Depends(get_db)):
+    """Vendor details from Excel/CSV: new names are added. Saved ones get the details the file fills in, or with
+    mode=overwrite every column the file has (blank cells empty the detail)."""
+    if mode not in ("merge", "overwrite"):
+        raise HTTPException(422, "mode must be merge or overwrite")
     content = await file.read(5 * 1024 * 1024 + 1)
     if len(content) > 5 * 1024 * 1024:
         raise HTTPException(413, "The file is larger than 5 MB.")
-    return import_vendors(db, read_vendors(content, file.filename or ""))
+    return import_vendors(db, read_vendors(content, file.filename or ""), overwrite=mode == "overwrite")
 
 
 @router.post("/vendors", status_code=201)

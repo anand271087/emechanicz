@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyVendor, filterVendors, itemProblems, itemsForApi, lineTotal, newItem, poTotals, suggestTaxSplit } from "./poLogic";
+import { emptyVendor, filterVendorColumns, filterVendors, itemProblems, itemsForApi, lineTotal, newItem, poTotals, suggestTaxSplit } from "./poLogic";
 
 describe("PO totals", () => {
   const items = [
@@ -53,5 +53,19 @@ describe("filterVendors", () => {
     expect(filterVendors(list, "pallet hosur").map((x) => x.name)).toEqual(["Rimsone Wood"]);
     expect(filterVendors(list, "peenya resist").map((x) => x.name)).toEqual(["KWK Resistors"]);
     expect(filterVendors(list, "pallet peenya")).toEqual([]);
+  });
+});
+
+describe("filterVendorColumns", () => {
+  const v = (name: string, payment_terms = "", location = "") => ({ ...emptyVendor, name, payment_terms, location });
+  const list = [v("A", "30 days", "Peenya"), v("B", "Immediate with Invoice"), v("C", "", "Hosur"), v("D", "30 days", "Hosur")];
+  const names = (f: Parameters<typeof filterVendorColumns>[1]) => filterVendorColumns(list, f).map((x) => x.name);
+  it("combines column filters", () => {
+    expect(names({})).toEqual(["A", "B", "C", "D"]);
+    expect(names({ payment_terms: "30 days" })).toEqual(["A", "D"]);
+    expect(names({ payment_terms: "30 days", location: "hos" })).toEqual(["D"]);
+    expect(names({ payment_terms: "(none)" })).toEqual(["C"]);
+    expect(names({ payment_terms: "(other)" })).toEqual(["B"]);
+    expect(names({ name: " ", location: "" })).toEqual(["A", "B", "C", "D"]);
   });
 });

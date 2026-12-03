@@ -36,6 +36,27 @@ export function filterVendors<T extends VendorIn>(list: T[], search: string): T[
   });
 }
 
+export type VendorColumn = "name" | "address" | "specialisation" | "gstin" | "location" | "payment_terms";
+export type VendorFilters = Partial<Record<VendorColumn, string>>;
+
+/**
+ * Per-column filters: text columns match when they contain what was typed (case ignored); credit terms match
+ * exactly, with "(none)" for vendors without terms and "(other)" for wording outside CREDIT_TERMS.
+ */
+export function filterVendorColumns<T extends VendorIn>(list: T[], filters: VendorFilters): T[] {
+  const active = (Object.entries(filters) as [VendorColumn, string][]).filter(([, v]) => v.trim());
+  if (!active.length) return list;
+  return list.filter((v) => active.every(([col, want]) => {
+    const have = (v[col] ?? "").trim();
+    if (col === "payment_terms") {
+      if (want === "(none)") return !have;
+      if (want === "(other)") return !!have && !CREDIT_TERMS.includes(have);
+      return have === want;
+    }
+    return have.toLowerCase().includes(want.trim().toLowerCase());
+  }));
+}
+
 export type PoStatus = "draft" | "approved" | "sent" | "cancelled";
 export type PoDisplayStatus = PoStatus | "partly_received" | "received";
 
