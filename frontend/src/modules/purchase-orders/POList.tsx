@@ -39,15 +39,15 @@ export default function POList() {
 
   return (
     <>
-      <PageHeader title="Purchase orders" actions={<>
+      <PageHeader title="Vendor purchase orders" actions={<>
         <Button variant="secondary" onClick={() => navigate("/purchase-orders/by-customer")}>By customer</Button>
-        <Button variant="secondary" onClick={() => navigate("/purchase-orders/vendors")}>Vendors</Button>
+        <Button variant="secondary" onClick={() => navigate("/vendors")}>Vendor list</Button>
         <Button onClick={() => navigate("/purchase-orders/new")}>New PO</Button>
       </>} />
 
       <div className="mb-4 flex flex-wrap gap-2">
         <Input type="search" placeholder="Search PO no, vendor or item" value={search} onChange={(e) => setSearch(e.target.value)}
-          className="sm:max-w-sm" aria-label="Search purchase orders" />
+          className="sm:max-w-sm" aria-label="Search vendor purchase orders" />
         <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status" className="sm:w-48">
           <option value="">All statuses</option>
           {(Object.keys(STATUS_LABELS) as PoDisplayStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
@@ -63,7 +63,7 @@ export default function POList() {
       {error && <ErrorNote message={error} />}
       {loading && !data ? <Spinner /> : data && data.length === 0 ? (
         query || status ? <EmptyState title="No matching purchase orders" body="Try another search or status." /> : (
-          <EmptyState title="No purchase orders yet" body="Add your vendors, then raise a PO. An admin approves it before it goes out."
+          <EmptyState title="No vendor purchase orders yet" body="Add your vendors, then raise a PO. An admin approves it before it goes out."
             action={<Button onClick={() => navigate("/purchase-orders/new")}>New PO</Button>} />
         )
       ) : data && (

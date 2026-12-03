@@ -26,6 +26,10 @@ RELATIONS = {
     ("purchase_orders", "customer_pos"): ("one", "customer_po_id"),
     ("customer_pos", "customers"): ("one", "customer_id"),
     ("doc_folders", "customers"): ("one", "customer_id"),
+    ("delivery_challans", "dc_items"): ("many", "dc_id"),
+    ("delivery_challans", "dc_files"): ("many", "dc_id"),
+    ("delivery_challans", "customers"): ("one", "customer_id"),
+    ("delivery_challans", "vendors"): ("one", "vendor_id"),
     ("customer_pos", "quotes"): ("one", "quote_id"),
     ("customer_pos", "customer_po_files"): ("many", "customer_po_id"),
 }
@@ -150,6 +154,10 @@ class FakeQuery:
                 gone = {r["id"] for r in data}
                 for child in ("po_items", "po_receipts", "po_payments", "po_files"):
                     self.db.tables[child] = [i for i in self.db.tables[child] if i["po_id"] not in gone]
+            if self.table == "delivery_challans":
+                gone = {r["id"] for r in data}
+                for child in ("dc_items", "dc_files"):
+                    self.db.tables[child] = [i for i in self.db.tables[child] if i["dc_id"] not in gone]
             if self.table == "customer_pos":
                 gone = {r["id"] for r in data}
                 self.db.tables["customer_po_files"] = [f for f in self.db.tables["customer_po_files"]
@@ -250,7 +258,8 @@ class FakeDB:
                        "item_descriptions": [], "quote_bom": [], "parts": [], "quote_pricing": [],
                        "pricing_templates": [], "vendors": [], "purchase_orders": [], "po_items": [],
                        "po_receipts": [], "po_payments": [], "customer_pos": [], "customer_po_files": [], "po_files": [],
-                       "doc_folders": [], "documents": []}
+                       "doc_folders": [], "documents": [],
+                       "delivery_challans": [], "dc_items": [], "dc_files": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.storage = FakeStorage()
@@ -273,6 +282,10 @@ class FakeDB:
             {"key": "default_intro", "value": "Dear Sir,"},
             {"key": "default_terms", "value": ["Delivery: 3-4 Weeks"]},
             {"key": "po_seq", "value": {"prefix": "PO", "fy": "26-27", "seq": 0}},
+            {"key": "dc_seq", "value": {"fy": "26-27", "outward": 0, "inward": 0}},
+            {"key": "dc_defaults", "value": {"header_lines": ["No.190/3, Akshaya Nagar"], "vat_line": "VAT No. : 1",
+                                             "outward_remarks": "Received in good condition",
+                                             "inward_remarks": "Received the above material in good condition"}},
             {"key": "po_defaults", "value": {"gst_percent": 18, "delivery_address": "ETS, Bangalore",
                                              "terms": ["Payment: Net 30 Days"]}},
         ]

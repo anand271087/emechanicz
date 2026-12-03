@@ -90,7 +90,7 @@ export default function POView() {
         <div className="mb-4 lg:order-2 lg:mb-0">
           <div className="space-y-4 lg:sticky lg:top-8">
             <div>
-              <Link to="/purchase-orders" className="text-sm font-medium text-navy hover:underline">← Purchase orders</Link>
+              <Link to="/purchase-orders" className="text-sm font-medium text-navy hover:underline">← Vendor purchase orders</Link>
               <p className="mt-2 text-lg font-bold text-navy">{po.po_no}</p>
               <div className="mt-1"><PoStatusBadge status={po.display_status} /></div>
               <p className="mt-2 font-semibold">{v?.name}</p>

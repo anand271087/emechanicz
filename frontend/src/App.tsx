@@ -19,6 +19,9 @@ import PurchaseSummary from "./modules/purchase-orders/PurchaseSummary";
 import Vendors from "./modules/purchase-orders/Vendors";
 import CustomerPOList from "./modules/customer-pos/CustomerPOList";
 import CustomerPOView from "./modules/customer-pos/CustomerPOView";
+import DCBuilder from "./modules/delivery-challans/DCBuilder";
+import DCList from "./modules/delivery-challans/DCList";
+import DCView from "./modules/delivery-challans/DCView";
 import DocumentStudio, { ProgramFolder, ProgramFolders, StandardDocuments } from "./modules/documents/DocumentStudio";
 import { MODULES } from "./modules/registry";
 import Settings from "./modules/settings/Settings";
@@ -49,10 +52,15 @@ export default function App() {
                 <Route path="/quotes/:id/pricing" element={<CostSheet />} />
                 <Route path="/purchase-orders" element={<POList />} />
                 <Route path="/purchase-orders/new" element={<POBuilder />} />
-                <Route path="/purchase-orders/vendors" element={<Vendors />} />
+                <Route path="/vendors" element={<Vendors />} />
+                <Route path="/purchase-orders/vendors" element={<Navigate to="/vendors" replace />} />
                 <Route path="/purchase-orders/by-customer" element={<PurchaseSummary />} />
                 <Route path="/customer-pos" element={<CustomerPOList />} />
                 <Route path="/customer-pos/:id" element={<CustomerPOView />} />
+                <Route path="/delivery-challans" element={<DCList />} />
+                <Route path="/delivery-challans/new" element={<DCBuilder />} />
+                <Route path="/delivery-challans/:id" element={<DCView />} />
+                <Route path="/delivery-challans/:id/edit" element={<DCBuilder />} />
                 <Route path="/documents" element={<DocumentStudio />} />
                 <Route path="/documents/standard" element={<StandardDocuments />} />
                 <Route path="/documents/program" element={<ProgramFolders />} />

@@ -28,7 +28,7 @@ export default function Customers() {
 
   return (
     <>
-      <PageHeader title="Customers" actions={<Button onClick={() => setEditing("new")}>Add customer</Button>} />
+      <PageHeader title="Customer list" actions={<Button onClick={() => setEditing("new")}>Add customer</Button>} />
       <Input type="search" placeholder="Search customers" value={search} onChange={(e) => setSearch(e.target.value)}
         className="mb-4 sm:max-w-sm" aria-label="Search customers" />
 

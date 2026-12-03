@@ -26,6 +26,7 @@ export default function Settings() {
             <DefaultsForm intro={data.default_intro} terms={data.default_terms} onSaved={reload} />
             <DetailedDefaultsForm initial={data.detailed_defaults} onSaved={reload} />
             {data.po_seq && data.po_defaults && <PoDefaultsForm seq={data.po_seq} defaults={data.po_defaults} onSaved={reload} />}
+            {data.dc_seq && data.dc_defaults && <DcSettingsForm seq={data.dc_seq} defaults={data.dc_defaults} onSaved={reload} />}
             <Users />
           </>
         ))}
@@ -208,6 +209,42 @@ function PoDefaultsForm({ seq, defaults, onSaved }:
       </Field>
       <p className="text-sm font-medium text-muted">Default terms on new POs</p>
       <TermsEditor terms={form.terms} onChange={(terms) => setForm({ ...form, terms })} hint="Emechanicz standard terms: filled into every new PO, where extra terms can be added." />
+    </FormPanel>
+  );
+}
+
+function DcSettingsForm({ seq, defaults, onSaved }:
+  { seq: NonNullable<AppSettings["dc_seq"]>; defaults: NonNullable<AppSettings["dc_defaults"]>; onSaved: () => void }) {
+  const [numbering, setNumbering] = useState(seq);
+  const [form, setForm] = useState(defaults);
+  const { busy, error, save } = useSave("Delivery challan settings", onSaved);
+  const pad = (n: number) => String(n + 1).padStart(3, "0");
+  return (
+    <FormPanel title="Delivery challans" busy={busy} error={error} submitLabel="Save challan settings"
+      onSubmit={() => save(async () => {
+        await put("/api/v1/settings/dc_seq", { value: numbering });
+        await put("/api/v1/settings/dc_defaults", { value: { ...form, header_lines: form.header_lines.filter((l) => l.trim()) } });
+      })}>
+      <p className="text-sm text-muted">
+        Next numbers: <strong className="text-navy">ETS-DC-{pad(numbering.outward)}/{numbering.fy}</strong> (outward) and{" "}
+        <strong className="text-navy">ETS-IN-{pad(numbering.inward)}/{numbering.fy}</strong> (inward). They restart at 001 each April.
+        If challans were already issued this year, set the last number used.
+      </p>
+      <div className="grid grid-cols-3 gap-3">
+        <Field label="Financial year">{(id) => <Input id={id} value={numbering.fy} onChange={(e) => setNumbering({ ...numbering, fy: e.target.value })} />}</Field>
+        <Field label="Last outward no">{(id) => <Input id={id} inputMode="numeric" value={numbering.outward}
+          onChange={(e) => setNumbering({ ...numbering, outward: Number(e.target.value.replace(/\D/g, "")) || 0 })} />}</Field>
+        <Field label="Last inward no">{(id) => <Input id={id} inputMode="numeric" value={numbering.inward}
+          onChange={(e) => setNumbering({ ...numbering, inward: Number(e.target.value.replace(/\D/g, "")) || 0 })} />}</Field>
+      </div>
+      <Field label="Header lines under the company name" hint="One per line: address, Tel, Email, Website.">
+        {(id) => <Textarea id={id} rows={6} value={form.header_lines.join("\n")} onChange={(e) => setForm({ ...form, header_lines: e.target.value.split("\n") })} />}
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="VAT / TIN line">{(id) => <Input id={id} value={form.vat_line} onChange={(e) => setForm({ ...form, vat_line: e.target.value })} />}</Field>
+        <Field label="Outward remarks line">{(id) => <Input id={id} value={form.outward_remarks} onChange={(e) => setForm({ ...form, outward_remarks: e.target.value })} />}</Field>
+        <Field label="Inward remarks line">{(id) => <Input id={id} value={form.inward_remarks} onChange={(e) => setForm({ ...form, inward_remarks: e.target.value })} />}</Field>
+      </div>
     </FormPanel>
   );
 }

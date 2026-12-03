@@ -47,6 +47,8 @@ export default function POBuilder() {
   const toast = useToast();
   const [params] = useSearchParams();
   const fromCustomerPo = params.get("customer_po_id") ?? "";
+  // From the home card's "Upload vendor quote": start a new PO with the quote upload in view.
+  const quoteFirst = !id && params.get("step") === "quote";
   const [form, setForm] = useState<Form | null>(null);
   const [existing, setExisting] = useState<PurchaseOrder | null>(null);
   const [defaults, setDefaults] = useState<PoDefaults | null>(null);
@@ -61,6 +63,12 @@ export default function POBuilder() {
   const [busy, setBusy] = useState("");
   const vendorFile = useRef<HTMLInputElement>(null);
   const quoteInput = useRef<HTMLInputElement>(null);
+  const quoteBox = useRef<HTMLDivElement>(null);
+  const loaded = form !== null;
+
+  useEffect(() => {
+    if (quoteFirst && loaded) quoteBox.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [quoteFirst, loaded]);
 
   useEffect(() => {
     (async () => {
@@ -225,7 +233,7 @@ export default function POBuilder() {
 
   return (
     <div>
-      <PageHeader title={id ? `Edit ${existing?.po_no}` : "New purchase order"} actions={<>
+      <PageHeader title={id ? `Edit ${existing?.po_no}` : "New vendor purchase order"} actions={<>
         <Button variant="secondary" onClick={() => navigate(id ? `/purchase-orders/${id}` : "/purchase-orders")}>Cancel</Button>
         {PdfButton}
         <Button busy={busy === "save"} disabled={problems.length > 0} onClick={save}>Save PO</Button>
@@ -291,8 +299,8 @@ export default function POBuilder() {
         </div>
         <datalist id="po-locations">{["Bangalore", "Chennai", "Pondicherry", "Hyderabad", "Pune", "Mumbai", "Delhi"].map((l) => <option key={l} value={l} />)}</datalist>
 
-        <div className="mt-3">
-          <p className="text-sm font-medium text-muted">Vendor quote</p>
+        <div ref={quoteBox} className={`mt-3 ${quoteFirst && !quoteFiles.length ? "rounded-lg bg-fixture-soft p-3 ring-2 ring-navy/30" : ""}`}>
+          <p className="text-sm font-medium text-muted">Vendor quote{quoteFirst && !quoteFiles.length ? ": upload their quote, then fill in the PO" : ""}</p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <Button type="button" variant="secondary" onClick={() => quoteInput.current?.click()}>
               <span className="inline-flex items-center gap-1.5">{UPLOAD_ICON}Upload vendor quote</span>

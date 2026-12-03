@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} {{ dc.dc_no }}</title>
+<style>
+  @font-face { font-family: "Carlito"; font-weight: 400; src: url("{{ static }}/fonts/Carlito-Regular.ttf"); }
+  @font-face { font-family: "Carlito"; font-weight: 700; src: url("{{ static }}/fonts/Carlito-Bold.ttf"); }
+  /* Like the company's ETS-DC Excel delivery note: 515pt wide on A4 with 40pt margins. */
+  @page { size: A4; margin: 36pt 40pt 40pt 40pt;
+          @bottom-right { content: "Page " counter(page) " of " counter(pages); font-family: "Carlito", Calibri, sans-serif;
+                          font-size: 8pt; color: #555; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "Carlito", Calibri, "Segoe UI", Arial, sans-serif; font-size: 10.5pt; color: #000; line-height: 1.3; }
+  .page { width: 515pt; }
+  table { border-collapse: collapse; }
+  .b { font-weight: 700; }
+  .c { text-align: center; }
+  .r { text-align: right; }
+
+  .head { width: 515pt; }
+  .head td { vertical-align: top; padding: 0; }
+  .head .logo { width: 78pt; }
+  .head .logo img { width: 66pt; height: 62pt; display: block; }
+  .head .name { font-size: 14pt; font-weight: 700; color: #17365D; margin-bottom: 1pt; }
+  .head .line { font-size: 9.4pt; }
+  .head .tax { text-align: right; font-size: 9.6pt; font-weight: 700; vertical-align: bottom; white-space: nowrap; }
+  .title { margin: 12pt 0 8pt; text-align: center; font-size: 16pt; font-weight: 700; letter-spacing: 0.5pt;
+           border-top: 1.6pt solid #17365D; border-bottom: 0.6pt solid #17365D; padding: 4pt 0; }
+
+  table.box { width: 515pt; table-layout: fixed; }
+  .box td, .box th { border: 0.9pt solid #000; padding: 4pt 6pt; vertical-align: top; }
+  .party .lbl { font-weight: 700; }
+  .party .pname { font-weight: 700; font-size: 11pt; margin: 3pt 0 1pt; }
+  .meta td { border: 0; padding: 1.2pt 0; vertical-align: top; }
+  .meta .k { width: 76pt; font-weight: 700; }
+  .dcno { font-size: 11.5pt; font-weight: 700; }
+  .type { display: inline-block; border: 0.9pt solid #000; padding: 0 5pt; font-weight: 700; }
+
+  .items { margin-top: 8pt; }
+  .items thead { display: table-header-group; }
+  .items th { background: #DCE6F1; font-weight: 700; text-align: center; vertical-align: middle; }
+  .items tbody tr { page-break-inside: avoid; }
+  .items td { height: 17pt; }
+  .items .part { font-size: 8.8pt; color: #333; }
+  .items .total td { font-weight: 700; }
+
+  .remarks { margin-top: 10pt; font-weight: 700; }
+  .notes { margin-top: 4pt; }
+  .refs { margin-top: 10pt; page-break-inside: avoid; }
+  .refs h3 { margin: 0 0 3pt; font-size: 10.5pt; }
+  .refs th { background: #F2F2F2; font-weight: 700; }
+
+  .sign { width: 515pt; margin-top: 30pt; page-break-inside: avoid; }
+  .sign td { width: 50%; vertical-align: top; padding: 0 6pt 0 0; }
+  .sign .gap { height: 46pt; }
+  .watermark { position: fixed; top: 320pt; left: 0; width: 515pt; text-align: center; font-size: 80pt; font-weight: 700;
+               color: rgba(23, 54, 93, 0.08); transform: rotate(-30deg); }
+  @media screen {
+    body { background: #fff; }
+    .sheet { position: relative; width: 210mm; min-height: 297mm; padding: 36pt 40pt; margin: 0 auto; overflow: hidden; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+{% if dc.dc_type == "returnable" %}<div class="watermark">RETURNABLE</div>{% endif %}
+<div class="page">
+  <table class="head">
+    <tr>
+      <td class="logo"><img src="{{ static }}/logo.png" alt="EMechanicz"></td>
+      <td>
+        <div class="name">{{ c.name }}</div>
+        {% for l in d.header_lines or [] %}<div class="line">{{ l }}</div>{% endfor %}
+      </td>
+      <td class="tax">{% if c.gst_no %}<div>GST NO. {{ c.gst_no }}</div>{% endif %}{% if d.vat_line %}<div>{{ d.vat_line }}</div>{% endif %}</td>
+    </tr>
+  </table>
+
+  <div class="title">{{ title }}</div>
+
+  <table class="box party">
+    <colgroup><col style="width:300pt"><col style="width:215pt"></colgroup>
+    <tr>
+      <td>
+        <div class="lbl">{{ "Received From," if inward else "Delivery To," }}{% if dc.kind_attn or dc.party_phone %} Kind Attn: {{ dc.kind_attn }}{% if dc.party_phone %} ({{ dc.party_phone }}){% endif %}{% endif %}</div>
+        <div class="pname">{{ dc.party_name }}</div>
+        {% if dc.party_address %}<div>{{ dc.party_address | lines }}</div>{% endif %}
+        {% if dc.party_gstin %}<div>GSTIN : {{ dc.party_gstin }}</div>{% endif %}
+      </td>
+      <td>
+        <div class="dcno">{{ "Inward No." if inward else "Delivery Note No." }} {{ dc.dc_no }}</div>
+        <table class="meta" style="margin-top:4pt">
+          <tr><td class="k">Date</td><td>: {{ dc.dc_date | date }}</td></tr>
+          <tr><td class="k">Type</td><td>: <span class="type">{{ "RETURNABLE" if dc.dc_type == "returnable" else "NON-RETURNABLE" }}</span></td></tr>
+          {% if dc.expected_return_date %}<tr><td class="k">Return by</td><td>: {{ dc.expected_return_date | date }}</td></tr>{% endif %}
+          {% if dc.po_no %}<tr><td class="k">PO NO</td><td>: {{ dc.po_no }}</td></tr>{% endif %}
+          {% if inward and dc.party_dc_no %}<tr><td class="k">Their DC No</td><td>: {{ dc.party_dc_no }}{% if dc.party_dc_date %} dt {{ dc.party_dc_date | date }}{% endif %}</td></tr>{% endif %}
+          {% if dc.reference %}<tr><td class="k">DC reference</td><td>: {{ dc.reference }}</td></tr>{% endif %}
+          {% if dc.vehicle_no %}<tr><td class="k">Vehicle No</td><td>: {{ dc.vehicle_no }}</td></tr>{% endif %}
+        </table>
+      </td>
+    </tr>
+  </table>
+
+  <table class="box items">
+    <colgroup><col style="width:44pt"><col style="width:{{ 281 if show_remarks else 381 }}pt"><col style="width:90pt">{% if show_remarks %}<col style="width:100pt">{% endif %}</colgroup>
+    <thead><tr><th>SL No</th><th>Description</th><th>Qty</th>{% if show_remarks %}<th>Remarks</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for it in dc["items"] %}
+      <tr>
+        <td class="c">{{ it.sl_no }}</td>
+        <td>{{ it.description | lines }}{% if it.part_no %}<div class="part">Part No: {{ it.part_no }}</div>{% endif %}</td>
+        <td class="c">{{ it.qty | qty }}{% if it.unit and it.unit != "Nos" %} {{ it.unit }}{% endif %}</td>
+        {% if show_remarks %}<td>{{ it.remarks }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+      {% for _ in range(blank_rows) %}<tr><td></td><td></td><td></td>{% if show_remarks %}<td></td>{% endif %}</tr>{% endfor %}
+      <tr class="total"><td></td><td class="r">Total Qty</td><td class="c">{{ dc.total_qty | qty }}</td>{% if show_remarks %}<td></td>{% endif %}</tr>
+    </tbody>
+  </table>
+
+  {% if dc.remarks %}<div class="remarks">{{ dc.remarks }}</div>{% endif %}
+  {% if dc.notes %}<div class="notes">{{ dc.notes | lines }}</div>{% endif %}
+
+  {% if dc.files %}
+  <div class="refs">
+    <h3>Reference index</h3>
+    <table class="box">
+      <colgroup><col style="width:44pt"><col style="width:200pt"><col style="width:271pt"></colgroup>
+      <tr><th>Ref</th><th>File</th><th>Description</th></tr>
+      {% for f in dc.files %}<tr><td class="c b">{{ f.idx }}</td><td>{{ f.name }}</td><td>{{ f.caption }}</td></tr>{% endfor %}
+    </table>
+  </div>
+  {% endif %}
+
+  <table class="sign">
+    <tr>
+      {% if inward %}
+      <td><div class="b">Delivered by: {{ dc.party_name }}</div><div class="gap"></div><div class="b">Authorized Signature(s)</div><div>Date</div></td>
+      <td><div class="b">For {{ c.name | upper }}</div><div class="gap"></div><div class="b">Received by (Authorized Signature)</div><div>Date</div></td>
+      {% else %}
+      <td><div class="b">For {{ c.name | upper }}</div><div class="gap"></div><div class="b">Authorized Signature(s)</div><div>Date</div></td>
+      <td><div class="b">For {{ dc.party_name }}</div><div class="gap"></div><div class="b">Authorized Signature(s)</div><div>Date</div></td>
+      {% endif %}
+    </tr>
+  </table>
+</div>
+</div>
+</body>
+</html>

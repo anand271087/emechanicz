@@ -18,6 +18,8 @@ class VendorIn(BaseModel):
     payment_terms: str = ""
     bank_details: str = ""
     notes: str = ""
+    specialisation: str = ""
+    location: str = ""
 
     @field_validator("name")
     @classmethod

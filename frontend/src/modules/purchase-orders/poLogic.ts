@@ -12,14 +12,29 @@ export interface Vendor {
   payment_terms: string;
   bank_details: string;
   notes: string;
+  specialisation: string;
+  location: string;
 }
 
 export type VendorIn = Omit<Vendor, "id">;
 
 export const emptyVendor: VendorIn = {
   name: "", address: "", gstin: "", state: "", contact_person: "", phone: "", email: "", payment_terms: "",
-  bank_details: "", notes: "",
+  bank_details: "", notes: "", specialisation: "", location: "",
 };
+
+/** Credit terms offered in the Vendor list; a vendor's other wording (e.g. "Immediate with Invoice") is kept. */
+export const CREDIT_TERMS = ["Advance", "30 days", "45 days", "60 days", "90 days"];
+
+/** Vendors whose name, specialisation, location, address or GSTIN contains every word typed. */
+export function filterVendors<T extends VendorIn>(list: T[], search: string): T[] {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  return list.filter((v) => {
+    const hay = [v.name, v.specialisation, v.location, v.address, v.gstin, v.payment_terms].join(" ").toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
 
 export type PoStatus = "draft" | "approved" | "sent" | "cancelled";
 export type PoDisplayStatus = PoStatus | "partly_received" | "received";

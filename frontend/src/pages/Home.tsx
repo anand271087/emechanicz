@@ -26,13 +26,14 @@ const CARDS: Card[] = [
   { path: "/quotes", title: "Quotation", tagline: "Price it. Send it. Win the order.", open: "All quotations",
     action: { label: "New quotation", path: "/quotes/new" }, links: ["/customers", "/items"],
     tint: "text-[#2f6fb3]" },
-  { path: "/purchase-orders", title: "PO Generation", tagline: "Buy from vendors. Track every delivery.", open: "All purchase orders",
-    action: { label: "New PO", path: "/purchase-orders/new" }, links: ["/purchase-orders/vendors", "/purchase-orders/by-customer"],
+  { path: "/purchase-orders", title: "PO Generation", tagline: "Raise vendor POs. Keep their quotes with them.", open: "All vendor POs",
+    action: { label: "New vendor PO", path: "/purchase-orders/new" }, links: ["/purchase-orders/new?step=quote"],
     tint: "text-[#e09a1f]" },
   { path: "/subvendor-projects", title: "Vendor Projects", tagline: "Work shared with sub-vendors, in one view.", open: "All vendor projects",
     tint: "text-[#17a589]" },
   { path: "/inventory", title: "Inventory", tagline: "Stock in, stock out. Always current.", open: "Stock list", tint: "text-[#7d5fd6]" },
-  { path: "/delivery-challans", title: "Delivery Challan", tagline: "Send goods out with the right paperwork.", open: "All delivery challans",
+  { path: "/delivery-challans", title: "Delivery Challan", tagline: "Goods out and in, with the right paperwork.", open: "All delivery challans",
+    action: { label: "New outward DC", path: "/delivery-challans/new?direction=outward" }, links: ["/delivery-challans/new?direction=inward"],
     tint: "text-[#d35400]" },
   { path: "/projects", title: "Project Tracking", tagline: "Every job, from customer PO to delivery.", open: "All projects",
     tint: "text-[#2e86c1]" },
@@ -41,7 +42,7 @@ const CARDS: Card[] = [
 /** Small round icons at the top right. */
 const ICONS = ["/customer-pos", "/documents", "/leave", "/tasks", "/dashboard", "/settings"];
 
-const EXTRA_LINKS: Record<string, string> = { "/purchase-orders/vendors": "Vendors", "/purchase-orders/by-customer": "By customer" };
+const EXTRA_LINKS: Record<string, string> = { "/delivery-challans/new?direction=inward": "New inward DC", "/purchase-orders/new?step=quote": "Upload vendor quote" };
 
 /** Landing page after sign-in: large module cards plus quick icons, showing only what this member may open. */
 export default function Home() {

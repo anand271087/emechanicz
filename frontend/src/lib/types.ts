@@ -136,6 +136,8 @@ export interface AppSettings {
   default_intro: string;
   detailed_defaults?: DetailedDefaults;
   po_seq?: QuoteSeq;
+  dc_seq?: { fy: string; outward: number; inward: number };
+  dc_defaults?: { header_lines: string[]; vat_line: string; outward_remarks: string; inward_remarks: string };
   po_defaults?: { gst_percent: number; billing_address?: string; billing_contact?: string; tin_line?: string; location?: string;
     delivery_address: string; terms: string[] };
 }

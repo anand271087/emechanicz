@@ -24,7 +24,7 @@ export default function PurchaseSummary() {
   return (
     <>
       <PageHeader title="Purchases by customer" actions={
-        <Button variant="secondary" onClick={() => navigate("/purchase-orders")}>All purchase orders</Button>} />
+        <Button variant="secondary" onClick={() => navigate("/purchase-orders")}>All vendor purchase orders</Button>} />
       <p className="mb-4 text-sm text-muted">
         Totals of our purchase orders to vendors, grouped by the customer, customer PO and project chosen on each PO.
         Cancelled POs are left out. "Before GST" is the cost of the purchase.

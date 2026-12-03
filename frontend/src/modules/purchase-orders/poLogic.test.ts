@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { itemProblems, itemsForApi, lineTotal, newItem, poTotals, suggestTaxSplit } from "./poLogic";
+import { emptyVendor, filterVendors, itemProblems, itemsForApi, lineTotal, newItem, poTotals, suggestTaxSplit } from "./poLogic";
 
 describe("PO totals", () => {
   const items = [
@@ -43,4 +43,15 @@ it("lists what to fix before saving", () => {
   expect(itemProblems([newItem({ qty: "0", unit_price: "x" })])).toEqual([
     "Line 1: add a description", "Line 1: qty must be more than 0", "Line 1: enter a rate"]);
   expect(itemProblems([newItem({ description: "A", qty: "1", unit_price: "0" })])).toEqual([]);
+});
+
+describe("filterVendors", () => {
+  const v = (name: string, specialisation = "", location = "") => ({ ...emptyVendor, name, specialisation, location });
+  const list = [v("KWK Resistors", "Resistors", "Peenya"), v("Rimsone Wood", "Wooden Pallet", "Hosur")];
+  it("matches every word across name, specialisation and location", () => {
+    expect(filterVendors(list, "").length).toBe(2);
+    expect(filterVendors(list, "pallet hosur").map((x) => x.name)).toEqual(["Rimsone Wood"]);
+    expect(filterVendors(list, "peenya resist").map((x) => x.name)).toEqual(["KWK Resistors"]);
+    expect(filterVendors(list, "pallet peenya")).toEqual([]);
+  });
 });
