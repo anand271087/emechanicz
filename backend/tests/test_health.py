@@ -6,4 +6,4 @@ def test_health():
     client = TestClient(app)
     r = client.get("/api/v1/health")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok"}
+    assert r.json() == {"status": "ok", "version": "2026-12-03"}

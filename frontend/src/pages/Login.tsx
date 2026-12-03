@@ -48,6 +48,7 @@ export default function Login() {
           {error && <ErrorNote message={error} />}
           <Button type="submit" busy={busy} className="w-full">Sign in</Button>
           <p className="text-center text-sm text-muted">Need an account? Ask your admin to add you.</p>
+          <p className="text-center text-xs text-muted">Version 2026-12-03</p>
         </form>
       </div>
     </div>

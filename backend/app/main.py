@@ -49,4 +49,4 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 @app.get("/api/v1/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "version": "2026-12-03"}
