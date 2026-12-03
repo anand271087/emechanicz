@@ -97,23 +97,36 @@ export default function POView() {
               <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-sm">
                 <dt className="text-muted">Date</dt><dd>{formatDate(po.po_date)}</dd>
                 {po.delivery_date && (<><dt className="text-muted">Deliver by</dt><dd>{formatDate(po.delivery_date)}</dd></>)}
+                {po.location && (<><dt className="text-muted">Location</dt><dd>{po.location}</dd></>)}
                 <dt className="text-muted">Total</dt><dd className="font-semibold">{formatMoney(po.grand_total)}</dd>
                 {open && (<>
                   <dt className="text-muted">Paid</dt><dd>{formatMoney(po.paid_total)}</dd>
                   <dt className="text-muted">Balance</dt><dd className={po.balance > 0 ? "font-semibold text-draft" : "text-sent"}>{formatMoney(po.balance)}</dd>
                 </>)}
                 {po.customers && (<><dt className="text-muted">Customer</dt><dd>{po.customers.company_name}</dd></>)}
-                {po.customer_pos && (<>
+                {po.customer_pos ? (<>
                   <dt className="text-muted">Cust. PO</dt>
                   <dd>{canSeeCustomerPos ? <Link to={`/customer-pos/${po.customer_pos.id}`} className="text-navy hover:underline">{po.customer_pos.po_no}</Link> : po.customer_pos.po_no}</dd>
-                </>)}
+                </>) : po.customer_po_no && (<><dt className="text-muted">Cust. PO</dt><dd>{po.customer_po_no}</dd></>)}
                 {po.project_name && (<><dt className="text-muted">Project</dt><dd>{po.project_name}</dd></>)}
                 {po.quotes && (<>
                   <dt className="text-muted">Quote</dt>
                   <dd>{canSeeQuotes ? <Link to={`/quotes/${po.quotes.id}`} className="text-navy hover:underline">{po.quotes.ref_no}</Link> : po.quotes.ref_no}</dd>
                 </>)}
-                {po.reference && (<><dt className="text-muted">Ref</dt><dd>{po.reference}</dd></>)}
+                {po.reference && (<><dt className="text-muted">Vendor quote</dt><dd>{po.reference}</dd></>)}
               </dl>
+              {po.files.length > 0 && (
+                <ul className="mt-2 space-y-1 text-sm">
+                  {po.files.map((f) => (
+                    <li key={f.id}>
+                      <button type="button" className="inline-flex max-w-full items-center gap-1.5 text-left text-navy hover:underline"
+                        onClick={() => downloadFile(`/api/v1/purchase-orders/${po.id}/files/${f.id}`).catch((e) => toast(e.message))}>
+                        <span aria-hidden="true">📎</span><span className="truncate">{f.name}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">

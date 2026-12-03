@@ -67,6 +67,9 @@ export interface PurchaseOrder {
   customers: { id: string; company_name: string } | null;
   project_name: string;
   customer_po_id: string | null;
+  customer_po_no: string;
+  location: string;
+  files: { id: string; name: string; size: number; content_type: string; created_at: string }[];
   customer_pos: { id: string; po_no: string; project_name: string } | null;
   reference: string;
   delivery_address: string;
@@ -102,6 +105,7 @@ export interface PoDefaults {
   billing_address?: string;
   billing_contact?: string;
   tin_line?: string;
+  location?: string;
   delivery_address: string;
   terms: string[];
 }
@@ -186,11 +190,16 @@ export function poTotals(items: EditItem[], gstPercent: string, split: TaxSplit 
   return { subtotal: Number(sub) / 100, gst: Number(gst) / 100, grand: Number(sub + gst) / 100, lines };
 }
 
-/** CGST + SGST when the vendor is in our state (same first two GSTIN digits), IGST otherwise. */
-export function suggestTaxSplit(vendorGstin: string, ourGstin: string): TaxSplit {
+/**
+ * CGST + SGST for a vendor in our state (Karnataka), IGST for one in another state.
+ * Decided by the first two GSTIN digits (state code); without a GSTIN, by the state name.
+ */
+export function suggestTaxSplit(vendorGstin: string, ourGstin: string, vendorState = "", ourState = "Karnataka"): TaxSplit {
   const a = vendorGstin.trim().slice(0, 2);
-  const b = ourGstin.trim().slice(0, 2);
-  return /^\d\d$/.test(a) && /^\d\d$/.test(b) && a !== b ? "igst" : "cgst_sgst";
+  const b = ourGstin.trim().slice(0, 2) || "29";
+  if (/^\d\d$/.test(a)) return a === b ? "cgst_sgst" : "igst";
+  const st = vendorState.trim().toLowerCase();
+  return st && st !== ourState.toLowerCase() ? "igst" : "cgst_sgst";
 }
 
 export const fromPoItems = (items: PoItem[]): EditItem[] => items.map((it) => newItem({

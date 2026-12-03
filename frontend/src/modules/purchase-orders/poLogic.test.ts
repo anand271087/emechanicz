@@ -28,6 +28,8 @@ describe("PO totals", () => {
     expect(suggestTaxSplit("29ABCDE1234F1Z5", "29AADCE7362F1ZI")).toBe("cgst_sgst");
     expect(suggestTaxSplit("33ABCDE1234F1Z5", "29AADCE7362F1ZI")).toBe("igst");
     expect(suggestTaxSplit("", "29AADCE7362F1ZI")).toBe("cgst_sgst");
+    expect(suggestTaxSplit("", "29AADCE7362F1ZI", "Tamil Nadu")).toBe("igst");
+    expect(suggestTaxSplit("", "29AADCE7362F1ZI", "karnataka")).toBe("cgst_sgst");
   });
 
   it("drops blank lines when saving", () => {

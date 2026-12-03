@@ -43,6 +43,11 @@
   .billing { text-align: center; font-weight: 700; line-height: 1.6; }
   .billing .contact { border-top: 0.9pt solid #000; margin: 3pt -5pt -3pt; padding: 2pt 5pt; }
 
+  .deliver { font-size: 9.4pt; }
+  .details { padding: 3pt 5pt !important; }
+  .details table { border-collapse: collapse; }
+  .details td { border: 0; padding: 0.8pt 0; vertical-align: top; font-size: 9.4pt; }
+  .details .k { width: 84pt; font-weight: 700; }
   .items thead { display: table-header-group; }
   .items th { font-weight: 700; text-align: left; vertical-align: middle; padding: 6pt 5pt; }
   .items th.n { text-align: right; }
@@ -116,6 +121,12 @@
       <td colspan="3" class="billing">
         {{ d.billing_address | lines }}
         {% if d.billing_contact %}<div class="contact">{{ d.billing_contact | lines }}</div>{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <td colspan="{{ left }}" class="deliver"><div class="b">Deliver To</div>{{ deliver_to | lines }}</td>
+      <td colspan="3" class="details">
+        <table>{% for k, val in details %}<tr><td class="k">{{ k }}</td><td>: {{ val }}</td></tr>{% endfor %}</table>
       </td>
     </tr>
   </table>

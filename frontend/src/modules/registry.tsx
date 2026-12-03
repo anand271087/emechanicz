@@ -76,8 +76,8 @@ export const MODULES: CrmModule[] = [
   { path: "/projects", label: "Project Tracking", group: "Operations", access: ["projects"], ready: false,
     description: "Jobs from customer POs: tasks, owners, due dates and milestones.",
     icon: icon("M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9") },
-  { path: "/documents", label: "Document Studio", group: "Operations", access: ["documents"], ready: false,
-    description: "Every quotation, PO, challan and uploaded file in one place.",
+  { path: "/documents", label: "Document Studio", group: "Operations", access: ["documents"], ready: true,
+    description: "Reference documents: Standard Documents (Word/PDF) and Program Files in a folder per customer.",
     icon: icon("M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z") },
 
   { path: "/leave", label: "Leave", group: "People", access: ["leave"], ready: false,

@@ -136,7 +136,7 @@ export interface AppSettings {
   default_intro: string;
   detailed_defaults?: DetailedDefaults;
   po_seq?: QuoteSeq;
-  po_defaults?: { gst_percent: number; billing_address?: string; billing_contact?: string; tin_line?: string;
+  po_defaults?: { gst_percent: number; billing_address?: string; billing_contact?: string; tin_line?: string; location?: string;
     delivery_address: string; terms: string[] };
 }
 

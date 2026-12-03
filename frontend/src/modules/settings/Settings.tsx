@@ -159,7 +159,7 @@ function NumberingForm({ initial, onSaved }: { initial: QuoteSeq; onSaved: () =>
 function PoDefaultsForm({ seq, defaults, onSaved }:
   { seq: QuoteSeq; defaults: NonNullable<AppSettings["po_defaults"]>; onSaved: () => void }) {
   const [numbering, setNumbering] = useState(seq);
-  const [form, setForm] = useState({ billing_address: "", billing_contact: "", tin_line: "", ...defaults,
+  const [form, setForm] = useState({ billing_address: "", billing_contact: "", tin_line: "", location: "Bangalore", ...defaults,
     gst_percent: String(defaults.gst_percent) });
   const { busy, error, save } = useSave("Purchase order defaults", onSaved);
   return (
@@ -198,13 +198,16 @@ function PoDefaultsForm({ seq, defaults, onSaved }:
           <Field label="TIN line" hint="Printed under the PO date.">
             {(id) => <Input id={id} value={form.tin_line} onChange={(e) => setForm({ ...form, tin_line: e.target.value })} />}
           </Field>
+          <Field label="Default location" hint="Place of supply on new POs.">
+            {(id) => <Input id={id} value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />}
+          </Field>
         </div>
       </div>
-      <Field label="Default deliver-to address (optional)" hint="Leave empty unless goods usually go somewhere other than the billing address.">
+      <Field label="Our delivery address (optional)" hint={'Used when a PO says "Deliver to: Emechanicz". Leave empty to use the billing address.'}>
         {(id) => <Textarea id={id} rows={2} value={form.delivery_address} onChange={(e) => setForm({ ...form, delivery_address: e.target.value })} />}
       </Field>
       <p className="text-sm font-medium text-muted">Default terms on new POs</p>
-      <TermsEditor terms={form.terms} onChange={(terms) => setForm({ ...form, terms })} hint="Printed on the PO." />
+      <TermsEditor terms={form.terms} onChange={(terms) => setForm({ ...form, terms })} hint="Emechanicz standard terms: filled into every new PO, where extra terms can be added." />
     </FormPanel>
   );
 }

@@ -57,6 +57,8 @@ class PurchaseOrderIn(BaseModel):
     customer_id: str | None = None
     project_name: str = ""
     customer_po_id: str | None = None
+    customer_po_no: str = ""
+    location: str = "Bangalore"
     reference: str = ""
     delivery_address: str = ""
     delivery_date: date | None = None
@@ -110,5 +112,6 @@ class PoDefaults(BaseModel):
     billing_address: str = ""
     billing_contact: str = ""
     tin_line: str = ""
+    location: str = "Bangalore"
     delivery_address: str = ""
     terms: list[str] = []

@@ -308,4 +308,44 @@ def test_document_prints_billing_box_and_payment_terms(ctx):
     html = render_po_html(svc.fetch_po(db, po["id"]), company)
     assert "BILLING ADDRESS" in html and "ETS Billing<br>Bangalore" in html and "TIN No. 123" in html
     assert "Payment Terms: 30days" in html and "IGST@18%" in html and "(A+B)" in html
-    assert "Install onsite" in html and "Deliver to: ETS, Bangalore" in html and "Kind Attn: Mr. Rao" in html
+    assert "Install onsite" in html and "Kind Attn: Mr. Rao" in html
+    assert "Deliver To</div>ETS, Bangalore" in html and "Location</td><td>: Bangalore" in html
+
+
+def test_typed_customer_po_no_links_to_saved_one(ctx):
+    c, db, vid = ctx
+    cust = _customer(db)
+    cpo = _customer_po(c, cust, po_no="4500012345")
+    linked = create(c, vid, customer_id=cust, customer_po_no=" 4500012345 ", project_name="ICT")
+    assert (linked["customer_po_id"], linked["customer_po_no"], linked["location"]) == (cpo, "4500012345", "Bangalore")
+    typed = create(c, vid, po_no="ETS/PO/002/26-27", customer_id=cust, customer_po_no="PO-NEW-9", location="Chennai")
+    assert (typed["customer_po_id"], typed["customer_po_no"], typed["location"]) == (None, "PO-NEW-9", "Chennai")
+    groups = c.get("/api/v1/purchase-orders/summary").json()[0]["groups"]
+    assert sorted(g["customer_po_no"] for g in groups) == ["4500012345", "PO-NEW-9"]
+    assert len(c.get("/api/v1/purchase-orders?customer_po_no=po-new-9").json()) == 1
+
+
+def test_preview_renders_without_saving(ctx):
+    c, db, vid = ctx
+    r = c.post("/api/v1/purchase-orders/preview?format=html", json=payload(vid, reference="Q-77 dt 01-12-2026"))
+    assert r.status_code == 200
+    assert ">DRAFT<" in r.text and "1,104.50" in r.text and "Vendor Quote Ref</td><td>: Q-77 dt 01-12-2026" in r.text
+    assert db.tables["purchase_orders"] == [] and db.tables["po_items"] == []
+    assert c.post("/api/v1/purchase-orders/preview?format=html", json=payload("nope")).status_code == 422
+
+
+def test_vendor_quote_files_upload_download_and_go_with_the_po(ctx):
+    c, db, vid = ctx
+    pid = create(c, vid)["id"]
+    r = c.post(f"/api/v1/purchase-orders/{pid}/files",
+               files=[("files", ("Vendor quote Q-77.pdf", b"%PDF quote", "application/pdf")),
+                      ("files", ("rates.xlsx", b"PKxlsx", ""))])
+    assert r.status_code == 201
+    files = r.json()["files"]
+    assert [f["name"] for f in files] == ["Vendor quote Q-77.pdf", "rates.xlsx"]
+    dl = c.get(f"/api/v1/purchase-orders/{pid}/files/{files[0]['id']}")
+    assert dl.content == b"%PDF quote" and 'filename="Vendor quote Q-77.pdf"' in dl.headers["content-disposition"]
+    assert c.delete(f"/api/v1/purchase-orders/{pid}/files/{files[1]['id']}").status_code == 204
+    assert len(db.storage.buckets["po-files"]) == 1
+    assert c.delete(f"/api/v1/purchase-orders/{pid}").status_code == 204
+    assert db.storage.buckets["po-files"] == {} and db.tables["po_files"] == []

@@ -121,6 +121,13 @@ def safe_name(name: str) -> str:
     return base.strip(" .")[:150] or "file"
 
 
+def content_type_for(name: str, given: str | None) -> str:
+    """The browser's type, or a guess from the file name when it sent none."""
+    if given and given != "application/octet-stream":
+        return given
+    return mimetypes.guess_type(name)[0] or "application/octet-stream"
+
+
 def add_file(db, cid: str, name: str, content: bytes, content_type: str | None, user_id: str) -> dict:
     fetch(db, cid)
     if not content:
@@ -128,8 +135,7 @@ def add_file(db, cid: str, name: str, content: bytes, content_type: str | None, 
     if len(content) > MAX_FILE_BYTES:
         raise HTTPException(413, f"{name} is larger than 25 MB.")
     clean = safe_name(name)
-    ctype = content_type if content_type and content_type != "application/octet-stream" else (
-        mimetypes.guess_type(clean)[0] or "application/octet-stream")
+    ctype = content_type_for(clean, content_type)
     path = f"{cid}/{uuid.uuid4().hex}-{clean}"
     db.storage.from_(BUCKET).upload(path, content, {"content-type": ctype, "upsert": "false"})
     try:

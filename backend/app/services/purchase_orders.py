@@ -1,5 +1,6 @@
 """Purchase orders to vendors: numbering, totals, Draft → Approved → Sent, goods received and payments."""
 import re
+import uuid
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -13,7 +14,8 @@ from app.services.ref_no import financial_year, today_ist
 
 PAISA = Decimal("0.01")
 PO_SELECT = ("*, vendors(*), quotes(id, ref_no), customers(id, company_name), customer_pos(id, po_no, project_name), "
-             "po_items(*), po_receipts(*), po_payments(*)")
+             "po_items(*), po_receipts(*), po_payments(*), po_files(*)")
+FILE_BUCKET = "po-files"
 EDITABLE = ("draft", "approved")
 
 
@@ -77,6 +79,7 @@ def _summarize(po: dict) -> dict:
     items = sorted(po.pop("po_items", None) or [], key=lambda i: i["sl_no"])
     receipts = sorted(po.pop("po_receipts", None) or [], key=lambda r: (r["received_on"], r.get("created_at") or ""))
     payments = sorted(po.pop("po_payments", None) or [], key=lambda p: (p["paid_on"], p.get("created_at") or ""))
+    files = sorted(po.pop("po_files", None) or [], key=lambda f: f.get("created_at") or "")
     got: dict[str, Decimal] = {}
     for r in receipts:
         got[r["item_id"]] = got.get(r["item_id"], Decimal(0)) + _d(r["qty"])
@@ -102,7 +105,7 @@ def _summarize(po: dict) -> dict:
         shown = "partly_received"
     else:
         shown = po["status"]
-    return {**po, "items": items, "receipts": receipts, "payments": payments, "tax_lines": tax_lines(po),
+    return {**po, "items": items, "receipts": receipts, "payments": payments, "files": files, "tax_lines": tax_lines(po),
             "receipt_status": receipt_status, "paid_total": float(paid), "balance": float(total - paid),
             "payment_status": payment_status, "display_status": shown}
 
@@ -125,7 +128,7 @@ def fetch_po(db, pid: str) -> dict:
 
 
 def list_pos(db, search: str = "", status: str = "", quote_id: str = "", customer_id: str = "",
-             customer_po_id: str = "", project: str = "") -> list[dict]:
+             customer_po_id: str = "", project: str = "", customer_po_no: str = "") -> list[dict]:
     q = db.table("purchase_orders").select(PO_SELECT).order("created_at", desc=True)
     if quote_id:
         q = q.eq("quote_id", quote_id)
@@ -140,15 +143,17 @@ def list_pos(db, search: str = "", status: str = "", quote_id: str = "", custome
             continue
         if project and _key(po.get("project_name", "")) != _key(project):
             continue
+        if customer_po_no and _key(po.get("customer_po_no", "")) != _key(customer_po_no):
+            continue
         if search:
             s = search.lower()
             hay = " ".join([po["po_no"], (po.get("vendors") or {}).get("name", ""), po.get("reference", ""),
                             (po.get("customers") or {}).get("company_name", ""), po.get("project_name", ""),
-                            (po.get("customer_pos") or {}).get("po_no", ""),
+                            (po.get("customer_pos") or {}).get("po_no", ""), po.get("customer_po_no", ""),
                             *(i["description"] for i in po["items"])]).lower()
             if s not in hay:
                 continue
-        del po["receipts"], po["payments"]
+        del po["receipts"], po["payments"], po["files"]
         out.append(po)
     return out
 
@@ -179,20 +184,25 @@ def _row(db, body: PurchaseOrderIn) -> dict:
     if body.quote_id and not db.table("quotes").select("id").eq("id", body.quote_id).execute().data:
         raise HTTPException(422, "Linked quotation not found")
     customer_id, project = body.customer_id or None, body.project_name.strip()
-    if body.customer_po_id:
-        rows = db.table("customer_pos").select("id, customer_id, project_name").eq("id", body.customer_po_id
-                                                                                   ).execute().data
+    cpo_id, cpo_no = body.customer_po_id or None, body.customer_po_no.strip()
+    if cpo_id:
+        rows = db.table("customer_pos").select("id, customer_id, project_name, po_no").eq("id", cpo_id).execute().data
         if not rows:
             raise HTTPException(422, "Customer PO not found")
         if customer_id and rows[0]["customer_id"] and customer_id != rows[0]["customer_id"]:
             raise HTTPException(422, "That customer PO belongs to a different customer")
         customer_id = customer_id or rows[0]["customer_id"]
         project = project or rows[0].get("project_name", "")
+        cpo_no = cpo_no or rows[0]["po_no"]
+    elif cpo_no and customer_id:  # a typed number that matches a saved customer PO is linked to it
+        saved = db.table("customer_pos").select("id, po_no").eq("customer_id", customer_id).execute().data
+        cpo_id = next((r["id"] for r in saved if _key(r["po_no"]) == _key(cpo_no)), None)
     if customer_id and not db.table("customers").select("id").eq("id", customer_id).execute().data:
         raise HTTPException(422, "Customer not found")
     return {"po_no": body.po_no, "po_date": body.po_date.isoformat(), "vendor_id": body.vendor_id,
             "quote_id": body.quote_id or None, "customer_id": customer_id, "project_name": project,
-            "customer_po_id": body.customer_po_id or None, "tax_split": body.tax_split,
+            "customer_po_id": cpo_id, "customer_po_no": cpo_no, "location": body.location.strip(),
+            "tax_split": body.tax_split,
             "payment_terms": body.payment_terms.strip(), "reference": body.reference.strip(),
             "delivery_address": body.delivery_address.strip(),
             "delivery_date": body.delivery_date.isoformat() if body.delivery_date else None,
@@ -249,6 +259,17 @@ def delete_po(db, pid: str) -> None:
     if po["status"] != "draft" or po["receipts"] or po["payments"]:
         raise HTTPException(409, "Only draft POs with no receipts or payments can be deleted. Cancel it instead.")
     db.table("purchase_orders").delete().eq("id", pid).execute()
+    _remove_stored(db, [f["path"] for f in po["files"]])
+
+
+def preview_po(db, body: PurchaseOrderIn) -> dict:
+    """The PO as it would print, from the form, without saving anything (shown as a draft)."""
+    row = _row(db, body)
+    items, totals = _totals(body)
+    po = {**row, **totals, "id": "", "status": "draft",
+          "po_items": [{**it, "id": f"preview-{it['sl_no']}"} for it in items]}
+    po["vendors"] = db.table("vendors").select("*").eq("id", body.vendor_id).execute().data[0]
+    return _summarize(po)
 
 
 def duplicate_po(db, pid: str, user_id: str) -> dict:
@@ -257,7 +278,8 @@ def duplicate_po(db, pid: str, user_id: str) -> dict:
     body = PurchaseOrderIn(
         po_no=suggest_po_no(db, today), po_date=today, vendor_id=src["vendor_id"], quote_id=src.get("quote_id"),
         customer_id=src.get("customer_id"), project_name=src.get("project_name", ""),
-        customer_po_id=src.get("customer_po_id"), tax_split=src.get("tax_split") or "cgst_sgst",
+        customer_po_id=src.get("customer_po_id"), customer_po_no=src.get("customer_po_no") or "",
+        location=src.get("location") or "", tax_split=src.get("tax_split") or "cgst_sgst",
         payment_terms=src.get("payment_terms", ""),
         reference=src.get("reference", ""), delivery_address=src.get("delivery_address", ""),
         gst_percent=src["gst_percent"], terms=src.get("terms") or [], notes=src.get("notes", ""),
@@ -275,7 +297,8 @@ def _key(s: str) -> str:
 def purchase_summary(db) -> list[dict]:
     """Purchases (cancelled POs left out) per customer, split by project and customer PO; biggest first."""
     rows = db.table("purchase_orders").select(
-        "id, status, subtotal, grand_total, customer_id, project_name, customer_po_id, customers(id, company_name), "
+        "id, status, subtotal, grand_total, customer_id, project_name, customer_po_id, customer_po_no, "
+        "customers(id, company_name), "
         "customer_pos(id, po_no, project_name), po_payments(amount)").limit(5000).execute().data
     customers: dict[str, dict] = {}
     for r in rows:
@@ -287,8 +310,9 @@ def purchase_summary(db) -> list[dict]:
             "po_count": 0, "subtotal": Decimal(0), "grand_total": Decimal(0), "paid": Decimal(0), "groups": {}})
         cpo = r.get("customer_pos") or {}
         project = r.get("project_name") or cpo.get("project_name") or ""
-        g = c["groups"].setdefault((r.get("customer_po_id") or "", _key(project)), {
-            "customer_po_id": r.get("customer_po_id"), "customer_po_no": cpo.get("po_no", ""), "project": project,
+        cpo_no = cpo.get("po_no") or r.get("customer_po_no") or ""
+        g = c["groups"].setdefault((r.get("customer_po_id") or _key(cpo_no), _key(project)), {
+            "customer_po_id": r.get("customer_po_id"), "customer_po_no": cpo_no, "project": project,
             "po_count": 0, "subtotal": Decimal(0), "grand_total": Decimal(0), "paid": Decimal(0)})
         paid = sum((_d(p["amount"]) for p in r.get("po_payments") or []), Decimal(0))
         for t in (c, g):
@@ -385,6 +409,54 @@ def delete_payment(db, pid: str, payment_id: str) -> dict:
         raise HTTPException(404, "Payment not found")
     db.table("po_payments").delete().eq("id", payment_id).execute()
     return fetch_po(db, pid)
+
+
+# ---- attached files (vendor quotation and others) ---------------------------------------------
+
+def _remove_stored(db, paths: list[str]) -> None:
+    if paths:
+        try:
+            db.storage.from_(FILE_BUCKET).remove(paths)
+        except Exception:  # the record is gone; a leftover file in the private bucket harms nothing
+            pass
+
+
+def add_file(db, pid: str, name: str, content: bytes, content_type: str | None, user_id: str) -> None:
+    from app.services.customer_pos import MAX_FILE_BYTES, content_type_for, safe_name
+
+    fetch_po(db, pid)
+    if not content:
+        raise HTTPException(400, f"{name or 'The file'} is empty.")
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(413, f"{name} is larger than 25 MB.")
+    clean = safe_name(name)
+    ctype = content_type_for(clean, content_type)
+    path = f"{pid}/{uuid.uuid4().hex}-{clean}"
+    db.storage.from_(FILE_BUCKET).upload(path, content, {"content-type": ctype, "upsert": "false"})
+    try:
+        db.table("po_files").insert({"po_id": pid, "name": clean, "path": path, "size": len(content),
+                                     "content_type": ctype, "uploaded_by": user_id}).execute()
+    except Exception:
+        _remove_stored(db, [path])
+        raise
+
+
+def _file(db, pid: str, fid: str) -> dict:
+    rows = db.table("po_files").select("*").eq("id", fid).eq("po_id", pid).execute().data
+    if not rows:
+        raise HTTPException(404, "File not found")
+    return rows[0]
+
+
+def read_file(db, pid: str, fid: str) -> tuple[dict, bytes]:
+    f = _file(db, pid, fid)
+    return f, db.storage.from_(FILE_BUCKET).download(f["path"])
+
+
+def delete_file(db, pid: str, fid: str) -> None:
+    f = _file(db, pid, fid)
+    db.table("po_files").delete().eq("id", fid).execute()
+    _remove_stored(db, [f["path"]])
 
 
 # ---- vendors ----------------------------------------------------------------------------------

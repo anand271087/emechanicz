@@ -85,8 +85,8 @@ export function uploadFiles<T>(path: string, files: File[]): Promise<T> {
 }
 
 /** Download an authenticated file, using the server's filename. */
-export async function downloadFile(path: string): Promise<void> {
-  const res = await apiFetch(path);
+export async function downloadFile(path: string, init: RequestInit = {}): Promise<void> {
+  const res = await apiFetch(path, init);
   const blob = await res.blob();
   const disposition = res.headers.get("Content-Disposition") ?? "";
   const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "download";

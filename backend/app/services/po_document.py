@@ -14,23 +14,34 @@ def po_company(db) -> dict:
 
 
 def note_lines(po: dict) -> list[str]:
-    """What goes in the Note row: the PO's note, then delivery and reference details when given."""
-    lines = [l for l in (po.get("notes") or "").split("\n") if l.strip()]
+    """The Note row under the items: the PO's own note, line by line."""
+    return [l for l in (po.get("notes") or "").split("\n") if l.strip()]
+
+
+def deliver_to(po: dict, defaults: dict) -> str:
+    """Where the goods go: the PO's address, else our default delivery address, else our billing address."""
+    for text in (po.get("delivery_address"), defaults.get("delivery_address"), defaults.get("billing_address")):
+        if (text or "").strip():
+            return text.strip()
+    return ""
+
+
+def order_details(po: dict) -> list[tuple[str, str]]:
+    """Label/value lines printed beside the delivery address."""
+    rows = [("Location", po.get("location") or "")]
     if po.get("delivery_date"):
-        lines.append(f"Delivery by: {format_date(po['delivery_date'])}")
-    if (po.get("delivery_address") or "").strip():
-        lines.append("Deliver to: " + ", ".join(l.strip().rstrip(",") for l in po["delivery_address"].split("\n")
-                                               if l.strip()))
+        rows.append(("Delivery Date", format_date(po["delivery_date"])))
     if (po.get("reference") or "").strip():
-        lines.append(f"Reference: {po['reference'].strip()}")
-    return lines
+        rows.append(("Vendor Quote Ref", po["reference"].strip()))
+    return [(k, v) for k, v in rows if v]
 
 
 def render_po_html(po: dict, company: dict, static_url: str | None = None) -> str:
     v = po.get("vendors") or {}
     gstin = (v.get("gstin") or "").strip()
+    d = company.get("po_defaults") or {}
     return _env.get_template("purchase_order.html").render(
-        po=po, c=company, d=company.get("po_defaults") or {}, v=v,
+        po=po, c=company, d=d, v=v, deliver_to=deliver_to(po, d), details=order_details(po),
         state_code=gstin[:2] if gstin[:2].isdigit() else "",
         show_hsn=any((it.get("hsn") or "").strip() for it in po.get("items", [])),
         note_lines=note_lines(po), watermark=WATERMARKS.get(po["status"], ""),

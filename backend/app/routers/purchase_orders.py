@@ -1,13 +1,14 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 
 from app.deps import CurrentUser, get_current_user, get_db, require_admin
 from app.schemas.email import SendEmailIn
 from app.schemas.purchase_order import PaymentIn, PurchaseOrderIn, ReceiptIn, VendorIn
 from app.services import purchase_orders as svc
-from app.services.customer_pos import options as customer_po_choices
+from app.services.customer_pos import MAX_FILE_BYTES, options as customer_po_choices
+from app.services.vendor_import import import_vendors, read_vendors, template_xlsx
 from app.services.mailer import MailError, MailNotConfigured, send_mail
 from app.services.po_document import po_company, po_file_name, po_pdf, render_po_html
 
@@ -19,6 +20,21 @@ router = APIRouter(prefix="/api/v1", tags=["purchase orders"], dependencies=[Dep
 @router.get("/vendors")
 def list_vendors(search: str = "", db=Depends(get_db)):
     return svc.list_vendors(db, search)
+
+
+@router.get("/vendors/template.xlsx")
+def vendor_template():
+    return Response(template_xlsx(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="Vendor list template.xlsx"'})
+
+
+@router.post("/vendors/import")
+async def vendor_import(file: UploadFile = File(...), db=Depends(get_db)):
+    """Vendor details from Excel/CSV: new names are added, saved ones get the details the file fills in."""
+    content = await file.read(5 * 1024 * 1024 + 1)
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(413, "The file is larger than 5 MB.")
+    return import_vendors(db, read_vendors(content, file.filename or ""))
 
 
 @router.post("/vendors", status_code=201)
@@ -67,10 +83,22 @@ def purchase_summary(db=Depends(get_db)):
     return svc.purchase_summary(db)
 
 
+@router.post(f"{PO}/preview")
+def preview(body: PurchaseOrderIn, request: Request, format: str = "pdf", db=Depends(get_db)):
+    """The PO as it will print, from the unsaved form (marked DRAFT)."""
+    po = svc.preview_po(db, body)
+    if format == "html":
+        scheme = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
+        host = request.headers.get("x-forwarded-host", request.url.netloc)
+        return HTMLResponse(render_po_html(po, po_company(db), f"{scheme}://{host}/static"))
+    return Response(po_pdf(po, po_company(db)), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{po_file_name(po)}"'})
+
+
 @router.get(PO)
 def list_pos(search: str = "", status: str = "", quote_id: str = "", customer_id: str = "",
-             customer_po_id: str = "", project: str = "", db=Depends(get_db)):
-    return svc.list_pos(db, search, status, quote_id, customer_id, customer_po_id, project)
+             customer_po_id: str = "", project: str = "", customer_po_no: str = "", db=Depends(get_db)):
+    return svc.list_pos(db, search, status, quote_id, customer_id, customer_po_id, project, customer_po_no)
 
 
 @router.post(PO, status_code=201)
@@ -180,3 +208,26 @@ def send_email(pid: str, body: SendEmailIn, db=Depends(get_db)):
         raise HTTPException(502, str(e))
     svc.mark_sent(db, pid)
     return {"sent": True}
+
+
+# ---- attached files: the vendor's quotation and anything else --------------------------------
+
+@router.post(f"{PO}/{{pid}}/files", status_code=201)
+async def upload_files(pid: str, files: list[UploadFile] = File(...), db=Depends(get_db),
+                       user: CurrentUser = Depends(get_current_user)):
+    for f in files:
+        svc.add_file(db, pid, f.filename or "file", await f.read(MAX_FILE_BYTES + 1), f.content_type, user.id)
+    return svc.fetch_po(db, pid)
+
+
+@router.get(f"{PO}/{{pid}}/files/{{fid}}")
+def download_file(pid: str, fid: str, inline: bool = False, db=Depends(get_db)):
+    meta, content = svc.read_file(db, pid, fid)
+    how = "inline" if inline else "attachment"
+    return Response(content, media_type=meta["content_type"],
+                    headers={"Content-Disposition": f'{how}; filename="{meta["name"]}"'})
+
+
+@router.delete(f"{PO}/{{pid}}/files/{{fid}}", status_code=204)
+def delete_file(pid: str, fid: str, db=Depends(get_db)):
+    svc.delete_file(db, pid, fid)

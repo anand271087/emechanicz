@@ -19,6 +19,7 @@ import PurchaseSummary from "./modules/purchase-orders/PurchaseSummary";
 import Vendors from "./modules/purchase-orders/Vendors";
 import CustomerPOList from "./modules/customer-pos/CustomerPOList";
 import CustomerPOView from "./modules/customer-pos/CustomerPOView";
+import DocumentStudio, { ProgramFolder, ProgramFolders, StandardDocuments } from "./modules/documents/DocumentStudio";
 import { MODULES } from "./modules/registry";
 import Settings from "./modules/settings/Settings";
 import Home from "./pages/Home";
@@ -52,6 +53,10 @@ export default function App() {
                 <Route path="/purchase-orders/by-customer" element={<PurchaseSummary />} />
                 <Route path="/customer-pos" element={<CustomerPOList />} />
                 <Route path="/customer-pos/:id" element={<CustomerPOView />} />
+                <Route path="/documents" element={<DocumentStudio />} />
+                <Route path="/documents/standard" element={<StandardDocuments />} />
+                <Route path="/documents/program" element={<ProgramFolders />} />
+                <Route path="/documents/program/:id" element={<ProgramFolder />} />
                 <Route path="/purchase-orders/:id" element={<POView />} />
                 <Route path="/purchase-orders/:id/edit" element={<POBuilder />} />
                 <Route path="/dashboard" element={<Dashboard />} />
