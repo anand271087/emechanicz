@@ -12,7 +12,8 @@ from app.services.app_settings import get_setting, set_setting
 from app.services.ref_no import financial_year, today_ist
 
 PAISA = Decimal("0.01")
-PO_SELECT = "*, vendors(*), quotes(id, ref_no), po_items(*), po_receipts(*), po_payments(*)"
+PO_SELECT = ("*, vendors(*), quotes(id, ref_no), customers(id, company_name), customer_pos(id, po_no, project_name), "
+             "po_items(*), po_receipts(*), po_payments(*)")
 EDITABLE = ("draft", "approved")
 
 
@@ -101,9 +102,19 @@ def _summarize(po: dict) -> dict:
         shown = "partly_received"
     else:
         shown = po["status"]
-    return {**po, "items": items, "receipts": receipts, "payments": payments,
+    return {**po, "items": items, "receipts": receipts, "payments": payments, "tax_lines": tax_lines(po),
             "receipt_status": receipt_status, "paid_total": float(paid), "balance": float(total - paid),
             "payment_status": payment_status, "display_status": shown}
+
+
+def tax_lines(po: dict) -> list[dict]:
+    """GST as printed: CGST + SGST (half each) within the state, IGST from another state."""
+    pct, gst = _d(po.get("gst_percent")), _d(po.get("gst_amount"))
+    if po.get("tax_split") == "igst":
+        return [{"label": "IGST", "percent": float(pct), "amount": float(gst)}]
+    half = _money(gst / 2)
+    return [{"label": "CGST", "percent": float(pct / 2), "amount": float(half)},
+            {"label": "SGST", "percent": float(pct / 2), "amount": float(gst - half)}]
 
 
 def fetch_po(db, pid: str) -> dict:
@@ -113,18 +124,27 @@ def fetch_po(db, pid: str) -> dict:
     return _summarize(rows[0])
 
 
-def list_pos(db, search: str = "", status: str = "", quote_id: str = "") -> list[dict]:
+def list_pos(db, search: str = "", status: str = "", quote_id: str = "", customer_id: str = "",
+             customer_po_id: str = "", project: str = "") -> list[dict]:
     q = db.table("purchase_orders").select(PO_SELECT).order("created_at", desc=True)
     if quote_id:
         q = q.eq("quote_id", quote_id)
+    if customer_id:
+        q = q.eq("customer_id", customer_id)
+    if customer_po_id:
+        q = q.eq("customer_po_id", customer_po_id)
     out = []
     for row in q.limit(1000).execute().data:
         po = _summarize(row)
         if status and po["display_status"] != status:
             continue
+        if project and _key(po.get("project_name", "")) != _key(project):
+            continue
         if search:
             s = search.lower()
             hay = " ".join([po["po_no"], (po.get("vendors") or {}).get("name", ""), po.get("reference", ""),
+                            (po.get("customers") or {}).get("company_name", ""), po.get("project_name", ""),
+                            (po.get("customer_pos") or {}).get("po_no", ""),
                             *(i["description"] for i in po["items"])]).lower()
             if s not in hay:
                 continue
@@ -144,7 +164,10 @@ def _totals(body: PurchaseOrderIn) -> tuple[list[dict], dict]:
         items.append({**it.model_dump(), "sl_no": n, "part_no": it.part_no.strip(), "hsn": it.hsn.strip(),
                       "unit": it.unit.strip() or "Nos", "qty": float(qty), "unit_price": float(price),
                       "total": float(total)})
-    gst = _money(subtotal * _d(body.gst_percent) / 100)
+    if body.tax_split == "igst":
+        gst = _money(subtotal * _d(body.gst_percent) / 100)
+    else:  # CGST and SGST are each rounded, then added, so the two printed halves add up to the GST
+        gst = _money(subtotal * _d(body.gst_percent) / 200) * 2
     grand = subtotal + gst
     return items, {"subtotal": float(subtotal), "gst_amount": float(gst), "grand_total": float(grand),
                    "amount_in_words": amount_in_words(grand, "INR")}
@@ -155,8 +178,22 @@ def _row(db, body: PurchaseOrderIn) -> dict:
         raise HTTPException(422, "Vendor not found")
     if body.quote_id and not db.table("quotes").select("id").eq("id", body.quote_id).execute().data:
         raise HTTPException(422, "Linked quotation not found")
+    customer_id, project = body.customer_id or None, body.project_name.strip()
+    if body.customer_po_id:
+        rows = db.table("customer_pos").select("id, customer_id, project_name").eq("id", body.customer_po_id
+                                                                                   ).execute().data
+        if not rows:
+            raise HTTPException(422, "Customer PO not found")
+        if customer_id and rows[0]["customer_id"] and customer_id != rows[0]["customer_id"]:
+            raise HTTPException(422, "That customer PO belongs to a different customer")
+        customer_id = customer_id or rows[0]["customer_id"]
+        project = project or rows[0].get("project_name", "")
+    if customer_id and not db.table("customers").select("id").eq("id", customer_id).execute().data:
+        raise HTTPException(422, "Customer not found")
     return {"po_no": body.po_no, "po_date": body.po_date.isoformat(), "vendor_id": body.vendor_id,
-            "quote_id": body.quote_id or None, "reference": body.reference.strip(),
+            "quote_id": body.quote_id or None, "customer_id": customer_id, "project_name": project,
+            "customer_po_id": body.customer_po_id or None, "tax_split": body.tax_split,
+            "payment_terms": body.payment_terms.strip(), "reference": body.reference.strip(),
             "delivery_address": body.delivery_address.strip(),
             "delivery_date": body.delivery_date.isoformat() if body.delivery_date else None,
             "gst_percent": body.gst_percent, "terms": body.terms, "notes": body.notes.strip()}
@@ -219,11 +256,56 @@ def duplicate_po(db, pid: str, user_id: str) -> dict:
     today = today_ist()
     body = PurchaseOrderIn(
         po_no=suggest_po_no(db, today), po_date=today, vendor_id=src["vendor_id"], quote_id=src.get("quote_id"),
+        customer_id=src.get("customer_id"), project_name=src.get("project_name", ""),
+        customer_po_id=src.get("customer_po_id"), tax_split=src.get("tax_split") or "cgst_sgst",
+        payment_terms=src.get("payment_terms", ""),
         reference=src.get("reference", ""), delivery_address=src.get("delivery_address", ""),
         gst_percent=src["gst_percent"], terms=src.get("terms") or [], notes=src.get("notes", ""),
         items=[{k: it[k] for k in ("description", "part_no", "hsn", "unit", "qty", "unit_price")}
                for it in src["items"]])
     return create_po(db, body, user_id)
+
+
+# ---- purchases per customer -------------------------------------------------------------------
+
+def _key(s: str) -> str:
+    return " ".join((s or "").lower().split())
+
+
+def purchase_summary(db) -> list[dict]:
+    """Purchases (cancelled POs left out) per customer, split by project and customer PO; biggest first."""
+    rows = db.table("purchase_orders").select(
+        "id, status, subtotal, grand_total, customer_id, project_name, customer_po_id, customers(id, company_name), "
+        "customer_pos(id, po_no, project_name), po_payments(amount)").limit(5000).execute().data
+    customers: dict[str, dict] = {}
+    for r in rows:
+        if r["status"] == "cancelled":
+            continue
+        cust = r.get("customers") or {}
+        c = customers.setdefault(r.get("customer_id") or "", {
+            "customer_id": r.get("customer_id"), "customer": cust.get("company_name") or "Not assigned",
+            "po_count": 0, "subtotal": Decimal(0), "grand_total": Decimal(0), "paid": Decimal(0), "groups": {}})
+        cpo = r.get("customer_pos") or {}
+        project = r.get("project_name") or cpo.get("project_name") or ""
+        g = c["groups"].setdefault((r.get("customer_po_id") or "", _key(project)), {
+            "customer_po_id": r.get("customer_po_id"), "customer_po_no": cpo.get("po_no", ""), "project": project,
+            "po_count": 0, "subtotal": Decimal(0), "grand_total": Decimal(0), "paid": Decimal(0)})
+        paid = sum((_d(p["amount"]) for p in r.get("po_payments") or []), Decimal(0))
+        for t in (c, g):
+            t["po_count"] += 1
+            t["subtotal"] += _d(r["subtotal"])
+            t["grand_total"] += _d(r["grand_total"])
+            t["paid"] += paid
+
+    def out(t: dict) -> dict:
+        return {**t, "subtotal": float(t["subtotal"]), "grand_total": float(t["grand_total"]),
+                "paid": float(t["paid"]), "balance": float(t["grand_total"] - t["paid"])}
+
+    result = []
+    for c in customers.values():
+        groups = sorted(c.pop("groups").values(), key=lambda g: -g["subtotal"])
+        result.append({**out(c), "groups": [out(g) for g in groups]})
+    return sorted(result, key=lambda c: (c["customer_id"] is None, -c["subtotal"]))
 
 
 # ---- workflow ---------------------------------------------------------------------------------

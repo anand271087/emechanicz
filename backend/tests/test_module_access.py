@@ -21,7 +21,7 @@ def signed(monkeypatch):
 
 
 def test_account_without_module_list_gets_defaults(signed):
-    assert deps.decode_user(signed({"role": "user"})).modules == ["quotations", "leave"]
+    assert deps.decode_user(signed({"role": "user"})).modules == ["quotations", "leave", "tasks"]
 
 
 def test_token_modules_kept_in_standard_order_and_unknown_dropped(signed):

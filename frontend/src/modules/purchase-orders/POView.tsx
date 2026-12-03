@@ -28,6 +28,7 @@ export default function POView() {
   const [busy, setBusy] = useState("");
   const [emailing, setEmailing] = useState(false);
   const canSeeQuotes = canOpen(MODULES.find((m) => m.path === "/quotes")!, isAdmin, modules);
+  const canSeeCustomerPos = canOpen(MODULES.find((m) => m.path === "/customer-pos")!, isAdmin, modules);
 
   const load = useCallback(() => fetchPo(id!)
     .then(([p, page]) => { setPo(p); setHtml(page); })
@@ -101,8 +102,14 @@ export default function POView() {
                   <dt className="text-muted">Paid</dt><dd>{formatMoney(po.paid_total)}</dd>
                   <dt className="text-muted">Balance</dt><dd className={po.balance > 0 ? "font-semibold text-draft" : "text-sent"}>{formatMoney(po.balance)}</dd>
                 </>)}
+                {po.customers && (<><dt className="text-muted">Customer</dt><dd>{po.customers.company_name}</dd></>)}
+                {po.customer_pos && (<>
+                  <dt className="text-muted">Cust. PO</dt>
+                  <dd>{canSeeCustomerPos ? <Link to={`/customer-pos/${po.customer_pos.id}`} className="text-navy hover:underline">{po.customer_pos.po_no}</Link> : po.customer_pos.po_no}</dd>
+                </>)}
+                {po.project_name && (<><dt className="text-muted">Project</dt><dd>{po.project_name}</dd></>)}
                 {po.quotes && (<>
-                  <dt className="text-muted">For</dt>
+                  <dt className="text-muted">Quote</dt>
                   <dd>{canSeeQuotes ? <Link to={`/quotes/${po.quotes.id}`} className="text-navy hover:underline">{po.quotes.ref_no}</Link> : po.quotes.ref_no}</dd>
                 </>)}
                 {po.reference && (<><dt className="text-muted">Ref</dt><dd>{po.reference}</dd></>)}

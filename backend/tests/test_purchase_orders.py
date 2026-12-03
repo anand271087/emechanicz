@@ -202,7 +202,8 @@ def test_document_html_watermark_and_name(ctx):
     html = render_po_html(svc.fetch_po(db, po["id"]), company)
     assert "Purchase Order" in html and "ETS/PO/001/26-27" in html and "SN Engg" in html
     assert ">DRAFT<" in html and "HSN/SAC" in html and "Part No: GKS-100" in html
-    assert "1,104.50" in html and "GST @ 18%" in html
+    assert "1,104.50" in html and "CGST@9%" in html and "SGST@9%" in html and "(A+B+C)" in html
+    assert "ONE THOUSAND ONE HUNDRED FIVE ONLY" in html and "State Code : 29" in html
     c.post(f"/api/v1/purchase-orders/{po['id']}/approve")
     assert ">DRAFT<" not in render_po_html(svc.fetch_po(db, po["id"]), company)
     assert po_file_name(po) == "PO-ETS-PO-001-26-27-SN Engg.pdf"
@@ -237,3 +238,74 @@ def test_quote_options_for_linking_without_quotations_module():
     assert admin.get("/api/v1/quotes").status_code == 403
     assert admin.get("/api/v1/purchase-orders/quote-options").json()[0] == {
         "id": db.tables["quotes"][0]["id"], "ref_no": "ETS/P501/26-27", "customer": "Acme"}
+
+
+# ---- customer, project and customer PO on our POs ---------------------------------------------
+
+def _customer(db, name="Siemens"):
+    return db.table("customers").insert({"company_name": name}).execute().data[0]["id"]
+
+
+def _customer_po(c, cust, po_no="4500012345", project="ICT fixture"):
+    r = c.post("/api/v1/customer-pos", json={"customer_id": cust, "po_no": po_no, "project_name": project})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def test_igst_is_one_amount_and_cgst_sgst_halves_are_rounded_each(ctx):
+    c, _, vid = ctx
+    one = [{"description": "X", "qty": 1, "unit_price": 100.03}]
+    split = create(c, vid, items=one)
+    assert (split["gst_amount"], split["grand_total"]) == (18.0, 118.03)  # 9.0027 → 9.00, twice
+    assert [t["label"] for t in split["tax_lines"]] == ["CGST", "SGST"]
+    igst = create(c, vid, po_no="ETS/PO/002/26-27", items=one, tax_split="igst")
+    assert (igst["gst_amount"], igst["grand_total"]) == (18.01, 118.04)
+    assert igst["tax_lines"] == [{"label": "IGST", "percent": 18.0, "amount": 18.01}]
+
+
+def test_customer_po_fills_customer_and_project(ctx):
+    c, db, vid = ctx
+    cust = _customer(db)
+    cpo = _customer_po(c, cust)
+    po = create(c, vid, customer_po_id=cpo, payment_terms=" 30days ")
+    assert (po["customer_id"], po["project_name"], po["payment_terms"]) == (cust, "ICT fixture", "30days")
+    assert po["customers"]["company_name"] == "Siemens" and po["customer_pos"]["po_no"] == "4500012345"
+    other = _customer(db, "Bosch")
+    r = c.post("/api/v1/purchase-orders", json=payload(vid, po_no="ETS/PO/002/26-27", customer_id=other,
+                                                         customer_po_id=cpo))
+    assert r.status_code == 422 and "different customer" in r.json()["detail"]
+
+
+def test_list_filters_and_summary_per_customer(ctx):
+    c, db, vid = ctx
+    cust = _customer(db)
+    cpo = _customer_po(c, cust)
+    a = create(c, vid, customer_po_id=cpo)                                      # 936.02
+    create(c, vid, po_no="ETS/PO/002/26-27", customer_id=cust, project_name="Spares",
+           items=[{"description": "Pin", "qty": 10, "unit_price": 5}])          # 50.00
+    gone = create(c, vid, po_no="ETS/PO/003/26-27", customer_id=cust)
+    c.post(f"/api/v1/purchase-orders/{gone['id']}/cancel")
+    create(c, vid, po_no="ETS/PO/004/26-27")                                    # own use
+    assert [p["id"] for p in c.get(f"/api/v1/purchase-orders?customer_po_id={cpo}").json()] == [a["id"]]
+    assert len(c.get(f"/api/v1/purchase-orders?customer_id={cust}&project=spares").json()) == 1
+    assert len(c.get("/api/v1/purchase-orders?search=siemens").json()) == 3
+
+    summary = c.get("/api/v1/purchase-orders/summary").json()
+    assert [s["customer"] for s in summary] == ["Siemens", "Not assigned"]
+    siemens = summary[0]
+    assert (siemens["po_count"], siemens["subtotal"]) == (2, 986.02)  # the cancelled PO is left out
+    assert [(g["customer_po_no"], g["project"], g["subtotal"]) for g in siemens["groups"]] == [
+        ("4500012345", "ICT fixture", 936.02), ("", "Spares", 50.0)]
+    assert c.get(f"/api/v1/customer-pos/{cpo}").json()["purchase_subtotal"] == 936.02
+
+
+def test_document_prints_billing_box_and_payment_terms(ctx):
+    c, db, vid = ctx
+    po = create(c, vid, payment_terms="30days", notes="Install onsite", tax_split="igst")
+    company = {**db.tables["app_settings"][0]["value"],
+               "po_defaults": {"billing_address": "ETS Billing\nBangalore", "tin_line": "TIN No. 123",
+                               "billing_contact": "Email: buy@x.test"}}
+    html = render_po_html(svc.fetch_po(db, po["id"]), company)
+    assert "BILLING ADDRESS" in html and "ETS Billing<br>Bangalore" in html and "TIN No. 123" in html
+    assert "Payment Terms: 30days" in html and "IGST@18%" in html and "(A+B)" in html
+    assert "Install onsite" in html and "Deliver to: ETS, Bangalore" in html and "Kind Attn: Mr. Rao" in html

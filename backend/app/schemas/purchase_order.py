@@ -1,5 +1,7 @@
 from datetime import date
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
 
 from app.services.item_descriptions import capitalize_first
@@ -51,10 +53,16 @@ class PurchaseOrderIn(BaseModel):
     po_date: date
     vendor_id: str
     quote_id: str | None = None
+    # Who the purchase is for, so purchases can be totalled per customer, project and customer PO.
+    customer_id: str | None = None
+    project_name: str = ""
+    customer_po_id: str | None = None
     reference: str = ""
     delivery_address: str = ""
     delivery_date: date | None = None
     gst_percent: float = Field(18, ge=0, le=100)
+    tax_split: Literal["cgst_sgst", "igst"] = "cgst_sgst"
+    payment_terms: str = ""
     items: list[PoItemIn] = Field(min_length=1)
     terms: list[str] = []
     notes: str = ""
@@ -99,5 +107,8 @@ class PoSeqSettings(BaseModel):
 
 class PoDefaults(BaseModel):
     gst_percent: float = Field(18, ge=0, le=100)
+    billing_address: str = ""
+    billing_contact: str = ""
+    tin_line: str = ""
     delivery_address: str = ""
     terms: list[str] = []

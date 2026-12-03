@@ -12,7 +12,7 @@ interface AuthState {
 }
 
 /** Accounts made before per-module access existed. Keep in step with DEFAULT_MODULES in backend/app/deps.py. */
-const DEFAULT_MODULES = ["quotations", "leave"];
+const DEFAULT_MODULES = ["quotations", "leave", "tasks"];
 
 const AuthContext = createContext<AuthState>({ session: null, loading: true, isAdmin: false, email: "", modules: [] });
 

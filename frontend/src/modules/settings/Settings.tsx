@@ -159,7 +159,8 @@ function NumberingForm({ initial, onSaved }: { initial: QuoteSeq; onSaved: () =>
 function PoDefaultsForm({ seq, defaults, onSaved }:
   { seq: QuoteSeq; defaults: NonNullable<AppSettings["po_defaults"]>; onSaved: () => void }) {
   const [numbering, setNumbering] = useState(seq);
-  const [form, setForm] = useState({ ...defaults, gst_percent: String(defaults.gst_percent) });
+  const [form, setForm] = useState({ billing_address: "", billing_contact: "", tin_line: "", ...defaults,
+    gst_percent: String(defaults.gst_percent) });
   const { busy, error, save } = useSave("Purchase order defaults", onSaved);
   return (
     <FormPanel title="Purchase order defaults" busy={busy} error={error} submitLabel="Save PO defaults"
@@ -186,8 +187,21 @@ function PoDefaultsForm({ seq, defaults, onSaved }:
           {(id) => <Input id={id} inputMode="decimal" value={form.gst_percent} onChange={(e) => setForm({ ...form, gst_percent: e.target.value })} />}
         </Field>
       </div>
-      <Field label="Default delivery address">
-        {(id) => <Textarea id={id} rows={3} value={form.delivery_address} onChange={(e) => setForm({ ...form, delivery_address: e.target.value })} />}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Billing address" hint="Printed in the BILLING ADDRESS box.">
+          {(id) => <Textarea id={id} rows={4} value={form.billing_address} onChange={(e) => setForm({ ...form, billing_address: e.target.value })} />}
+        </Field>
+        <div className="space-y-3">
+          <Field label="Billing contact" hint="Printed under the billing address, e.g. Email: … / phone.">
+            {(id) => <Input id={id} value={form.billing_contact} onChange={(e) => setForm({ ...form, billing_contact: e.target.value })} />}
+          </Field>
+          <Field label="TIN line" hint="Printed under the PO date.">
+            {(id) => <Input id={id} value={form.tin_line} onChange={(e) => setForm({ ...form, tin_line: e.target.value })} />}
+          </Field>
+        </div>
+      </div>
+      <Field label="Default deliver-to address (optional)" hint="Leave empty unless goods usually go somewhere other than the billing address.">
+        {(id) => <Textarea id={id} rows={2} value={form.delivery_address} onChange={(e) => setForm({ ...form, delivery_address: e.target.value })} />}
       </Field>
       <p className="text-sm font-medium text-muted">Default terms on new POs</p>
       <TermsEditor terms={form.terms} onChange={(terms) => setForm({ ...form, terms })} hint="Printed on the PO." />
@@ -308,7 +322,7 @@ function Users() {
       </form>
       {saveError && <div className="mt-3"><ErrorNote message={saveError} /></div>}
       <p className="mt-2 text-sm text-muted">Share the starting password with them; they can change it here after signing in.
-        New members get Quotations and Leave; use Modules to change that.</p>
+        New members get Quotations, Leave and Daily Tasks; use Modules to change that.</p>
 
       <Modal open={renaming !== null} onClose={() => setRenaming(null)} title={`Name for ${renaming?.email ?? ""}`}>
         {renaming && <RenameForm key={renaming.id} user={renaming} onCancel={() => setRenaming(null)}

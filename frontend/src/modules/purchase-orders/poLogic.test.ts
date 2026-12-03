@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { itemProblems, itemsForApi, lineTotal, newItem, poTotals } from "./poLogic";
+import { itemProblems, itemsForApi, lineTotal, newItem, poTotals, suggestTaxSplit } from "./poLogic";
 
 describe("PO totals", () => {
   const items = [
@@ -13,8 +13,21 @@ describe("PO totals", () => {
   });
 
   it("matches the server's subtotal, GST and grand total", () => {
-    expect(poTotals(items, "18")).toEqual({ subtotal: 936.02, gst: 168.48, grand: 1104.5 });
-    expect(poTotals(items, "")).toEqual({ subtotal: 936.02, gst: 0, grand: 936.02 });
+    expect(poTotals(items, "18")).toMatchObject({ subtotal: 936.02, gst: 168.48, grand: 1104.5 });
+    expect(poTotals(items, "18").lines).toEqual([{ label: "CGST", amount: 84.24 }, { label: "SGST", amount: 84.24 }]);
+    expect(poTotals(items, "")).toMatchObject({ subtotal: 936.02, gst: 0, grand: 936.02 });
+  });
+
+  it("rounds CGST and SGST separately, IGST as one amount (same as the server)", () => {
+    const one = [newItem({ description: "X", qty: "1", unit_price: "100.03" })];
+    expect(poTotals(one, "18")).toMatchObject({ gst: 18, grand: 118.03 }); // 9.0027 → 9.00, twice
+    expect(poTotals(one, "18", "igst")).toMatchObject({ gst: 18.01, grand: 118.04, lines: [{ label: "IGST", amount: 18.01 }] });
+  });
+
+  it("suggests IGST only for a vendor registered in another state", () => {
+    expect(suggestTaxSplit("29ABCDE1234F1Z5", "29AADCE7362F1ZI")).toBe("cgst_sgst");
+    expect(suggestTaxSplit("33ABCDE1234F1Z5", "29AADCE7362F1ZI")).toBe("igst");
+    expect(suggestTaxSplit("", "29AADCE7362F1ZI")).toBe("cgst_sgst");
   });
 
   it("drops blank lines when saving", () => {

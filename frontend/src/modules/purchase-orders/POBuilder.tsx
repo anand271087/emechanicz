@@ -1,22 +1,29 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Fragment, useEffect, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, ErrorNote, Field, Input, PageHeader, Panel, Select, Spinner, Textarea, useToast } from "../../components/ui";
 import { api, ApiError, post, put } from "../../lib/api";
 import { formatINR, formatMoney } from "../../lib/inr";
 import TermsEditor from "../quotations/TermsEditor";
+import type { Customer } from "../../lib/types";
 import {
-  fromPoItems, itemProblems, itemsForApi, lineTotal, newItem, num, poTotals,
-  type EditItem, type PoDefaults, type PurchaseOrder, type Vendor,
+  fromPoItems, itemProblems, itemsForApi, lineTotal, newItem, num, poTotals, suggestTaxSplit,
+  type EditItem, type PoDefaults, type PurchaseOrder, type TaxSplit, type Vendor,
 } from "./poLogic";
 import { VendorDialog } from "./Vendors";
 
 interface QuoteOption { id: string; ref_no: string; customer: string }
+export interface CustomerPoOption { id: string; po_no: string; project_name: string; customer_id: string | null; customer: string; status: string }
 
 interface Form {
   po_no: string;
   po_date: string;
   vendor_id: string;
   quote_id: string;
+  customer_id: string;
+  project_name: string;
+  customer_po_id: string;
+  payment_terms: string;
+  tax_split: TaxSplit;
   reference: string;
   delivery_address: string;
   delivery_date: string;
@@ -33,11 +40,16 @@ export default function POBuilder() {
   const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
+  const [params] = useSearchParams();
+  const fromCustomerPo = params.get("customer_po_id") ?? "";
   const [form, setForm] = useState<Form | null>(null);
   const [existing, setExisting] = useState<PurchaseOrder | null>(null);
   const [defaults, setDefaults] = useState<PoDefaults | null>(null);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [quotes, setQuotes] = useState<QuoteOption[]>([]);
+  const [customers, setCustomers] = useState<Pick<Customer, "id" | "company_name">[]>([]);
+  const [customerPos, setCustomerPos] = useState<CustomerPoOption[]>([]);
+  const [ourGstin, setOurGstin] = useState("");
   const [addingVendor, setAddingVendor] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
@@ -46,13 +58,18 @@ export default function POBuilder() {
   useEffect(() => {
     (async () => {
       try {
-        const [vs, qs, settings] = await Promise.all([
+        const [vs, qs, settings, cs, cpos] = await Promise.all([
           api<Vendor[]>("/api/v1/vendors"),
           api<QuoteOption[]>("/api/v1/purchase-orders/quote-options"),
           api<Record<string, unknown>>("/api/v1/settings"),
+          api<Customer[]>("/api/v1/customers"),
+          api<CustomerPoOption[]>("/api/v1/purchase-orders/customer-po-options"),
         ]);
         setVendors(vs);
         setQuotes(qs);
+        setCustomers(cs);
+        setCustomerPos(cpos);
+        setOurGstin(((settings.company as { gst_no?: string } | undefined)?.gst_no) ?? "");
         const d = (settings.po_defaults as PoDefaults | undefined) ?? { gst_percent: 18, delivery_address: "", terms: [] };
         setDefaults(d);
         if (id) {
@@ -60,13 +77,18 @@ export default function POBuilder() {
           setExisting(po);
           setForm({
             po_no: po.po_no, po_date: po.po_date, vendor_id: po.vendor_id, quote_id: po.quote_id ?? "",
+            customer_id: po.customer_id ?? "", project_name: po.project_name ?? "", customer_po_id: po.customer_po_id ?? "",
+            payment_terms: po.payment_terms ?? "", tax_split: po.tax_split ?? "cgst_sgst",
             reference: po.reference, delivery_address: po.delivery_address, delivery_date: po.delivery_date ?? "",
             gst_percent: String(po.gst_percent), terms: po.terms, notes: po.notes, items: fromPoItems(po.items),
           });
         } else {
           const { po_no } = await api<{ po_no: string }>("/api/v1/purchase-orders/next-no");
+          const cpo = cpos.find((c) => c.id === fromCustomerPo);
           setForm({
-            po_no, po_date: todayIso(), vendor_id: "", quote_id: "", reference: "", delivery_address: d.delivery_address,
+            po_no, po_date: todayIso(), vendor_id: "", quote_id: "", customer_id: cpo?.customer_id ?? "",
+            project_name: cpo?.project_name ?? "", customer_po_id: cpo?.id ?? "",
+            payment_terms: "", tax_split: "cgst_sgst", reference: "", delivery_address: d.delivery_address,
             delivery_date: "", gst_percent: String(d.gst_percent), terms: d.terms, notes: "", items: [newItem()],
           });
         }
@@ -74,7 +96,7 @@ export default function POBuilder() {
         setLoadError((e as Error).message);
       }
     })();
-  }, [id]);
+  }, [id, fromCustomerPo]);
 
   if (loadError) return <ErrorNote message={loadError} />;
   if (!form) return <Spinner />;
@@ -93,7 +115,7 @@ export default function POBuilder() {
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm({ ...form, [k]: v });
   const setItem = (i: number, patch: Partial<EditItem>) => set("items", form.items.map((it, j) => (j === i ? { ...it, ...patch } : it)));
-  const totals = poTotals(form.items, form.gst_percent);
+  const totals = poTotals(form.items, form.gst_percent, form.tax_split);
   const gst = num(form.gst_percent);
   const problems = [
     ...(!form.vendor_id ? ["Pick a vendor"] : []),
@@ -102,6 +124,21 @@ export default function POBuilder() {
     ...itemProblems(form.items),
   ];
   const vendor = vendors.find((v) => v.id === form.vendor_id);
+  // Picking a vendor fills in its payment terms and the GST split for its state.
+  const pickVendor = (vid: string) => {
+    const v = vendors.find((x) => x.id === vid);
+    setForm({ ...form, vendor_id: vid, payment_terms: form.payment_terms || v?.payment_terms || "",
+      tax_split: v ? suggestTaxSplit(v.gstin, ourGstin) : form.tax_split });
+  };
+  // Picking a customer PO fills in its customer and project.
+  const pickCustomerPo = (cid: string) => {
+    const c = customerPos.find((x) => x.id === cid);
+    setForm({ ...form, customer_po_id: cid, customer_id: c?.customer_id ?? form.customer_id,
+      project_name: c?.project_name || form.project_name });
+  };
+  const posForCustomer = customerPos.filter((c) => !form.customer_id || c.customer_id === form.customer_id);
+  const projects = [...new Set(customerPos.filter((c) => c.customer_id === form.customer_id && c.project_name)
+    .map((c) => c.project_name))];
 
   async function save() {
     if (!form) return;
@@ -109,6 +146,8 @@ export default function POBuilder() {
     setError("");
     const body = {
       po_no: form.po_no.trim(), po_date: form.po_date, vendor_id: form.vendor_id, quote_id: form.quote_id || null,
+      customer_id: form.customer_id || null, project_name: form.project_name, customer_po_id: form.customer_po_id || null,
+      payment_terms: form.payment_terms, tax_split: form.tax_split,
       reference: form.reference, delivery_address: form.delivery_address, delivery_date: form.delivery_date || null,
       gst_percent: gst ?? 0, terms: form.terms, notes: form.notes, items: itemsForApi(form.items),
     };
@@ -147,7 +186,7 @@ export default function POBuilder() {
           <Field label="Vendor" className="lg:col-span-2">
             {(fid) => (
               <div className="flex gap-2">
-                <Select id={fid} value={form.vendor_id} onChange={(e) => set("vendor_id", e.target.value)}>
+                <Select id={fid} value={form.vendor_id} onChange={(e) => pickVendor(e.target.value)}>
                   <option value="">Pick a vendor…</option>
                   {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
                 </Select>
@@ -164,7 +203,49 @@ export default function POBuilder() {
           <Field label="Delivery by (optional)">
             {(fid) => <Input id={fid} type="date" value={form.delivery_date} onChange={(e) => set("delivery_date", e.target.value)} />}
           </Field>
-          <Field label="For quotation (optional)" hint="Links this purchase to a customer job.">
+          <Field label="Payment terms" hint="Printed at the bottom, e.g. 30days.">
+            {(fid) => <Input id={fid} value={form.payment_terms} onChange={(e) => set("payment_terms", e.target.value)} />}
+          </Field>
+          <Field label="Vendor quote / reference (optional)" hint="Printed in the Note row." className="sm:col-span-2">
+            {(fid) => <Input id={fid} value={form.reference} onChange={(e) => set("reference", e.target.value)} />}
+          </Field>
+          <Field label="Deliver to (optional)" hint="Only if different from our billing address; printed in the Note row." className="sm:col-span-2 lg:col-span-3">
+            {(fid) => <Textarea id={fid} rows={2} value={form.delivery_address} onChange={(e) => set("delivery_address", e.target.value)} />}
+          </Field>
+        </div>
+        {vendor && !vendor.email && (
+          <p className="mt-2 text-sm text-muted">{vendor.name} has no email address yet; add one to email the PO.</p>
+        )}
+      </Panel>
+
+      <Panel title="For which customer" className="mb-4">
+        <p className="mb-3 text-sm text-muted">Not printed on the PO. Used to total what we buy for each customer, project and customer PO.</p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Customer">
+            {(fid) => (
+              <Select id={fid} value={form.customer_id}
+                onChange={(e) => setForm({ ...form, customer_id: e.target.value,
+                  customer_po_id: customerPos.find((c) => c.id === form.customer_po_id)?.customer_id === e.target.value ? form.customer_po_id : "" })}>
+                <option value="">Not for a customer (own use)</option>
+                {customers.map((c) => <option key={c.id} value={c.id}>{c.company_name}</option>)}
+              </Select>
+            )}
+          </Field>
+          <Field label="Customer PO">
+            {(fid) => (
+              <Select id={fid} value={form.customer_po_id} onChange={(e) => pickCustomerPo(e.target.value)}>
+                <option value="">{posForCustomer.length ? "Pick a customer PO…" : "None saved yet"}</option>
+                {posForCustomer.map((c) => (
+                  <option key={c.id} value={c.id}>{c.po_no}{c.project_name ? ` · ${c.project_name}` : ""}{form.customer_id ? "" : ` (${c.customer})`}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label="Project name">
+            {(fid) => <Input id={fid} value={form.project_name} list="po-projects" placeholder="e.g. Universal fixture"
+              onChange={(e) => set("project_name", e.target.value)} />}
+          </Field>
+          <Field label="Quotation (optional)">
             {(fid) => (
               <Select id={fid} value={form.quote_id} onChange={(e) => set("quote_id", e.target.value)}>
                 <option value="">Not linked</option>
@@ -172,16 +253,8 @@ export default function POBuilder() {
               </Select>
             )}
           </Field>
-          <Field label="Reference (optional)" hint="Project, enquiry or vendor quote no." className="lg:col-span-3">
-            {(fid) => <Input id={fid} value={form.reference} onChange={(e) => set("reference", e.target.value)} />}
-          </Field>
-          <Field label="Deliver to" className="sm:col-span-2 lg:col-span-3">
-            {(fid) => <Textarea id={fid} rows={3} value={form.delivery_address} onChange={(e) => set("delivery_address", e.target.value)} />}
-          </Field>
         </div>
-        {vendor && !vendor.email && (
-          <p className="mt-2 text-sm text-muted">{vendor.name} has no email address yet; add one to email the PO.</p>
-        )}
+        <datalist id="po-projects">{projects.map((p) => <option key={p} value={p} />)}</datalist>
       </Panel>
 
       <Panel title="Items" className="mb-4">
@@ -220,8 +293,19 @@ export default function POBuilder() {
             <dt className="text-muted">Sub total</dt><dd className="text-right tabular-nums">{formatMoney(totals.subtotal)}</dd>
             <dt className="flex items-center gap-2 text-muted">GST
               <Input aria-label="GST %" inputMode="decimal" value={form.gst_percent} onChange={(e) => set("gst_percent", e.target.value)}
-                className="!w-16 !py-1 text-right" />%</dt>
-            <dd className="text-right tabular-nums">{formatMoney(totals.gst)}</dd>
+                className="!w-16 !py-1 text-right" />%
+              <Select aria-label="GST type" value={form.tax_split} onChange={(e) => set("tax_split", e.target.value as TaxSplit)}
+                className="!w-auto !py-1 text-sm">
+                <option value="cgst_sgst">CGST + SGST</option>
+                <option value="igst">IGST</option>
+              </Select></dt>
+            <dd />
+            {totals.lines.map((l) => (
+              <Fragment key={l.label}>
+                <dt className="pl-4 text-sm text-muted">{l.label} @ {(gst ?? 0) / (form.tax_split === "igst" ? 1 : 2)}%</dt>
+                <dd className="text-right tabular-nums">{formatMoney(l.amount)}</dd>
+              </Fragment>
+            ))}
             <dt className="font-semibold text-navy">Grand total</dt>
             <dd className="text-right text-lg font-bold text-navy tabular-nums">{formatMoney(totals.grand)}</dd>
           </dl>
@@ -231,7 +315,7 @@ export default function POBuilder() {
       <Panel title="Terms and notes" className="mb-4">
         <TermsEditor terms={form.terms} onChange={(t) => set("terms", t)} hint="Printed on the PO."
           onReset={defaults ? () => set("terms", defaults.terms) : undefined} />
-        <Field label="Note (optional)" className="mt-4" hint="Printed under the terms, e.g. finish or packing instructions.">
+        <Field label="Note (optional)" className="mt-4" hint="Printed in the Note row under the items, e.g. scope, location, packing.">
           {(fid) => <Textarea id={fid} rows={2} value={form.notes} onChange={(e) => set("notes", e.target.value)} />}
         </Field>
       </Panel>

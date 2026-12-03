@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Button, EmptyState, ErrorNote, Input, PageHeader, Select, Spinner } from "../../components/ui";
 import { api } from "../../lib/api";
 import { formatDate, formatMoney } from "../../lib/inr";
@@ -21,6 +21,12 @@ export default function POList() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
+  // Opened from "Purchases by customer": only that customer's / project's / customer PO's purchases.
+  const [params, setParams] = useSearchParams();
+  const scope = { customer_id: params.get("customer_id") ?? "", customer_po_id: params.get("customer_po_id") ?? "",
+    project: params.get("project") ?? "" };
+  const scopeLabel = params.get("label") ?? "";
+  const scopeQuery = Object.entries(scope).filter(([, v]) => v).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join("");
 
   useEffect(() => {
     const t = setTimeout(() => setQuery(search), 250);
@@ -28,12 +34,13 @@ export default function POList() {
   }, [search]);
 
   const { data, error, loading } = useLoad(
-    () => api<PurchaseOrder[]>(`/api/v1/purchase-orders?search=${encodeURIComponent(query)}&status=${status}`),
-    [query, status]);
+    () => api<PurchaseOrder[]>(`/api/v1/purchase-orders?search=${encodeURIComponent(query)}&status=${status}${scopeQuery}`),
+    [query, status, scopeQuery]);
 
   return (
     <>
       <PageHeader title="Purchase orders" actions={<>
+        <Button variant="secondary" onClick={() => navigate("/purchase-orders/by-customer")}>By customer</Button>
         <Button variant="secondary" onClick={() => navigate("/purchase-orders/vendors")}>Vendors</Button>
         <Button onClick={() => navigate("/purchase-orders/new")}>New PO</Button>
       </>} />
@@ -47,6 +54,12 @@ export default function POList() {
         </Select>
       </div>
 
+      {scopeQuery && (
+        <p className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="rounded-full bg-fixture-soft px-3 py-1 font-medium text-navy">Showing: {scopeLabel || "filtered"}</span>
+          <button type="button" className="font-medium text-navy hover:underline" onClick={() => setParams({})}>Show all</button>
+        </p>
+      )}
       {error && <ErrorNote message={error} />}
       {loading && !data ? <Spinner /> : data && data.length === 0 ? (
         query || status ? <EmptyState title="No matching purchase orders" body="Try another search or status." /> : (
@@ -74,7 +87,10 @@ export default function POList() {
                   </td>
                   <td className="px-4 py-3 font-medium">{p.vendors?.name}</td>
                   <td className="px-4 py-3 text-muted whitespace-nowrap">{formatDate(p.po_date)}</td>
-                  <td className="px-4 py-3 text-sm text-muted">{[p.quotes?.ref_no, p.reference].filter(Boolean).join(" · ")}</td>
+                  <td className="px-4 py-3 text-sm">
+                    <span className="font-medium">{p.customers?.company_name ?? <span className="text-muted">—</span>}</span>
+                    <span className="block text-muted">{[p.project_name, p.customer_pos?.po_no && `PO ${p.customer_pos.po_no}`].filter(Boolean).join(" · ")}</span>
+                  </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     <span className="font-semibold">{formatMoney(p.grand_total)}</span>
                     {p.status !== "draft" && p.status !== "cancelled" && (
@@ -95,6 +111,7 @@ export default function POList() {
                     <PoStatusBadge status={p.display_status} />
                   </div>
                   <p className="mt-1 font-medium">{p.vendors?.name}</p>
+                  {p.customers && <p className="text-sm text-muted">For {p.customers.company_name}{p.project_name ? ` · ${p.project_name}` : ""}</p>}
                   <div className="mt-0.5 flex justify-between text-sm text-muted">
                     <span>{formatDate(p.po_date)}</span>
                     <span className="font-semibold text-ink">{formatMoney(p.grand_total)}</span>

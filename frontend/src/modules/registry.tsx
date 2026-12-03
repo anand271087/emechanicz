@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 /** Module keys an admin can grant per team member. Keep in step with MODULE_KEYS in backend/app/deps.py. */
 export type ModuleKey =
   | "quotations" | "purchase_orders" | "customer_pos" | "inventory" | "delivery_challans"
-  | "documents" | "subvendor_projects" | "projects" | "leave";
+  | "documents" | "subvendor_projects" | "projects" | "leave" | "tasks";
 
 export const MODULE_GROUPS = ["Sales", "Purchase", "Operations", "People", "Admin"] as const;
 export type ModuleGroup = (typeof MODULE_GROUPS)[number];
@@ -29,12 +29,13 @@ export const ACCESS_LABELS: Record<ModuleKey, string> = {
   quotations: "Quotations",
   customer_pos: "Customer POs",
   purchase_orders: "Purchase Orders",
-  subvendor_projects: "Sub-vendor Projects",
+  subvendor_projects: "Vendor Projects",
   inventory: "Inventory",
   delivery_challans: "Delivery Challans",
-  projects: "Projects",
+  projects: "Project Tracking",
   documents: "Document Studio",
   leave: "Leave",
+  tasks: "Daily Tasks & Time",
 };
 
 const icon = (d: string) => (
@@ -48,9 +49,9 @@ export const MODULES: CrmModule[] = [
   { path: "/quotes", label: "Quotations", group: "Sales", access: ["quotations"], ready: true,
     description: "Create, download and email quotations.",
     icon: icon("M7 3h7l5 5v13H7zM14 3v5h5M10 12h6M10 16h6") },
-  { path: "/customer-pos", label: "Customer POs", group: "Sales", access: ["customer_pos"], ready: false,
-    description: "Purchase orders received from customers, linked to their quotations.",
-    icon: icon("M4 4h16v16H4zM8 9h8M8 13h8M8 17h5M17 2v4M7 2v4") },
+  { path: "/customer-pos", label: "Customer POs", group: "Sales", access: ["customer_pos"], ready: true,
+    description: "Purchase orders received from customers: upload and download the PO files, see what we bought for each.",
+    icon: icon("M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4") },
   { path: "/customers", label: "Customers", group: "Sales", ready: true,
     access: ["quotations", "customer_pos", "delivery_challans", "projects"],
     description: "Customer companies and contacts.",
@@ -62,7 +63,7 @@ export const MODULES: CrmModule[] = [
   { path: "/purchase-orders", label: "Purchase Orders", group: "Purchase", access: ["purchase_orders"], ready: true,
     description: "Purchase orders to vendors: approval, PDF, email, goods received and payments.",
     icon: icon("M3 4h2l2.4 11h11.2L21 7H6.2M9 20h.01M18 20h.01") },
-  { path: "/subvendor-projects", label: "Sub-vendor Projects", group: "Purchase", access: ["subvendor_projects"],
+  { path: "/subvendor-projects", label: "Vendor Projects", group: "Purchase", access: ["subvendor_projects"],
     ready: false, description: "Work given to sub-vendors: scope, dates, cost and progress.",
     icon: icon("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8") },
 
@@ -72,7 +73,7 @@ export const MODULES: CrmModule[] = [
   { path: "/delivery-challans", label: "Delivery Challans", group: "Operations", access: ["delivery_challans"],
     ready: false, description: "Delivery challans against customer POs, with delivered and pending quantities.",
     icon: icon("M1 4h14v12H1zM15 9h4l4 4v3h-8M5.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z") },
-  { path: "/projects", label: "Projects", group: "Operations", access: ["projects"], ready: false,
+  { path: "/projects", label: "Project Tracking", group: "Operations", access: ["projects"], ready: false,
     description: "Jobs from customer POs: tasks, owners, due dates and milestones.",
     icon: icon("M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9") },
   { path: "/documents", label: "Document Studio", group: "Operations", access: ["documents"], ready: false,
@@ -82,6 +83,10 @@ export const MODULES: CrmModule[] = [
   { path: "/leave", label: "Leave", group: "People", access: ["leave"], ready: false,
     description: "Apply for leave, see balances and who's away; admins approve.",
     icon: icon("M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 15l2 2 4-4") },
+
+  { path: "/tasks", label: "Daily Tasks", group: "People", access: ["tasks"], ready: false,
+    description: "Plan the day's tasks and log the hours spent on each job.",
+    icon: icon("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2") },
 
   { path: "/dashboard", label: "Dashboard", group: "Admin", adminOnly: true, ready: true,
     description: "Quotation totals by person and period.",

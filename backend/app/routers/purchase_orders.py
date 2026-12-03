@@ -7,9 +7,9 @@ from app.deps import CurrentUser, get_current_user, get_db, require_admin
 from app.schemas.email import SendEmailIn
 from app.schemas.purchase_order import PaymentIn, PurchaseOrderIn, ReceiptIn, VendorIn
 from app.services import purchase_orders as svc
-from app.services.app_settings import document_company
+from app.services.customer_pos import options as customer_po_choices
 from app.services.mailer import MailError, MailNotConfigured, send_mail
-from app.services.po_document import po_file_name, po_pdf, render_po_html
+from app.services.po_document import po_company, po_file_name, po_pdf, render_po_html
 
 router = APIRouter(prefix="/api/v1", tags=["purchase orders"], dependencies=[Depends(get_current_user)])
 
@@ -55,9 +55,22 @@ def quote_options(db=Depends(get_db)):
             for r in rows]
 
 
+@router.get(f"{PO}/customer-po-options")
+def customer_po_options(db=Depends(get_db)):
+    """Customer POs a purchase can be counted against, for members without the Customer POs module."""
+    return customer_po_choices(db)
+
+
+@router.get(f"{PO}/summary")
+def purchase_summary(db=Depends(get_db)):
+    """What we bought per customer, project and customer PO."""
+    return svc.purchase_summary(db)
+
+
 @router.get(PO)
-def list_pos(search: str = "", status: str = "", quote_id: str = "", db=Depends(get_db)):
-    return svc.list_pos(db, search, status, quote_id)
+def list_pos(search: str = "", status: str = "", quote_id: str = "", customer_id: str = "",
+             customer_po_id: str = "", project: str = "", db=Depends(get_db)):
+    return svc.list_pos(db, search, status, quote_id, customer_id, customer_po_id, project)
 
 
 @router.post(PO, status_code=201)
@@ -126,13 +139,13 @@ def delete_payment(pid: str, payment_id: str, db=Depends(get_db)):
 def preview_html(pid: str, request: Request, db=Depends(get_db)):
     scheme = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
     host = request.headers.get("x-forwarded-host", request.url.netloc)
-    return render_po_html(svc.fetch_po(db, pid), document_company(db), f"{scheme}://{host}/static")
+    return render_po_html(svc.fetch_po(db, pid), po_company(db), f"{scheme}://{host}/static")
 
 
 @router.get(f"{PO}/{{pid}}/pdf")
 def download_pdf(pid: str, db=Depends(get_db)):
     po = svc.fetch_po(db, pid)
-    return Response(po_pdf(po, document_company(db)), media_type="application/pdf",
+    return Response(po_pdf(po, po_company(db)), media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{po_file_name(po)}"'})
 
 
@@ -140,7 +153,7 @@ def download_pdf(pid: str, db=Depends(get_db)):
 def email_draft(pid: str, db=Depends(get_db)):
     po = svc.fetch_po(db, pid)
     v = po.get("vendors") or {}
-    company = document_company(db)
+    company = po_company(db)
     return {
         "to": [v["email"]] if v.get("email") else [],
         "cc": [],
@@ -160,7 +173,7 @@ def send_email(pid: str, body: SendEmailIn, db=Depends(get_db)):
         raise HTTPException(409, "Only an approved PO can be emailed to the vendor.")
     try:
         send_mail(body.to, body.cc, body.subject, body.body,
-                  [(po_file_name(po), po_pdf(po, document_company(db)), "application/pdf")])
+                  [(po_file_name(po), po_pdf(po, po_company(db)), "application/pdf")])
     except MailNotConfigured as e:
         raise HTTPException(503, str(e))
     except MailError as e:

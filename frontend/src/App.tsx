@@ -15,7 +15,10 @@ import QuotePreview from "./modules/quotations/QuotePreview";
 import POBuilder from "./modules/purchase-orders/POBuilder";
 import POList from "./modules/purchase-orders/POList";
 import POView from "./modules/purchase-orders/POView";
+import PurchaseSummary from "./modules/purchase-orders/PurchaseSummary";
 import Vendors from "./modules/purchase-orders/Vendors";
+import CustomerPOList from "./modules/customer-pos/CustomerPOList";
+import CustomerPOView from "./modules/customer-pos/CustomerPOView";
 import { MODULES } from "./modules/registry";
 import Settings from "./modules/settings/Settings";
 import Home from "./pages/Home";
@@ -46,6 +49,9 @@ export default function App() {
                 <Route path="/purchase-orders" element={<POList />} />
                 <Route path="/purchase-orders/new" element={<POBuilder />} />
                 <Route path="/purchase-orders/vendors" element={<Vendors />} />
+                <Route path="/purchase-orders/by-customer" element={<PurchaseSummary />} />
+                <Route path="/customer-pos" element={<CustomerPOList />} />
+                <Route path="/customer-pos/:id" element={<CustomerPOView />} />
                 <Route path="/purchase-orders/:id" element={<POView />} />
                 <Route path="/purchase-orders/:id/edit" element={<POBuilder />} />
                 <Route path="/dashboard" element={<Dashboard />} />

@@ -21,6 +21,11 @@ RELATIONS = {
     ("purchase_orders", "po_items"): ("many", "po_id"),
     ("purchase_orders", "po_receipts"): ("many", "po_id"),
     ("purchase_orders", "po_payments"): ("many", "po_id"),
+    ("purchase_orders", "customers"): ("one", "customer_id"),
+    ("purchase_orders", "customer_pos"): ("one", "customer_po_id"),
+    ("customer_pos", "customers"): ("one", "customer_id"),
+    ("customer_pos", "quotes"): ("one", "quote_id"),
+    ("customer_pos", "customer_po_files"): ("many", "customer_po_id"),
 }
 
 _ids = itertools.count(1)
@@ -143,6 +148,13 @@ class FakeQuery:
                 gone = {r["id"] for r in data}
                 for child in ("po_items", "po_receipts", "po_payments"):
                     self.db.tables[child] = [i for i in self.db.tables[child] if i["po_id"] not in gone]
+            if self.table == "customer_pos":
+                gone = {r["id"] for r in data}
+                self.db.tables["customer_po_files"] = [f for f in self.db.tables["customer_po_files"]
+                                                       if f["customer_po_id"] not in gone]
+                for po in self.db.tables["purchase_orders"]:  # on delete set null
+                    if po.get("customer_po_id") in gone:
+                        po["customer_po_id"] = None
             if self.table == "po_items":
                 gone = {r["id"] for r in data}
                 self.db.tables["po_receipts"] = [i for i in self.db.tables["po_receipts"] if i["item_id"] not in gone]
@@ -201,14 +213,44 @@ class FakeAuth:
         self.admin.users = value
 
 
+class FakeBucket:
+    def __init__(self, files: dict):
+        self.files = files
+
+    def upload(self, path, content, options=None):
+        if path in self.files:
+            raise RuntimeError("The resource already exists")
+        self.files[path] = bytes(content)
+
+    def download(self, path):
+        if path not in self.files:
+            raise RuntimeError("Object not found")
+        return self.files[path]
+
+    def remove(self, paths):
+        for p in paths:
+            self.files.pop(p, None)
+
+
+class FakeStorage:
+    """db.storage: buckets of path -> bytes."""
+
+    def __init__(self):
+        self.buckets: dict[str, dict] = {}
+
+    def from_(self, bucket):
+        return FakeBucket(self.buckets.setdefault(bucket, {}))
+
+
 class FakeDB:
     def __init__(self):
         self.tables = {"customers": [], "quotes": [], "quote_items": [], "app_settings": [],
                        "item_descriptions": [], "quote_bom": [], "parts": [], "quote_pricing": [],
                        "pricing_templates": [], "vendors": [], "purchase_orders": [], "po_items": [],
-                       "po_receipts": [], "po_payments": []}
+                       "po_receipts": [], "po_payments": [], "customer_pos": [], "customer_po_files": []}
         self.fail_on = None
         self.auth = FakeAuth()
+        self.storage = FakeStorage()
         self.seed_settings()
 
     def table(self, name):

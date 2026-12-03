@@ -32,4 +32,6 @@ def update_customer(cid: str, body: CustomerIn, db=Depends(get_db)):
 def delete_customer(cid: str, db=Depends(get_db)):
     if db.table("quotes").select("id").eq("customer_id", cid).limit(1).execute().data:
         raise HTTPException(409, "Customer has quotations and cannot be deleted")
+    if db.table("customer_pos").select("id").eq("customer_id", cid).limit(1).execute().data:
+        raise HTTPException(409, "Customer has customer POs and cannot be deleted")
     db.table("customers").delete().eq("id", cid).execute()

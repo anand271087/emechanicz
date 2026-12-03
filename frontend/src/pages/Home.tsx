@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../lib/auth";
-import { canOpen, MODULE_GROUPS, MODULES } from "../modules/registry";
+import { canOpen, MODULES, type CrmModule } from "../modules/registry";
 
 function greeting(hour: number) {
   if (hour < 12) return "Good morning";
@@ -8,53 +8,124 @@ function greeting(hour: number) {
   return "Good evening";
 }
 
-/** Landing page after sign-in: a tile for every module this member may open, grouped by area. */
+interface Card {
+  path: string;
+  title: string;
+  tagline: string;
+  /** First link, to the module itself. */
+  open: string;
+  action?: { label: string; path: string };
+  /** Related pages shown as small links under the buttons. */
+  links?: string[];
+  /** Colour of the icon. */
+  tint: string;
+}
+
+/** The big cards, in order. Pages not listed here are reached through a card's links or the icons. */
+const CARDS: Card[] = [
+  { path: "/quotes", title: "Quotation", tagline: "Price it. Send it. Win the order.", open: "All quotations",
+    action: { label: "New quotation", path: "/quotes/new" }, links: ["/customers", "/items"],
+    tint: "text-[#2f6fb3]" },
+  { path: "/purchase-orders", title: "PO Generation", tagline: "Buy from vendors. Track every delivery.", open: "All purchase orders",
+    action: { label: "New PO", path: "/purchase-orders/new" }, links: ["/purchase-orders/vendors", "/purchase-orders/by-customer"],
+    tint: "text-[#e09a1f]" },
+  { path: "/subvendor-projects", title: "Vendor Projects", tagline: "Work shared with sub-vendors, in one view.", open: "All vendor projects",
+    tint: "text-[#17a589]" },
+  { path: "/inventory", title: "Inventory", tagline: "Stock in, stock out. Always current.", open: "Stock list", tint: "text-[#7d5fd6]" },
+  { path: "/delivery-challans", title: "Delivery Challan", tagline: "Send goods out with the right paperwork.", open: "All delivery challans",
+    tint: "text-[#d35400]" },
+  { path: "/projects", title: "Project Tracking", tagline: "Every job, from customer PO to delivery.", open: "All projects",
+    tint: "text-[#2e86c1]" },
+];
+
+/** Small round icons at the top right. */
+const ICONS = ["/customer-pos", "/documents", "/leave", "/tasks", "/dashboard", "/settings"];
+
+const EXTRA_LINKS: Record<string, string> = { "/purchase-orders/vendors": "Vendors", "/purchase-orders/by-customer": "By customer" };
+
+/** Landing page after sign-in: large module cards plus quick icons, showing only what this member may open. */
 export default function Home() {
   const { session, isAdmin, modules } = useAuth();
   const name = (session?.user.user_metadata?.name as string | undefined)?.trim();
-  const open = MODULES.filter((m) => canOpen(m, isAdmin, modules));
+  const find = (path: string) => MODULES.find((m) => m.path === path);
+  const allowed = (m: CrmModule | undefined): m is CrmModule => !!m && canOpen(m, isAdmin, modules);
+  const cards = CARDS.filter((c) => allowed(find(c.path)));
+  const icons = ICONS.map(find).filter(allowed);
 
   return (
     <div>
-      <h1 className="text-2xl font-bold leading-tight text-navy">
-        {greeting(new Date().getHours())}{name ? `, ${name}` : ""}
-      </h1>
-      <p className="mt-1 text-muted">Pick a module to get started.</p>
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight text-navy">
+            {greeting(new Date().getHours())}{name ? `, ${name}` : ""}
+          </h1>
+          <p className="mt-1 text-muted">What are we working on today?</p>
+        </div>
+        {icons.length > 0 && (
+          <nav aria-label="Quick links" className="flex gap-1 sm:gap-2">
+            {icons.map((m) => (
+              <Link key={m.path} to={m.path} title={m.ready ? m.label : `${m.label} (coming soon)`}
+                className="group flex w-[4.25rem] flex-col items-center gap-1 rounded-xl py-1 text-center">
+                <span className="relative grid size-11 place-items-center rounded-full border border-line bg-white text-navy
+                  shadow-sm transition group-hover:border-navy group-hover:bg-navy group-hover:text-white">
+                  {m.icon}
+                  {!m.ready && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-white bg-draft" />}
+                </span>
+                <span className="text-[11px] font-medium leading-tight text-muted group-hover:text-navy">{m.label}</span>
+              </Link>
+            ))}
+          </nav>
+        )}
+      </div>
 
-      {MODULE_GROUPS.map((group) => {
-        const tiles = open.filter((m) => m.group === group);
-        if (!tiles.length) return null;
-        return (
-          <section key={group} className="mt-7">
-            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-muted">{group}</h2>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-              {tiles.map((m) => (
-                <Link key={m.path} to={m.path}
-                  className="group flex flex-col rounded-lg border border-line bg-white p-4 transition
-                    hover:border-navy hover:shadow-sm">
-                  <span className="flex items-start justify-between gap-2">
-                    <span className="grid size-10 place-items-center rounded-md bg-fixture-soft text-navy
-                      group-hover:bg-navy group-hover:text-white">{m.icon}</span>
-                    {!m.ready && (
-                      <span className="rounded-full bg-draft-soft px-2 py-0.5 text-xs font-medium text-draft">
-                        Coming soon
-                      </span>
-                    )}
-                  </span>
-                  <span className="mt-3 font-semibold text-navy">{m.label}</span>
-                  <span className="mt-0.5 text-sm text-muted">{m.description}</span>
-                </Link>
-              ))}
-            </div>
-          </section>
-        );
-      })}
+      {/* Plain white cards, three across on wide screens. */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {cards.map((c) => (
+          <HomeCard key={c.path} card={c} module={find(c.path)!}
+            links={(c.links ?? []).flatMap((p) => {
+              const m = find(p);
+              if (m) return allowed(m) ? [{ path: p, label: m.label }] : [];
+              return EXTRA_LINKS[p] ? [{ path: p, label: EXTRA_LINKS[p] }] : [];
+            })} />
+        ))}
+      </div>
 
-      {!open.length && (
-        <p className="mt-8 rounded-lg border border-dashed border-line bg-white p-6 text-center text-muted">
+      {cards.length === 0 && icons.length === 0 && (
+        <p className="mt-8 rounded-2xl border border-dashed border-line bg-white p-6 text-center text-muted">
           You haven't been given any modules yet. Ask your admin.
         </p>
       )}
     </div>
+  );
+}
+
+function HomeCard({ card, module: m, links }:
+  { card: Card; module: CrmModule; links: { path: string; label: string }[] }) {
+  const rows = m.ready
+    ? [{ path: m.path, label: card.open },
+       ...(card.action ? [card.action] : []), ...links]
+    : links;
+  return (
+    <section className="group relative flex h-60 overflow-hidden flex-col rounded-2xl border border-line bg-white p-6
+      transition hover:border-navy/40 hover:shadow-md">
+      <span aria-hidden="true" className={`grid size-14 shrink-0 place-items-center rounded-full bg-paper ${card.tint}
+        [&_svg]:size-7 [&_svg]:stroke-[1.75]`}>
+        {m.icon}
+      </span>
+      <h2 className="mt-3 flex items-center gap-2 text-2xl font-bold tracking-tight text-ink">
+        <Link to={m.path} className="hover:text-navy">{card.title}</Link>
+        {!m.ready && <span className="rounded-full bg-draft-soft px-2 py-0.5 text-xs font-semibold text-draft">Coming soon</span>}
+      </h2>
+      <p className="mt-1 text-sm text-muted">{card.tagline}</p>
+      {rows.length > 0 && (
+        <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[15px]">
+          {rows.map((r) => (
+            <li key={r.path}>
+              <Link to={r.path} className="text-muted transition hover:text-navy hover:underline">{r.label}</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

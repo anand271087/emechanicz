@@ -63,10 +63,18 @@ export interface PurchaseOrder {
   vendors: Vendor | null;
   quote_id: string | null;
   quotes: { id: string; ref_no: string } | null;
+  customer_id: string | null;
+  customers: { id: string; company_name: string } | null;
+  project_name: string;
+  customer_po_id: string | null;
+  customer_pos: { id: string; po_no: string; project_name: string } | null;
   reference: string;
   delivery_address: string;
   delivery_date: string | null;
   gst_percent: number;
+  tax_split: TaxSplit;
+  tax_lines: { label: string; percent: number; amount: number }[];
+  payment_terms: string;
   subtotal: number;
   gst_amount: number;
   grand_total: number;
@@ -87,8 +95,13 @@ export interface PurchaseOrder {
   payments: PoPayment[];
 }
 
+export type TaxSplit = "cgst_sgst" | "igst";
+
 export interface PoDefaults {
   gst_percent: number;
+  billing_address?: string;
+  billing_contact?: string;
+  tin_line?: string;
   delivery_address: string;
   terms: string[];
 }
@@ -161,10 +174,23 @@ export function lineTotal(it: EditItem): number | null {
   return Number(halfUp(paise(q) * paise(p), 100n)) / 100;
 }
 
-export function poTotals(items: EditItem[], gstPercent: string) {
+/** CGST and SGST are each rounded to paise and then added, as on the printed PO; IGST is one amount. */
+export function poTotals(items: EditItem[], gstPercent: string, split: TaxSplit = "cgst_sgst") {
   const sub = items.reduce((t, it) => t + paise(lineTotal(it) ?? 0), 0n);
-  const gst = halfUp(sub * paise(num(gstPercent) ?? 0), 10_000n);
-  return { subtotal: Number(sub) / 100, gst: Number(gst) / 100, grand: Number(sub + gst) / 100 };
+  const rate = paise(num(gstPercent) ?? 0);
+  const half = halfUp(sub * rate, 20_000n);
+  const gst = split === "igst" ? halfUp(sub * rate, 10_000n) : half * 2n;
+  const lines = split === "igst"
+    ? [{ label: "IGST", amount: Number(gst) / 100 }]
+    : [{ label: "CGST", amount: Number(half) / 100 }, { label: "SGST", amount: Number(half) / 100 }];
+  return { subtotal: Number(sub) / 100, gst: Number(gst) / 100, grand: Number(sub + gst) / 100, lines };
+}
+
+/** CGST + SGST when the vendor is in our state (same first two GSTIN digits), IGST otherwise. */
+export function suggestTaxSplit(vendorGstin: string, ourGstin: string): TaxSplit {
+  const a = vendorGstin.trim().slice(0, 2);
+  const b = ourGstin.trim().slice(0, 2);
+  return /^\d\d$/.test(a) && /^\d\d$/.test(b) && a !== b ? "igst" : "cgst_sgst";
 }
 
 export const fromPoItems = (items: PoItem[]): EditItem[] => items.map((it) => newItem({
