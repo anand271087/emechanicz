@@ -1,0 +1,64 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+eMechanicz CRM: a sales portal for Emechanicz Test Solutions. The main module is a quotation builder (create, preview, download as PDF/Word, email), plus customers, items, BOM, quotation upload/import, an admin dashboard and settings. README.md has setup, env vars and deployment (Render backend, Vercel/Netlify frontend).
+
+```
+frontend/  React 19 + Vite + TypeScript + Tailwind v4 (Supabase Auth for sign-in only)
+backend/   FastAPI (Python 3.12+): all data access, PDF/Word generation, email, file import
+supabase/  SQL migrations, applied by hand in order (001_… upward) in the Supabase SQL editor
+docs/superpowers/  design specs and plans for past features
+```
+
+## Commands
+
+Backend (run from `backend/`, uses `.venv`):
+```bash
+./run.sh                                        # uvicorn --reload on :8000 (docs at /docs)
+.venv/bin/pytest                                # all tests (integration tests excluded by default)
+.venv/bin/pytest tests/test_quotes_api.py::test_create_computes_subtotal_and_words
+.venv/bin/pytest -m "not pdf"                   # skip tests needing WeasyPrint/Pango system libs
+.venv/bin/pytest -m integration                 # hits live Supabase (needs real .env)
+.venv/bin/python -m scripts.seed_admin          # create the first admin account
+.venv/bin/python -m scripts.render_sample [out_dir]  # sample quote as PDF + DOCX, to check layout by eye
+```
+PDF generation needs Pango (`brew install pango`). Reading old `.doc` uploads needs `antiword`.
+
+Frontend (run from `frontend/`):
+```bash
+npm run dev        # :5173
+npm run build      # tsc -b && vite build
+npm run lint       # oxlint
+npm test           # vitest run; single file: npx vitest run src/lib/inr.test.ts
+```
+
+## Architecture
+
+**Auth and data access.** The browser uses Supabase only to sign in. Every data call goes through `frontend/src/lib/api.ts` (`apiFetch`/`api`) to the FastAPI backend with the Supabase access token as a Bearer header; a 401 signs the user out. The backend (`app/deps.py`) verifies the ES256 JWT against the project's JWKS and requires `app_metadata.role` to be `admin` or `user` (self-sign-ups have no role and get 403). The backend talks to Postgres with the service-role key via `get_db()`. RLS is enabled with **no policies** on every table, so the anon key can read nothing — new tables must follow the same rule.
+
+**Backend layering.** `routers/` (HTTP under `/api/v1/<module>`, `Depends(get_current_user)` or `require_admin`) → `services/` (logic and supabase-py queries) with `schemas/` holding Pydantic request models. Routers are registered in `app/main.py`. Unhandled exceptions are turned into a JSON 500 by middleware registered before CORS so errors keep CORS headers.
+
+**App settings.** Company details, terms, quote numbering state (`quote_seq`), detailed-format defaults, `import_owner`, etc. live as JSON rows in the `app_settings` table, read through `services/app_settings.py` (`get_setting` raises 500 if a migration was skipped).
+
+**Money and refs.** Totals are computed server-side with `Decimal`, rounded half-up to paise (`services/quote_logic.py`); amounts in words use the Indian system (lakh/crore). Ref numbers look like `ETS/P302/26-27` and follow the Indian financial year (Apr–Mar) in IST (`services/ref_no.py`); `services/quotes.py` suggests the next free ref and bumps `quote_seq`. Quotes are INR or USD; dashboard totals never mix currencies.
+
+**Document generation — two formats × two outputs.** Quotes are `Standard` (one page) or `Detailed` (multi-page proposal), and each renders to:
+- PDF/HTML preview: Jinja templates in `app/templates/` (`quote.html`, `quote_detailed.html`, `_bom_annexure.html`) rendered by WeasyPrint in `services/pdf.py`.
+- Word: built in code with python-docx in `services/docx_gen.py` (Standard) and `services/docx_detailed.py` (Detailed), which reuse helpers from `pdf.py` (`fill_placeholders`, `part_columns`) and `docx_gen.py`.
+
+Both share `services/quote_layout.table_rows` (merged "shared price" rows: `span` N on the first row, 0 on covered rows) and `services/formatting.py`. A layout change usually has to be made in both the template and the docx builder. Detailed-format text supports `{customer}`, `{project}`, `{currency}` placeholders. The optional BOM prints as an annexure only when enabled; BOM margin is never printed.
+
+**Import of existing quotations.** `services/quote_reader.py` reduces PDF/Excel/Word files to `lines` + `tables` (None marks merged cells) and one parser extracts a draft; `quote_reader_detailed.py` handles the Detailed layout. `services/quote_import.py` saves reviewed drafts (skips existing ref nos, fuzzy-matches customers, owner defaults to the `import_owner` setting). BOM and item lists have their own Excel readers (`bom_reader.py`, `item_import.py`); templates are in `frontend/public/*.xlsx`.
+
+**Tests.** API tests never touch Supabase: `tests/fakes.py` provides an in-memory `FakeDB` mimicking the supabase-py query builder (including embedded selects declared in `RELATIONS`) and `make_client(role=...)` which overrides `get_db`/`get_current_user` and returns `(TestClient, db)`. If a service starts using a new query-builder method or embed, extend `FakeQuery`/`RELATIONS` too. `conftest.py` clears dependency overrides after each test.
+
+**Frontend structure.** Feature pages live in `src/modules/<module>/`; `src/modules/registry.tsx` drives the sidebar and mobile tabs (with `adminOnly`), and routes are declared in `src/App.tsx`. Shared UI is in `src/components/`, helpers (API client, auth context, INR formatting, types) in `src/lib/`.
+
+## Adding a CRM module
+
+1. `supabase/migrations/00N_<module>.sql` (enable RLS, no policies).
+2. `app/schemas/<module>.py`, `app/services/<module>.py`, `app/routers/<module>.py`, then `app.include_router(...)` in `app/main.py`; tests in `backend/tests/` using `tests/fakes.py`.
+3. Pages in `frontend/src/modules/<module>/`, an entry in `registry.tsx`, and a route in `App.tsx`.
