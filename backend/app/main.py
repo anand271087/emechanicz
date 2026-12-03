@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.deps import require_module
 from app.routers import (admin, customers, dashboard, documents, email, item_descriptions, parts, pricing,
-                         quote_import, quotes)
+                         purchase_orders, quote_import, quotes)
 from app.services.pdf import STATIC_DIR
 
 log = logging.getLogger("emechanicz")
@@ -44,6 +44,7 @@ app.include_router(quotes.router, dependencies=quotations)
 app.include_router(documents.router, dependencies=quotations)
 app.include_router(email.router, dependencies=quotations)
 app.include_router(pricing.router, dependencies=quotations)
+app.include_router(purchase_orders.router, dependencies=[Depends(require_module("purchase_orders"))])
 app.include_router(admin.router)
 app.include_router(item_descriptions.router)
 app.include_router(dashboard.router)

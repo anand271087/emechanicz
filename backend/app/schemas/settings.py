@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.purchase_order import PoDefaults, PoSeqSettings
 from app.schemas.quote import DetailedFields
 
 
@@ -33,6 +34,8 @@ SETTING_MODELS = {
     "quote_seq": QuoteSeqSettings,
     "default_terms": list[str],
     "default_intro": str,
+    "po_seq": PoSeqSettings,
+    "po_defaults": PoDefaults,
 }
 
 

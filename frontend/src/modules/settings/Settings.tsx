@@ -25,6 +25,7 @@ export default function Settings() {
             <NumberingForm initial={data.quote_seq} onSaved={reload} />
             <DefaultsForm intro={data.default_intro} terms={data.default_terms} onSaved={reload} />
             <DetailedDefaultsForm initial={data.detailed_defaults} onSaved={reload} />
+            {data.po_seq && data.po_defaults && <PoDefaultsForm seq={data.po_seq} defaults={data.po_defaults} onSaved={reload} />}
             <Users />
           </>
         ))}
@@ -151,6 +152,45 @@ function NumberingForm({ initial, onSaved }: { initial: QuoteSeq; onSaved: () =>
           {(id) => <Input id={id} value={form.fy} onChange={(e) => setForm({ ...form, fy: e.target.value })} />}
         </Field>
       </div>
+    </FormPanel>
+  );
+}
+
+function PoDefaultsForm({ seq, defaults, onSaved }:
+  { seq: QuoteSeq; defaults: NonNullable<AppSettings["po_defaults"]>; onSaved: () => void }) {
+  const [numbering, setNumbering] = useState(seq);
+  const [form, setForm] = useState({ ...defaults, gst_percent: String(defaults.gst_percent) });
+  const { busy, error, save } = useSave("Purchase order defaults", onSaved);
+  return (
+    <FormPanel title="Purchase order defaults" busy={busy} error={error} submitLabel="Save PO defaults"
+      onSubmit={() => save(async () => {
+        await put("/api/v1/settings/po_seq", { value: numbering });
+        await put("/api/v1/settings/po_defaults", { value: { ...form, gst_percent: Number(form.gst_percent) || 0 } });
+      })}>
+      <p className="text-sm text-muted">
+        Next suggested PO no: <strong className="text-navy">ETS/{numbering.prefix}/{String(numbering.seq + 1).padStart(3, "0")}/{numbering.fy}</strong>.
+        Numbering restarts at 001 each April. If you've already issued POs this year, set the last number used.
+      </p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Field label="Prefix">
+          {(id) => <Input id={id} value={numbering.prefix} onChange={(e) => setNumbering({ ...numbering, prefix: e.target.value })} />}
+        </Field>
+        <Field label="Last number used">
+          {(id) => <Input id={id} inputMode="numeric" value={numbering.seq}
+            onChange={(e) => setNumbering({ ...numbering, seq: Number(e.target.value.replace(/\D/g, "")) || 0 })} />}
+        </Field>
+        <Field label="Financial year">
+          {(id) => <Input id={id} value={numbering.fy} onChange={(e) => setNumbering({ ...numbering, fy: e.target.value })} />}
+        </Field>
+        <Field label="Default GST %">
+          {(id) => <Input id={id} inputMode="decimal" value={form.gst_percent} onChange={(e) => setForm({ ...form, gst_percent: e.target.value })} />}
+        </Field>
+      </div>
+      <Field label="Default delivery address">
+        {(id) => <Textarea id={id} rows={3} value={form.delivery_address} onChange={(e) => setForm({ ...form, delivery_address: e.target.value })} />}
+      </Field>
+      <p className="text-sm font-medium text-muted">Default terms on new POs</p>
+      <TermsEditor terms={form.terms} onChange={(terms) => setForm({ ...form, terms })} hint="Printed on the PO." />
     </FormPanel>
   );
 }

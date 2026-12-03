@@ -1,0 +1,173 @@
+/** Purchase order types and the on-screen totals (same maths as backend/app/services/purchase_orders.py). */
+
+export interface Vendor {
+  id: string;
+  name: string;
+  address: string;
+  gstin: string;
+  state: string;
+  contact_person: string;
+  phone: string;
+  email: string;
+  payment_terms: string;
+  bank_details: string;
+  notes: string;
+}
+
+export type VendorIn = Omit<Vendor, "id">;
+
+export const emptyVendor: VendorIn = {
+  name: "", address: "", gstin: "", state: "", contact_person: "", phone: "", email: "", payment_terms: "",
+  bank_details: "", notes: "",
+};
+
+export type PoStatus = "draft" | "approved" | "sent" | "cancelled";
+export type PoDisplayStatus = PoStatus | "partly_received" | "received";
+
+export interface PoItem {
+  id: string;
+  sl_no: number;
+  description: string;
+  part_no: string;
+  hsn: string;
+  unit: string;
+  qty: number;
+  unit_price: number;
+  total: number;
+  received_qty: number;
+}
+
+export interface PoReceipt {
+  id: string;
+  item_id: string;
+  item: string;
+  qty: number;
+  received_on: string;
+  note: string;
+}
+
+export interface PoPayment {
+  id: string;
+  paid_on: string;
+  amount: number;
+  mode: string;
+  reference: string;
+  note: string;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  po_no: string;
+  po_date: string;
+  vendor_id: string;
+  vendors: Vendor | null;
+  quote_id: string | null;
+  quotes: { id: string; ref_no: string } | null;
+  reference: string;
+  delivery_address: string;
+  delivery_date: string | null;
+  gst_percent: number;
+  subtotal: number;
+  gst_amount: number;
+  grand_total: number;
+  amount_in_words: string;
+  terms: string[];
+  notes: string;
+  status: PoStatus;
+  display_status: PoDisplayStatus;
+  receipt_status: "none" | "partial" | "full";
+  payment_status: "unpaid" | "partial" | "paid";
+  paid_total: number;
+  balance: number;
+  approved_at: string | null;
+  sent_at: string | null;
+  created_at: string;
+  items: PoItem[];
+  receipts: PoReceipt[];
+  payments: PoPayment[];
+}
+
+export interface PoDefaults {
+  gst_percent: number;
+  delivery_address: string;
+  terms: string[];
+}
+
+export const STATUS_LABELS: Record<PoDisplayStatus, string> = {
+  draft: "Draft", approved: "Approved", sent: "Sent", partly_received: "Partly received",
+  received: "Received", cancelled: "Cancelled",
+};
+
+export const STATUS_STYLES: Record<PoDisplayStatus, string> = {
+  draft: "bg-draft-soft text-draft",
+  approved: "bg-fixture-soft text-navy",
+  sent: "bg-fixture-soft text-navy",
+  partly_received: "bg-sent-soft text-sent",
+  received: "bg-sent-soft text-sent",
+  cancelled: "bg-danger-soft text-danger",
+};
+
+/** Editable PO line; numbers are strings while typing. */
+export interface EditItem {
+  key: string;
+  description: string;
+  part_no: string;
+  hsn: string;
+  unit: string;
+  qty: string;
+  unit_price: string;
+}
+
+let nextKey = 0;
+export const newItem = (partial: Partial<EditItem> = {}): EditItem => ({
+  key: `i${nextKey++}`, description: "", part_no: "", hsn: "", unit: "Nos", qty: "", unit_price: "", ...partial,
+});
+
+export const num = (s: string): number | null => (s.trim() === "" || Number.isNaN(Number(s)) ? null : Number(s));
+
+const blank = (it: EditItem) => ![it.description, it.part_no, it.hsn, it.qty, it.unit_price].some((v) => v.trim());
+
+export function itemsForApi(items: EditItem[]) {
+  return items.filter((it) => !blank(it)).map((it) => ({
+    description: it.description.trim(), part_no: it.part_no.trim(), hsn: it.hsn.trim(), unit: it.unit.trim() || "Nos",
+    qty: num(it.qty) ?? 0, unit_price: num(it.unit_price) ?? 0,
+  }));
+}
+
+/** Problems to fix before saving, in the order the lines appear. */
+export function itemProblems(items: EditItem[]): string[] {
+  const kept = items.filter((it) => !blank(it));
+  if (!kept.length) return ["Add at least one line"];
+  const out: string[] = [];
+  kept.forEach((it, i) => {
+    const q = num(it.qty);
+    const p = num(it.unit_price);
+    if (!it.description.trim()) out.push(`Line ${i + 1}: add a description`);
+    if (q === null || q <= 0) out.push(`Line ${i + 1}: qty must be more than 0`);
+    if (p === null || p < 0) out.push(`Line ${i + 1}: enter a rate`);
+  });
+  return out;
+}
+
+// Paise as BigInt, half-up, with qty and rate first rounded to 2 decimals (as printed), like the server.
+// toPrecision(12) undoes float noise first: 78.335 × 100 is 7833.4999… in binary, but 7833.5 in decimal.
+const paise = (v: number) => BigInt(Math.round(Number((v * 100).toPrecision(12))));
+const halfUp = (n: bigint, d: bigint) => (n >= 0n ? (2n * n + d) / (2n * d) : -((2n * -n + d) / (2n * d)));
+
+export function lineTotal(it: EditItem): number | null {
+  const q = num(it.qty);
+  const p = num(it.unit_price);
+  if (q === null || p === null) return null;
+  return Number(halfUp(paise(q) * paise(p), 100n)) / 100;
+}
+
+export function poTotals(items: EditItem[], gstPercent: string) {
+  const sub = items.reduce((t, it) => t + paise(lineTotal(it) ?? 0), 0n);
+  const gst = halfUp(sub * paise(num(gstPercent) ?? 0), 10_000n);
+  return { subtotal: Number(sub) / 100, gst: Number(gst) / 100, grand: Number(sub + gst) / 100 };
+}
+
+export const fromPoItems = (items: PoItem[]): EditItem[] => items.map((it) => newItem({
+  description: it.description, part_no: it.part_no, hsn: it.hsn, unit: it.unit,
+  qty: String(it.qty), unit_price: String(it.unit_price),
+}));

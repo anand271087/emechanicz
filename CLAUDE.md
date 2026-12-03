@@ -9,7 +9,7 @@ eMechanicz CRM: a sales portal for Emechanicz Test Solutions. The main module is
 ```
 frontend/  React 19 + Vite + TypeScript + Tailwind v4 (Supabase Auth for sign-in only)
 backend/   FastAPI (Python 3.12+): all data access, PDF/Word generation, email, file import
-supabase/  SQL migrations, applied by hand in order (001_… upward) in the Supabase SQL editor (006_pricing adds cost sheets)
+supabase/  SQL migrations, applied by hand in order (001_… upward) in the Supabase SQL editor (006 cost sheets, 007 purchase orders)
 docs/superpowers/  design specs and plans for past features
 ```
 
@@ -55,6 +55,8 @@ Both share `services/quote_layout.table_rows` (merged "shared price" rows: `span
 
 **Cost sheet (pricing template).** Each quotation can have one internal cost sheet (`quote_pricing.sheet`, JSON: header, section/part rows, extras, margin %, optional rupees-per-dollar rate, target quote line), separate from the BOM and never printed. Selling price per fixture = (parts total + extras) × (1 + margin %), rounded half-up to paise in `services/pricing.summary`; `frontend/src/modules/quotations/pricingLogic.ts` mirrors that maths with BigInt paise and must stay in step. Saving with `apply_price` sets the target line's unit price (converted for USD quotes) and recomputes the quote subtotal and amount in words. `services/pricing_excel.py` writes and reads the company's fixture cost-sheet layout (columns B–J, "Particulars" header row, live formulas, pricing block under the total); a written file must read back identically. Named reusable sheets live in `pricing_templates`. Duplicating a quote copies its sheet.
 
+**Purchase orders.** POs eMechanicz raises on vendors (`/api/v1/purchase-orders`, `/api/v1/vendors`, module key `purchase_orders`; service `services/purchase_orders.py`, document `templates/purchase_order.html` via `services/po_document.py` on the quotation letterhead). Numbers are `ETS/PO/001/26-27` from the `po_seq` setting, restarting each financial year. Qty and rate are rounded to paise before multiplying (so the printed qty × rate equals the amount); one GST % on the subtotal. Status is stored as draft → approved (admin only) → sent, or cancelled; "partly received / received" is derived from `po_receipts`. Editing an approved PO sends it back to draft; sent POs and POs with receipts are locked. Drafts print with a DRAFT watermark and can't be emailed. Receipts and payments are allowed only on approved/sent POs and can't exceed what's pending / the balance. A PO may link to a quotation (`quote_id`, set null if the quote is deleted); the quote page lists them. `quote-options` lets PO users pick a quotation without the Quotations module. Defaults (GST %, delivery address, terms) are the `po_defaults` setting. `SendEmailDialog` is shared: pass the document's `apiBase`.
+
 **Import of existing quotations.** `services/quote_reader.py` reduces PDF/Excel/Word files to `lines` + `tables` (None marks merged cells) and one parser extracts a draft; `quote_reader_detailed.py` handles the Detailed layout. `services/quote_import.py` saves reviewed drafts (skips existing ref nos, fuzzy-matches customers, owner defaults to the `import_owner` setting). BOM and item lists have their own Excel readers (`bom_reader.py`, `item_import.py`); templates are in `frontend/public/*.xlsx`.
 
 **Tests.** API tests never touch Supabase: `tests/fakes.py` provides an in-memory `FakeDB` mimicking the supabase-py query builder (including embedded selects declared in `RELATIONS`) and `make_client(role=...)` which overrides `get_db`/`get_current_user` and returns `(TestClient, db)`. If a service starts using a new query-builder method or embed, extend `FakeQuery`/`RELATIONS` too. `conftest.py` clears dependency overrides after each test.
@@ -67,4 +69,4 @@ Both share `services/quote_layout.table_rows` (merged "shared price" rows: `span
 2. `app/schemas/<module>.py`, `app/services/<module>.py`, `app/routers/<module>.py`, then `app.include_router(..., dependencies=[Depends(require_module("<key>"))])` in `app/main.py`; tests in `backend/tests/` using `tests/fakes.py` (`make_client(modules=[...])` to test access).
 3. Pages in `frontend/src/modules/<module>/`, flip its `registry.tsx` entry to `ready: true`, and add routes inside the `ModuleGate` block in `App.tsx`.
 
-The planned modules (Customer POs, Purchase Orders, Sub-vendor Projects, Inventory, Delivery Challans, Projects, Document Studio, Leave) already have keys and registry entries.
+The remaining planned modules (Customer POs, Sub-vendor Projects, Inventory, Delivery Challans, Projects, Document Studio, Leave) already have keys and registry entries.

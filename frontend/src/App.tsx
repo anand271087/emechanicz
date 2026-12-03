@@ -12,6 +12,10 @@ import ImportQuotes from "./modules/quotations/ImportQuotes";
 import QuoteBuilder from "./modules/quotations/QuoteBuilder";
 import QuoteList from "./modules/quotations/QuoteList";
 import QuotePreview from "./modules/quotations/QuotePreview";
+import POBuilder from "./modules/purchase-orders/POBuilder";
+import POList from "./modules/purchase-orders/POList";
+import POView from "./modules/purchase-orders/POView";
+import Vendors from "./modules/purchase-orders/Vendors";
 import { MODULES } from "./modules/registry";
 import Settings from "./modules/settings/Settings";
 import Home from "./pages/Home";
@@ -39,6 +43,11 @@ export default function App() {
                 <Route path="/quotes/:id" element={<QuotePreview />} />
                 <Route path="/quotes/:id/edit" element={<QuoteBuilder />} />
                 <Route path="/quotes/:id/pricing" element={<CostSheet />} />
+                <Route path="/purchase-orders" element={<POList />} />
+                <Route path="/purchase-orders/new" element={<POBuilder />} />
+                <Route path="/purchase-orders/vendors" element={<Vendors />} />
+                <Route path="/purchase-orders/:id" element={<POView />} />
+                <Route path="/purchase-orders/:id/edit" element={<POBuilder />} />
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/customers" element={<Customers />} />
                 <Route path="/items" element={<Items />} />

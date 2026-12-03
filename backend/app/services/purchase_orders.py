@@ -1,0 +1,341 @@
+"""Purchase orders to vendors: numbering, totals, Draft → Approved → Sent, goods received and payments."""
+import re
+from datetime import date, datetime, timezone
+from decimal import ROUND_HALF_UP, Decimal
+
+from fastapi import HTTPException
+
+from app.deps import CurrentUser
+from app.schemas.purchase_order import PaymentIn, PurchaseOrderIn, ReceiptIn, VendorIn
+from app.services.amount_words import amount_in_words
+from app.services.app_settings import get_setting, set_setting
+from app.services.ref_no import financial_year, today_ist
+
+PAISA = Decimal("0.01")
+PO_SELECT = "*, vendors(*), quotes(id, ref_no), po_items(*), po_receipts(*), po_payments(*)"
+EDITABLE = ("draft", "approved")
+
+
+def _d(v) -> Decimal:
+    return Decimal(str(v or 0))
+
+
+def _money(v: Decimal) -> Decimal:
+    return v.quantize(PAISA, rounding=ROUND_HALF_UP)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+# ---- numbering: ETS/PO/001/26-27, restarting each financial year -------------------------------
+
+def format_po_no(prefix: str, seq: int, fy: str) -> str:
+    return f"ETS/{prefix}/{seq:03d}/{fy}"
+
+
+def parse_po_seq(po_no: str, prefix: str, fy: str) -> int | None:
+    m = re.fullmatch(rf"ETS/{re.escape(prefix)}/(\d+)/{re.escape(fy)}", po_no.strip())
+    return int(m.group(1)) if m else None
+
+
+def _taken(db, po_no: str, exclude_id: str | None = None) -> bool:
+    q = db.table("purchase_orders").select("id").eq("po_no", po_no)
+    if exclude_id:
+        q = q.neq("id", exclude_id)
+    return bool(q.execute().data)
+
+
+def suggest_po_no(db, on: date | None = None) -> str:
+    state = get_setting(db, "po_seq")
+    prefix, fy = state.get("prefix", "PO"), financial_year(on or today_ist())
+    counter = state["seq"] if state.get("fy") == fy else 0
+    used = db.table("purchase_orders").select("po_no").ilike("po_no", f"%/{fy}").execute().data
+    highest = max((s for r in used if (s := parse_po_seq(r["po_no"], prefix, fy)) is not None), default=0)
+    seq = max(counter, highest) + 1
+    while _taken(db, format_po_no(prefix, seq, fy)):
+        seq += 1
+    return format_po_no(prefix, seq, fy)
+
+
+def _advance(db, po_no: str, on: date) -> None:
+    state = get_setting(db, "po_seq")
+    prefix, fy = state.get("prefix", "PO"), financial_year(on)
+    seq = parse_po_seq(po_no, prefix, fy)
+    if seq is None:
+        return
+    same = state.get("fy") == fy
+    if (same and seq > state["seq"]) or (not same and fy > state.get("fy", "")):
+        set_setting(db, "po_seq", {"prefix": prefix, "fy": fy, "seq": seq})
+
+
+# ---- reading ----------------------------------------------------------------------------------
+
+def _summarize(po: dict) -> dict:
+    """Add received qty per line, receipt and payment status, and the status to show."""
+    items = sorted(po.pop("po_items", None) or [], key=lambda i: i["sl_no"])
+    receipts = sorted(po.pop("po_receipts", None) or [], key=lambda r: (r["received_on"], r.get("created_at") or ""))
+    payments = sorted(po.pop("po_payments", None) or [], key=lambda p: (p["paid_on"], p.get("created_at") or ""))
+    got: dict[str, Decimal] = {}
+    for r in receipts:
+        got[r["item_id"]] = got.get(r["item_id"], Decimal(0)) + _d(r["qty"])
+    for it in items:
+        it["received_qty"] = float(got.get(it["id"], Decimal(0)))
+    names = {it["id"]: f"{it['sl_no']}. {it['description']}" for it in items}
+    for r in receipts:
+        r["item"] = names.get(r["item_id"], "")
+    if not got:
+        receipt_status = "none"
+    elif all(got.get(it["id"], Decimal(0)) >= _d(it["qty"]) for it in items):
+        receipt_status = "full"
+    else:
+        receipt_status = "partial"
+    paid = sum((_d(p["amount"]) for p in payments), Decimal(0))
+    total = _d(po.get("grand_total"))
+    payment_status = "unpaid" if paid == 0 else "paid" if paid >= total else "partial"
+    if po["status"] == "cancelled":
+        shown = "cancelled"
+    elif receipt_status == "full":
+        shown = "received"
+    elif receipt_status == "partial":
+        shown = "partly_received"
+    else:
+        shown = po["status"]
+    return {**po, "items": items, "receipts": receipts, "payments": payments,
+            "receipt_status": receipt_status, "paid_total": float(paid), "balance": float(total - paid),
+            "payment_status": payment_status, "display_status": shown}
+
+
+def fetch_po(db, pid: str) -> dict:
+    rows = db.table("purchase_orders").select(PO_SELECT).eq("id", pid).execute().data
+    if not rows:
+        raise HTTPException(404, "Purchase order not found")
+    return _summarize(rows[0])
+
+
+def list_pos(db, search: str = "", status: str = "", quote_id: str = "") -> list[dict]:
+    q = db.table("purchase_orders").select(PO_SELECT).order("created_at", desc=True)
+    if quote_id:
+        q = q.eq("quote_id", quote_id)
+    out = []
+    for row in q.limit(1000).execute().data:
+        po = _summarize(row)
+        if status and po["display_status"] != status:
+            continue
+        if search:
+            s = search.lower()
+            hay = " ".join([po["po_no"], (po.get("vendors") or {}).get("name", ""), po.get("reference", ""),
+                            *(i["description"] for i in po["items"])]).lower()
+            if s not in hay:
+                continue
+        del po["receipts"], po["payments"]
+        out.append(po)
+    return out
+
+
+# ---- create / edit ----------------------------------------------------------------------------
+
+def _totals(body: PurchaseOrderIn) -> tuple[list[dict], dict]:
+    items, subtotal = [], Decimal(0)
+    for n, it in enumerate(body.items, start=1):
+        qty, price = _money(_d(it.qty)), _money(_d(it.unit_price))  # as printed, so qty × rate = amount
+        total = _money(qty * price)
+        subtotal += total
+        items.append({**it.model_dump(), "sl_no": n, "part_no": it.part_no.strip(), "hsn": it.hsn.strip(),
+                      "unit": it.unit.strip() or "Nos", "qty": float(qty), "unit_price": float(price),
+                      "total": float(total)})
+    gst = _money(subtotal * _d(body.gst_percent) / 100)
+    grand = subtotal + gst
+    return items, {"subtotal": float(subtotal), "gst_amount": float(gst), "grand_total": float(grand),
+                   "amount_in_words": amount_in_words(grand, "INR")}
+
+
+def _row(db, body: PurchaseOrderIn) -> dict:
+    if not db.table("vendors").select("id").eq("id", body.vendor_id).execute().data:
+        raise HTTPException(422, "Vendor not found")
+    if body.quote_id and not db.table("quotes").select("id").eq("id", body.quote_id).execute().data:
+        raise HTTPException(422, "Linked quotation not found")
+    return {"po_no": body.po_no, "po_date": body.po_date.isoformat(), "vendor_id": body.vendor_id,
+            "quote_id": body.quote_id or None, "reference": body.reference.strip(),
+            "delivery_address": body.delivery_address.strip(),
+            "delivery_date": body.delivery_date.isoformat() if body.delivery_date else None,
+            "gst_percent": body.gst_percent, "terms": body.terms, "notes": body.notes.strip()}
+
+
+def _conflict(db, body: PurchaseOrderIn) -> HTTPException:
+    return HTTPException(409, detail={"message": f"PO number {body.po_no} already exists",
+                                      "suggested_po_no": suggest_po_no(db, body.po_date)})
+
+
+def _replace_items(db, pid: str, items: list[dict]) -> None:
+    db.table("po_items").delete().eq("po_id", pid).execute()
+    db.table("po_items").insert([{**it, "po_id": pid} for it in items]).execute()
+
+
+def create_po(db, body: PurchaseOrderIn, user_id: str) -> dict:
+    row = _row(db, body)
+    if _taken(db, body.po_no):
+        raise _conflict(db, body)
+    items, totals = _totals(body)
+    try:
+        po = db.table("purchase_orders").insert({**row, **totals, "status": "draft", "created_by": user_id}
+                                                ).execute().data[0]
+    except Exception as e:  # unique violation from a concurrent insert
+        if "23505" in str(e) or "duplicate key" in str(e):
+            raise _conflict(db, body)
+        raise
+    _replace_items(db, po["id"], items)
+    _advance(db, body.po_no, body.po_date)
+    return fetch_po(db, po["id"])
+
+
+def update_po(db, pid: str, body: PurchaseOrderIn) -> dict:
+    """Drafts and approved POs can change; an approved PO goes back to draft for re-approval."""
+    po = fetch_po(db, pid)
+    if po["status"] not in EDITABLE:
+        raise HTTPException(409, "A sent or cancelled PO can't be changed. Duplicate it to make a new one.")
+    if po["receipts"]:
+        raise HTTPException(409, "Goods have been received against this PO, so its lines can't change.")
+    row = _row(db, body)
+    if _taken(db, body.po_no, exclude_id=pid):
+        raise _conflict(db, body)
+    items, totals = _totals(body)
+    db.table("purchase_orders").update({**row, **totals, "status": "draft", "approved_by": None,
+                                        "approved_at": None, "updated_at": _now()}).eq("id", pid).execute()
+    _replace_items(db, pid, items)
+    _advance(db, body.po_no, body.po_date)
+    return fetch_po(db, pid)
+
+
+def delete_po(db, pid: str) -> None:
+    po = fetch_po(db, pid)
+    if po["status"] != "draft" or po["receipts"] or po["payments"]:
+        raise HTTPException(409, "Only draft POs with no receipts or payments can be deleted. Cancel it instead.")
+    db.table("purchase_orders").delete().eq("id", pid).execute()
+
+
+def duplicate_po(db, pid: str, user_id: str) -> dict:
+    src = fetch_po(db, pid)
+    today = today_ist()
+    body = PurchaseOrderIn(
+        po_no=suggest_po_no(db, today), po_date=today, vendor_id=src["vendor_id"], quote_id=src.get("quote_id"),
+        reference=src.get("reference", ""), delivery_address=src.get("delivery_address", ""),
+        gst_percent=src["gst_percent"], terms=src.get("terms") or [], notes=src.get("notes", ""),
+        items=[{k: it[k] for k in ("description", "part_no", "hsn", "unit", "qty", "unit_price")}
+               for it in src["items"]])
+    return create_po(db, body, user_id)
+
+
+# ---- workflow ---------------------------------------------------------------------------------
+
+def approve(db, pid: str, admin: CurrentUser) -> dict:
+    po = fetch_po(db, pid)
+    if po["status"] != "draft":
+        raise HTTPException(409, f"Only draft POs can be approved (this one is {po['status']}).")
+    db.table("purchase_orders").update({"status": "approved", "approved_by": admin.id, "approved_at": _now()}
+                                       ).eq("id", pid).execute()
+    return fetch_po(db, pid)
+
+
+def mark_sent(db, pid: str) -> dict:
+    po = fetch_po(db, pid)
+    if po["status"] not in ("approved", "sent"):
+        raise HTTPException(409, "Only an approved PO can be sent to the vendor.")
+    if po["status"] == "approved":
+        db.table("purchase_orders").update({"status": "sent", "sent_at": _now()}).eq("id", pid).execute()
+    return fetch_po(db, pid)
+
+
+def cancel(db, pid: str) -> dict:
+    po = fetch_po(db, pid)
+    if po["status"] == "cancelled":
+        raise HTTPException(409, "This PO is already cancelled.")
+    db.table("purchase_orders").update({"status": "cancelled", "updated_at": _now()}).eq("id", pid).execute()
+    return fetch_po(db, pid)
+
+
+def _open_for_followup(po: dict, what: str) -> None:
+    if po["status"] not in ("approved", "sent"):
+        raise HTTPException(409, f"{what} can be recorded only on an approved or sent PO.")
+
+
+def add_receipt(db, pid: str, body: ReceiptIn, user_id: str) -> dict:
+    po = fetch_po(db, pid)
+    _open_for_followup(po, "Goods received")
+    items = {it["id"]: it for it in po["items"]}
+    rows = []
+    for line in body.lines:
+        it = items.get(line.item_id)
+        if it is None:
+            raise HTTPException(422, "That line isn't on this PO.")
+        pending = _d(it["qty"]) - _d(it["received_qty"])
+        if _d(line.qty) > pending:
+            raise HTTPException(422, f"Line {it['sl_no']}: only {float(pending):g} {it['unit']} still to receive.")
+        rows.append({"po_id": pid, "item_id": line.item_id, "qty": line.qty,
+                     "received_on": body.received_on.isoformat(), "note": body.note.strip(), "created_by": user_id})
+    db.table("po_receipts").insert(rows).execute()
+    return fetch_po(db, pid)
+
+
+def delete_receipt(db, pid: str, rid: str) -> dict:
+    po = fetch_po(db, pid)
+    if not any(r["id"] == rid for r in po["receipts"]):
+        raise HTTPException(404, "Receipt not found")
+    db.table("po_receipts").delete().eq("id", rid).execute()
+    return fetch_po(db, pid)
+
+
+def add_payment(db, pid: str, body: PaymentIn, user_id: str) -> dict:
+    po = fetch_po(db, pid)
+    _open_for_followup(po, "Payments")
+    if _d(body.amount) > _d(po["balance"]):
+        raise HTTPException(422, f"That's more than the balance of ₹{po['balance']:,.2f}.")
+    db.table("po_payments").insert({"po_id": pid, "paid_on": body.paid_on.isoformat(),
+                                    "amount": float(_money(_d(body.amount))), "mode": body.mode.strip(),
+                                    "reference": body.reference.strip(), "note": body.note.strip(),
+                                    "created_by": user_id}).execute()
+    return fetch_po(db, pid)
+
+
+def delete_payment(db, pid: str, payment_id: str) -> dict:
+    po = fetch_po(db, pid)
+    if not any(p["id"] == payment_id for p in po["payments"]):
+        raise HTTPException(404, "Payment not found")
+    db.table("po_payments").delete().eq("id", payment_id).execute()
+    return fetch_po(db, pid)
+
+
+# ---- vendors ----------------------------------------------------------------------------------
+
+def list_vendors(db, search: str = "") -> list[dict]:
+    q = db.table("vendors").select("*").order("name")
+    if search:
+        q = q.ilike("name", f"%{search}%")
+    return q.execute().data
+
+
+def _same_name(db, name: str, exclude_id: str | None = None) -> bool:
+    key = " ".join(name.lower().split())
+    return any(" ".join(v["name"].lower().split()) == key and v["id"] != exclude_id
+               for v in db.table("vendors").select("id, name").execute().data)
+
+
+def create_vendor(db, body: VendorIn) -> dict:
+    if _same_name(db, body.name):
+        raise HTTPException(409, f'A vendor called "{body.name}" already exists')
+    return db.table("vendors").insert(body.model_dump()).execute().data[0]
+
+
+def update_vendor(db, vid: str, body: VendorIn) -> dict:
+    if _same_name(db, body.name, exclude_id=vid):
+        raise HTTPException(409, f'A vendor called "{body.name}" already exists')
+    rows = db.table("vendors").update(body.model_dump()).eq("id", vid).execute().data
+    if not rows:
+        raise HTTPException(404, "Vendor not found")
+    return rows[0]
+
+
+def delete_vendor(db, vid: str) -> None:
+    if db.table("purchase_orders").select("id").eq("vendor_id", vid).limit(1).execute().data:
+        raise HTTPException(409, "This vendor has purchase orders and can't be deleted")
+    db.table("vendors").delete().eq("id", vid).execute()

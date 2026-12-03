@@ -135,6 +135,8 @@ export interface AppSettings {
   default_terms: string[];
   default_intro: string;
   detailed_defaults?: DetailedDefaults;
+  po_seq?: QuoteSeq;
+  po_defaults?: { gst_percent: number; delivery_address: string; terms: string[] };
 }
 
 export interface EmailDraft {

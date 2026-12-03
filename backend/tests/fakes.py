@@ -16,6 +16,11 @@ RELATIONS = {
     ("quotes", "customers"): ("one", "customer_id"),
     ("quotes", "quote_items"): ("many", "quote_id"),
     ("quotes", "quote_bom"): ("many", "quote_id"),
+    ("purchase_orders", "vendors"): ("one", "vendor_id"),
+    ("purchase_orders", "quotes"): ("one", "quote_id"),
+    ("purchase_orders", "po_items"): ("many", "po_id"),
+    ("purchase_orders", "po_receipts"): ("many", "po_id"),
+    ("purchase_orders", "po_payments"): ("many", "po_id"),
 }
 
 _ids = itertools.count(1)
@@ -131,6 +136,16 @@ class FakeQuery:
                 gone = {r["id"] for r in data}
                 for child in ("quote_items", "quote_bom", "quote_pricing"):
                     self.db.tables[child] = [i for i in self.db.tables[child] if i["quote_id"] not in gone]
+                for po in self.db.tables["purchase_orders"]:  # on delete set null
+                    if po.get("quote_id") in gone:
+                        po["quote_id"] = None
+            if self.table == "purchase_orders":
+                gone = {r["id"] for r in data}
+                for child in ("po_items", "po_receipts", "po_payments"):
+                    self.db.tables[child] = [i for i in self.db.tables[child] if i["po_id"] not in gone]
+            if self.table == "po_items":
+                gone = {r["id"] for r in data}
+                self.db.tables["po_receipts"] = [i for i in self.db.tables["po_receipts"] if i["item_id"] not in gone]
         else:
             data = [self._embed(r) for r in self._matches()]
             if self._order:
@@ -190,7 +205,8 @@ class FakeDB:
     def __init__(self):
         self.tables = {"customers": [], "quotes": [], "quote_items": [], "app_settings": [],
                        "item_descriptions": [], "quote_bom": [], "parts": [], "quote_pricing": [],
-                       "pricing_templates": []}
+                       "pricing_templates": [], "vendors": [], "purchase_orders": [], "po_items": [],
+                       "po_receipts": [], "po_payments": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.seed_settings()
@@ -211,6 +227,9 @@ class FakeDB:
                                            "seq": 301}},
             {"key": "default_intro", "value": "Dear Sir,"},
             {"key": "default_terms", "value": ["Delivery: 3-4 Weeks"]},
+            {"key": "po_seq", "value": {"prefix": "PO", "fy": "26-27", "seq": 0}},
+            {"key": "po_defaults", "value": {"gst_percent": 18, "delivery_address": "ETS, Bangalore",
+                                             "terms": ["Payment: Net 30 Days"]}},
         ]
 
 

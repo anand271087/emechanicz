@@ -8,10 +8,14 @@ import { useLoad } from "../../lib/useLoad";
 import { margin } from "./bomLogic";
 import DocumentFrame from "./DocumentFrame";
 import SendEmailDialog from "./SendEmailDialog";
+import { useAuth } from "../../lib/auth";
+import { LinkedPOs } from "../purchase-orders/POList";
+import { canOpen, MODULES } from "../registry";
 
 export default function QuotePreview() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { isAdmin, modules } = useAuth();
   const toast = useToast();
   const [emailing, setEmailing] = useState(false);
   const [busy, setBusy] = useState<"" | "pdf" | "docx" | "dup">("");
@@ -86,6 +90,7 @@ export default function QuotePreview() {
               </>)}
             </dl>
           </div>
+          {canOpen(MODULES.find((m) => m.path === "/purchase-orders")!, isAdmin, modules) && <LinkedPOs quoteId={quote.id} />}
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
             <Button onClick={() => setEmailing(true)} className="col-span-2 lg:col-span-1">Email to customer</Button>
             <Button variant="secondary" busy={busy === "pdf"} onClick={() => download("pdf")}>Download PDF</Button>
@@ -100,7 +105,7 @@ export default function QuotePreview() {
 
       <div className="lg:order-1"><DocumentFrame html={html} /></div>
 
-      <SendEmailDialog quote={quote} open={emailing} onClose={() => setEmailing(false)} onSent={reload} />
+      <SendEmailDialog apiBase={`/api/v1/quotes/${quote.id}`} title={quote.ref_no} noun="quotation" allowDocx open={emailing} onClose={() => setEmailing(false)} onSent={reload} />
     </div>
   );
 }

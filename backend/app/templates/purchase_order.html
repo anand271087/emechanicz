@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Purchase Order {{ po.po_no }}</title>
+<style>
+  @font-face { font-family: "Carlito"; font-weight: 400; src: url("{{ static }}/fonts/Carlito-Regular.ttf"); }
+  @font-face { font-family: "Carlito"; font-weight: 700; src: url("{{ static }}/fonts/Carlito-Bold.ttf"); }
+
+  /* Same letterhead as the quotation: logo header and company footer on every page. */
+  @page {
+    size: A4;
+    margin: 82pt 46pt 78pt 46pt;
+    @top-right { content: element(pageHeader); vertical-align: bottom; padding-bottom: 8pt; }
+    @bottom-center { content: element(pageFooter); vertical-align: middle; }
+  }
+  @page :first {
+    @top-left { content: "Purchase Order"; font-family: "Carlito", Calibri, sans-serif; font-size: 18pt;
+                font-weight: 700; vertical-align: bottom; padding-bottom: 12pt; }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "Carlito", Calibri, "Segoe UI", Arial, sans-serif; font-size: 9.9pt; color: #000; line-height: 1.25; }
+  .page { width: 503pt; }
+  .page-header { position: running(pageHeader); text-align: right; }
+  .page-header img { width: 52pt; height: 49pt; }
+  .title { display: none; margin: 0; font-size: 18pt; font-weight: 700; }
+
+  table { border-collapse: collapse; }
+  .parties { width: 503pt; table-layout: fixed; }
+  .parties td { border: 0.75pt solid #000; padding: 4pt 6pt; vertical-align: top; }
+  .parties .label { font-weight: 700; margin-bottom: 2pt; }
+  .parties .name { font-weight: 700; }
+  .meta td { border: 0; padding: 0.8pt 0; vertical-align: top; }
+  .meta .k { width: 74pt; }
+
+  .ship { width: 503pt; margin-top: 6pt; table-layout: fixed; }
+  .ship td { border: 0.75pt solid #000; padding: 4pt 6pt; vertical-align: top; }
+  .ship .label { font-weight: 700; }
+
+  .items { width: 503pt; margin-top: 7pt; table-layout: fixed; }
+  .items th, .items td { border: 0.75pt solid #000; padding: 1.5pt 3pt; vertical-align: middle; }
+  .items thead { display: table-header-group; }
+  .items th { background: #A6C9EC; font-weight: 700; text-align: center; }
+  .items tr { page-break-inside: avoid; }
+  .items td { height: 14pt; }
+  .items .part { font-size: 8.6pt; color: #333; }
+  .c { text-align: center; }
+  .r { text-align: right; white-space: nowrap; }
+  .items .sum td { font-weight: 700; }
+  .items .sum .lbl { text-align: right; }
+
+  .words { margin-top: 9pt; }
+  .words td { padding: 0; }
+  .words .cur { width: 39pt; text-align: center; }
+
+  .terms { margin-top: 22pt; page-break-inside: auto; }
+  .terms h3 { font-size: 9.9pt; margin: 0 0 1pt 0; font-weight: 700; }
+  .terms table td { padding: 0.6pt 0; vertical-align: top; }
+  .terms .n { width: 39pt; text-align: right; padding-right: 4pt; }
+  .notes { margin-top: 10pt; }
+  .notes p { margin: 0; }
+
+  .sign { margin-top: 26pt; page-break-inside: avoid; }
+  .sign p { margin: 0; }
+  .sign .gap { height: 20pt; }
+  .sign .note { padding-left: 57pt; }
+
+  .watermark { position: fixed; top: 300pt; left: 0; width: 503pt; text-align: center; font-size: 96pt;
+               font-weight: 700; color: rgba(180, 35, 24, 0.13); transform: rotate(-30deg); letter-spacing: 6pt; }
+
+  .page-footer { position: running(pageFooter); text-align: center; color: #17365D; line-height: 1.4; }
+  .footer .name { font-size: 9.3pt; letter-spacing: 0.2pt; }
+  .footer .addr { font-size: 9pt; }
+  .footer .contact { font-size: 9.9pt; }
+  .footer .gst { font-size: 9pt; color: #0E2841; }
+  sup { font-size: 60%; line-height: 0; vertical-align: super; }
+
+  @media screen {
+    body { background: #fff; }
+    .sheet { position: relative; display: flex; flex-direction: column; width: 210mm; min-height: 297mm;
+             padding: 82pt 46pt 24pt 46pt; margin: 0 auto; overflow: hidden; }
+    .page-header { position: absolute; top: 25pt; right: 46pt; }
+    .title { display: block; position: absolute; top: 48pt; left: 46pt; }
+    .page { order: 1; }
+    .page-footer { order: 2; margin-top: auto; padding-top: 24pt; }
+    .watermark { position: absolute; top: 380pt; left: 46pt; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+<div class="page-header"><img src="{{ static }}/logo.png" alt="EMechanicz"></div>
+<div class="page-footer footer">
+  <div class="name">{{ c.name }},</div>
+  <div class="addr">{{ c.footer_address | ordinals }}</div>
+  <div class="contact">M {{ c.phone }} - E: {{ c.emails }}</div>
+  <div class="gst">GST NO: {{ c.gst_no }}</div>
+</div>
+<h1 class="title">Purchase Order</h1>
+{% if watermark %}<div class="watermark">{{ watermark }}</div>{% endif %}
+
+<div class="page">
+  <table class="parties">
+    <colgroup><col style="width:290pt"><col style="width:213pt"></colgroup>
+    <tr>
+      <td>
+        <div class="label">To,</div>
+        <div class="name">{{ v.name }}</div>
+        {% if v.address %}<div>{{ v.address | lines }}</div>{% endif %}
+        {% if v.gstin %}<div>GSTIN : {{ v.gstin }}</div>{% endif %}
+        {% if v.contact_person %}<div>Kind Attn : {{ v.contact_person }}{% if v.phone %}, {{ v.phone }}{% endif %}</div>{% endif %}
+        {% if v.email %}<div>{{ v.email }}</div>{% endif %}
+      </td>
+      <td>
+        <table class="meta">
+          <tr><td class="k">PO No</td><td>: {{ po.po_no }}</td></tr>
+          <tr><td class="k">PO Date</td><td>: {{ po.po_date | date }}</td></tr>
+          {% if po.delivery_date %}<tr><td class="k">Delivery by</td><td>: {{ po.delivery_date | date }}</td></tr>{% endif %}
+          {% if quote_ref %}<tr><td class="k">Our Ref</td><td>: {{ quote_ref }}</td></tr>{% endif %}
+          {% if po.reference %}<tr><td class="k">Reference</td><td>: {{ po.reference }}</td></tr>{% endif %}
+          {% if v.payment_terms %}<tr><td class="k">Payment</td><td>: {{ v.payment_terms }}</td></tr>{% endif %}
+        </table>
+      </td>
+    </tr>
+  </table>
+
+  {% if po.delivery_address %}
+  <table class="ship"><tr><td><span class="label">Deliver to : </span>{{ po.delivery_address | lines }}</td></tr></table>
+  {% endif %}
+
+  <table class="items">
+    <colgroup>
+      {# columns add up to the 503pt text width #}
+      <col style="width:34pt"><col style="width:{{ 199 if show_hsn else 253 }}pt">{% if show_hsn %}<col style="width:54pt">{% endif %}
+      <col style="width:36pt"><col style="width:34pt"><col style="width:70pt"><col style="width:76pt">
+    </colgroup>
+    <thead>
+      <tr><th>Sl.No.</th><th>Description</th>{% if show_hsn %}<th>HSN/SAC</th>{% endif %}<th>Qty</th><th>Unit</th><th>Rate</th><th>Amount</th></tr>
+    </thead>
+    <tbody>
+      {% for it in po["items"] %}
+      <tr>
+        <td class="c">{{ it.sl_no }}</td>
+        <td>{{ it.description | lines }}{% if it.part_no %}<div class="part">Part No: {{ it.part_no }}</div>{% endif %}</td>
+        {% if show_hsn %}<td class="c">{{ it.hsn }}</td>{% endif %}
+        <td class="c">{{ it.qty | qty }}</td>
+        <td class="c">{{ it.unit }}</td>
+        <td class="r">{{ it.unit_price | money("INR") }}</td>
+        <td class="r">{{ it.total | money("INR") }}</td>
+      </tr>
+      {% endfor %}
+      {% set span = 6 if show_hsn else 5 %}
+      <tr class="sum"><td class="lbl" colspan="{{ span }}">Sub Total</td><td class="r">{{ po.subtotal | money("INR") }}</td></tr>
+      <tr class="sum"><td class="lbl" colspan="{{ span }}">GST @ {{ po.gst_percent | qty }}%</td><td class="r">{{ po.gst_amount | money("INR") }}</td></tr>
+      <tr class="sum"><td class="lbl" colspan="{{ span }}">Grand Total</td><td class="r">{{ po.grand_total | money("INR") }}</td></tr>
+    </tbody>
+  </table>
+
+  <table class="words"><tr><td class="cur">INR</td><td>{{ po.amount_in_words }}</td></tr></table>
+
+  {% if po.terms %}
+  <div class="terms">
+    <h3>Terms and Conditions:</h3>
+    <table>
+      {% for t in po.terms %}
+      {% set lines = t.split("\n") %}
+      <tr><td class="n">{{ loop.index }}</td><td>{{ lines[0] }}</td></tr>
+      {% for extra in lines[1:] %}<tr><td class="n"></td><td>{{ extra }}</td></tr>{% endfor %}
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+  {% if po.notes %}<div class="notes"><p><b>Note:</b> {{ po.notes | lines }}</p></div>{% endif %}
+
+  <div class="sign">
+    <p>For {{ c.signatory_name or c.name }} ,</p>
+    <div class="gap"></div>
+    <p>Authorised Signatory</p>
+    {% if c.system_generated_note %}<p class="note">{{ c.system_generated_note }}</p>{% endif %}
+  </div>
+</div>
+</div>
+</body>
+</html>

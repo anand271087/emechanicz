@@ -59,8 +59,8 @@ export const MODULES: CrmModule[] = [
     description: "Saved item descriptions for quotations.",
     icon: icon("M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4") },
 
-  { path: "/purchase-orders", label: "Purchase Orders", group: "Purchase", access: ["purchase_orders"], ready: false,
-    description: "eMechanicz purchase orders to suppliers, as PDF or Word.",
+  { path: "/purchase-orders", label: "Purchase Orders", group: "Purchase", access: ["purchase_orders"], ready: true,
+    description: "Purchase orders to vendors: approval, PDF, email, goods received and payments.",
     icon: icon("M3 4h2l2.4 11h11.2L21 7H6.2M9 20h.01M18 20h.01") },
   { path: "/subvendor-projects", label: "Sub-vendor Projects", group: "Purchase", access: ["subvendor_projects"],
     ready: false, description: "Work given to sub-vendors: scope, dates, cost and progress.",

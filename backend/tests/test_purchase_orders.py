@@ -1,0 +1,239 @@
+from datetime import date
+
+import pytest
+
+from app.services import purchase_orders as svc
+from app.services.po_document import po_file_name, render_po_html
+from tests.fakes import make_client
+
+
+@pytest.fixture
+def ctx(monkeypatch):
+    monkeypatch.setattr(svc, "today_ist", lambda: date(2026, 12, 3))
+    c, db = make_client(role="admin")
+    vid = c.post("/api/v1/vendors", json={"name": "SN Engg", "gstin": "29abcde1234f1z5", "email": "sales@sn.test",
+                                           "contact_person": "Mr. Rao", "payment_terms": "Net 30"}).json()["id"]
+    return c, db, vid
+
+
+def payload(vid, po_no="ETS/PO/001/26-27", **extra):
+    return {"po_no": po_no, "po_date": "2026-12-03", "vendor_id": vid, "gst_percent": 18,
+            "delivery_address": "ETS, Bangalore", "terms": ["Net 30", "  "],
+            "items": [{"description": "aL lock holder", "hsn": "7616", "qty": 2, "unit_price": 350.5},
+                      {"description": "Probe", "part_no": "GKS-100", "qty": 3, "unit_price": 78.335}], **extra}
+
+
+def create(c, vid, **extra):
+    r = c.post("/api/v1/purchase-orders", json=payload(vid, **extra))
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_numbering_restarts_each_financial_year(ctx):
+    c, _, vid = ctx
+    assert c.get("/api/v1/purchase-orders/next-no").json()["po_no"] == "ETS/PO/001/26-27"
+    create(c, vid)
+    assert c.get("/api/v1/purchase-orders/next-no").json()["po_no"] == "ETS/PO/002/26-27"
+    assert c.get("/api/v1/purchase-orders/next-no?date=2027-04-02").json()["po_no"] == "ETS/PO/001/27-28"
+
+
+def test_duplicate_number_conflict_suggests_next(ctx):
+    c, _, vid = ctx
+    create(c, vid)
+    r = c.post("/api/v1/purchase-orders", json=payload(vid))
+    assert r.status_code == 409
+    assert r.json()["detail"]["suggested_po_no"] == "ETS/PO/002/26-27"
+
+
+def test_totals_gst_and_words(ctx):
+    c, _, vid = ctx
+    po = create(c, vid)
+    # 2 × 350.50 = 701.00; rate 78.335 is stored as printed, 78.34, so 3 × 78.34 = 235.02
+    assert [i["total"] for i in po["items"]] == [701.0, 235.02]
+    assert po["items"][1]["unit_price"] == 78.34
+    assert (po["subtotal"], po["gst_amount"], po["grand_total"]) == (936.02, 168.48, 1104.5)
+    assert po["amount_in_words"] == "One Thousand One Hundred Five Only"  # rupees in words are rounded, as on quotations
+    assert po["items"][0]["description"] == "AL lock holder"
+    assert po["terms"] == ["Net 30"]
+    assert (po["status"], po["display_status"], po["vendors"]["name"]) == ("draft", "draft", "SN Engg")
+
+
+def test_validation(ctx):
+    c, _, vid = ctx
+    assert c.post("/api/v1/purchase-orders", json=payload(vid, items=[])).status_code == 422
+    bad = payload(vid)
+    bad["items"][0]["qty"] = 0
+    assert c.post("/api/v1/purchase-orders", json=bad).status_code == 422
+    assert c.post("/api/v1/purchase-orders", json=payload("nope")).status_code == 422
+    assert c.post("/api/v1/purchase-orders", json=payload(vid, quote_id="nope")).status_code == 422
+
+
+def test_workflow_approve_send_cancel(ctx):
+    c, _, vid = ctx
+    po = create(c, vid)
+    pid = po["id"]
+    assert c.post(f"/api/v1/purchase-orders/{pid}/mark-sent").status_code == 409  # not approved yet
+    assert c.post(f"/api/v1/purchase-orders/{pid}/approve").json()["status"] == "approved"
+    assert c.post(f"/api/v1/purchase-orders/{pid}/approve").status_code == 409
+    sent = c.post(f"/api/v1/purchase-orders/{pid}/mark-sent").json()
+    assert sent["status"] == "sent" and sent["sent_at"]
+    assert c.put(f"/api/v1/purchase-orders/{pid}", json=payload(vid)).status_code == 409  # sent is locked
+    assert c.delete(f"/api/v1/purchase-orders/{pid}").status_code == 409
+    assert c.post(f"/api/v1/purchase-orders/{pid}/cancel").json()["display_status"] == "cancelled"
+
+
+def test_editing_approved_po_returns_it_to_draft(ctx):
+    c, _, vid = ctx
+    pid = create(c, vid)["id"]
+    c.post(f"/api/v1/purchase-orders/{pid}/approve")
+    r = c.put(f"/api/v1/purchase-orders/{pid}", json=payload(vid, gst_percent=0))
+    assert r.status_code == 200
+    assert (r.json()["status"], r.json()["approved_at"], r.json()["grand_total"]) == ("draft", None, 936.02)
+
+
+def test_only_admins_approve_and_cancel():
+    c, db = make_client(modules=["purchase_orders"])
+    vid = c.post("/api/v1/vendors", json={"name": "V"}).json()["id"]
+    pid = create(c, vid)["id"]
+    assert c.post(f"/api/v1/purchase-orders/{pid}/approve").status_code == 403
+    assert c.post(f"/api/v1/purchase-orders/{pid}/cancel").status_code == 403
+
+
+def test_module_access_required():
+    c, _ = make_client(modules=["quotations"])
+    assert c.get("/api/v1/purchase-orders").status_code == 403
+    assert c.get("/api/v1/vendors").status_code == 403
+
+
+def test_receipts_partial_then_full(ctx):
+    c, _, vid = ctx
+    po = create(c, vid)
+    pid, (a, b) = po["id"], [i["id"] for i in po["items"]]
+    rec = {"received_on": "2026-12-05", "lines": [{"item_id": a, "qty": 1}]}
+    assert c.post(f"/api/v1/purchase-orders/{pid}/receipts", json=rec).status_code == 409  # draft
+    c.post(f"/api/v1/purchase-orders/{pid}/approve")
+    po = c.post(f"/api/v1/purchase-orders/{pid}/receipts", json=rec).json()
+    assert po["display_status"] == "partly_received" and po["items"][0]["received_qty"] == 1
+    too_many = {"received_on": "2026-12-06", "lines": [{"item_id": a, "qty": 2}]}
+    r = c.post(f"/api/v1/purchase-orders/{pid}/receipts", json=too_many)
+    assert r.status_code == 422 and "only 1 Nos still to receive" in r.json()["detail"]
+    po = c.post(f"/api/v1/purchase-orders/{pid}/receipts", json={
+        "received_on": "2026-12-06", "note": "DC 45", "lines": [{"item_id": a, "qty": 1}, {"item_id": b, "qty": 3}]}).json()
+    assert po["display_status"] == "received" and po["receipt_status"] == "full"
+    assert po["receipts"][-1]["item"] == "2. Probe"
+    # lines can't change once goods arrived
+    assert c.put(f"/api/v1/purchase-orders/{pid}", json=payload(vid)).status_code == 409
+    po = c.delete(f"/api/v1/purchase-orders/{pid}/receipts/{po['receipts'][0]['id']}").json()
+    assert po["display_status"] == "partly_received"
+
+
+def test_payments_and_balance(ctx):
+    c, _, vid = ctx
+    pid = create(c, vid)["id"]
+    c.post(f"/api/v1/purchase-orders/{pid}/approve")
+    po = c.post(f"/api/v1/purchase-orders/{pid}/payments",
+                json={"paid_on": "2026-12-04", "amount": 500, "mode": "NEFT", "reference": "UTR1"}).json()
+    assert (po["paid_total"], po["balance"], po["payment_status"]) == (500, 604.5, "partial")
+    r = c.post(f"/api/v1/purchase-orders/{pid}/payments", json={"paid_on": "2026-12-05", "amount": 700})
+    assert r.status_code == 422
+    po = c.post(f"/api/v1/purchase-orders/{pid}/payments", json={"paid_on": "2026-12-05", "amount": 604.5}).json()
+    assert po["payment_status"] == "paid" and po["balance"] == 0
+    po = c.delete(f"/api/v1/purchase-orders/{pid}/payments/{po['payments'][0]['id']}").json()
+    assert po["paid_total"] == 604.5
+
+
+def test_list_search_status_and_quote_link(ctx):
+    c, _, vid = ctx
+    cid = c.post("/api/v1/customers", json={"company_name": "Acme"}).json()["id"]
+    qid = c.post("/api/v1/quotes", json={"ref_no": "ETS/P500/26-27", "customer_id": cid, "quote_date": "2026-12-01",
+                                         "items": []}).json()["id"]
+    linked = create(c, vid, quote_id=qid)
+    create(c, vid, po_no="ETS/PO/002/26-27")
+    assert [p["id"] for p in c.get(f"/api/v1/purchase-orders?quote_id={qid}").json()] == [linked["id"]]
+    assert linked["quotes"]["ref_no"] == "ETS/P500/26-27"
+    assert len(c.get("/api/v1/purchase-orders?search=probe").json()) == 2
+    assert len(c.get("/api/v1/purchase-orders?search=sn engg").json()) == 2
+    c.post(f"/api/v1/purchase-orders/{linked['id']}/approve")
+    assert len(c.get("/api/v1/purchase-orders?status=approved").json()) == 1
+    # deleting the quotation keeps the PO, unlinked
+    c.delete(f"/api/v1/quotes/{qid}")
+    assert c.get(f"/api/v1/purchase-orders/{linked['id']}").json()["quote_id"] is None
+
+
+def test_duplicate_makes_new_draft(ctx):
+    c, _, vid = ctx
+    src = create(c, vid)
+    c.post(f"/api/v1/purchase-orders/{src['id']}/approve")
+    copy = c.post(f"/api/v1/purchase-orders/{src['id']}/duplicate").json()
+    assert (copy["po_no"], copy["status"], copy["grand_total"]) == ("ETS/PO/002/26-27", "draft", 1104.5)
+
+
+def test_delete_draft(ctx):
+    c, db, vid = ctx
+    pid = create(c, vid)["id"]
+    assert c.delete(f"/api/v1/purchase-orders/{pid}").status_code == 204
+    assert db.tables["po_items"] == []
+
+
+def test_vendors_crud_and_duplicates(ctx):
+    c, _, vid = ctx
+    assert c.get("/api/v1/vendors").json()[0]["gstin"] == "29ABCDE1234F1Z5"
+    assert c.post("/api/v1/vendors", json={"name": " sn  ENGG "}).status_code == 409
+    assert c.post("/api/v1/vendors", json={"name": " "}).status_code == 422
+    other = c.post("/api/v1/vendors", json={"name": "Ingun"}).json()
+    assert c.put(f"/api/v1/vendors/{other['id']}", json={"name": "SN Engg"}).status_code == 409
+    assert c.put(f"/api/v1/vendors/{other['id']}", json={"name": "Ingun India"}).json()["name"] == "Ingun India"
+    create(c, vid)
+    assert c.delete(f"/api/v1/vendors/{vid}").status_code == 409
+    assert c.delete(f"/api/v1/vendors/{other['id']}").status_code == 204
+
+
+def test_po_settings_are_editable(ctx):
+    c, _, _ = ctx
+    r = c.put("/api/v1/settings/po_defaults", json={"value": {"gst_percent": 12, "delivery_address": "X", "terms": []}})
+    assert r.status_code == 200
+    assert c.put("/api/v1/settings/po_seq", json={"value": {"prefix": "", "fy": "26-27", "seq": 1}}).status_code == 422
+
+
+def test_document_html_watermark_and_name(ctx):
+    c, db, vid = ctx
+    po = create(c, vid)
+    company = db.tables["app_settings"][0]["value"]
+    html = render_po_html(svc.fetch_po(db, po["id"]), company)
+    assert "Purchase Order" in html and "ETS/PO/001/26-27" in html and "SN Engg" in html
+    assert ">DRAFT<" in html and "HSN/SAC" in html and "Part No: GKS-100" in html
+    assert "1,104.50" in html and "GST @ 18%" in html
+    c.post(f"/api/v1/purchase-orders/{po['id']}/approve")
+    assert ">DRAFT<" not in render_po_html(svc.fetch_po(db, po["id"]), company)
+    assert po_file_name(po) == "PO-ETS-PO-001-26-27-SN Engg.pdf"
+    preview = c.get(f"/api/v1/purchase-orders/{po['id']}/html")
+    assert preview.status_code == 200 and "/static/logo.png" in preview.text
+
+
+def test_email_only_after_approval(ctx, monkeypatch):
+    c, _, vid = ctx
+    pid = create(c, vid)["id"]
+    draft = c.get(f"/api/v1/purchase-orders/{pid}/email-draft").json()
+    assert draft["to"] == ["sales@sn.test"] and "Mr. Rao" in draft["body"]
+    mail = {"to": ["sales@sn.test"], "subject": "PO", "body": "Hi"}
+    assert c.post(f"/api/v1/purchase-orders/{pid}/send-email", json=mail).status_code == 409
+    c.post(f"/api/v1/purchase-orders/{pid}/approve")
+    sent = []
+    import app.routers.purchase_orders as router
+    monkeypatch.setattr(router, "po_pdf", lambda po, company: b"%PDF")
+    monkeypatch.setattr(router, "send_mail", lambda *a: sent.append(a))
+    assert c.post(f"/api/v1/purchase-orders/{pid}/send-email", json=mail).json() == {"sent": True}
+    assert sent[0][4][0][0] == "PO-ETS-PO-001-26-27-SN Engg.pdf"
+    assert c.get(f"/api/v1/purchase-orders/{pid}").json()["status"] == "sent"
+
+
+def test_quote_options_for_linking_without_quotations_module():
+    admin, db = make_client(role="admin")
+    cid = admin.post("/api/v1/customers", json={"company_name": "Acme"}).json()["id"]
+    admin.post("/api/v1/quotes", json={"ref_no": "ETS/P501/26-27", "customer_id": cid, "quote_date": "2026-12-01"})
+    from app import deps
+    from app.main import app
+    app.dependency_overrides[deps.get_current_user] = lambda: deps.CurrentUser(id="u2", modules=["purchase_orders"])
+    assert admin.get("/api/v1/quotes").status_code == 403
+    assert admin.get("/api/v1/purchase-orders/quote-options").json()[0] == {
+        "id": db.tables["quotes"][0]["id"], "ref_no": "ETS/P501/26-27", "customer": "Acme"}

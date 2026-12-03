@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
 import { Button, ErrorNote, Field, Input, Modal, Spinner, Textarea, useToast } from "../../components/ui";
 import { api, post } from "../../lib/api";
-import type { EmailDraft, Quote } from "../../lib/types";
+import type { EmailDraft } from "../../lib/types";
 
 const splitAddresses = (s: string) => s.split(/[,;\s]+/).map((a) => a.trim()).filter(Boolean);
 
-export default function SendEmailDialog({ quote, open, onClose, onSent }:
-  { quote: Quote; open: boolean; onClose: () => void; onSent: () => void }) {
+/**
+ * Email a document with its PDF attached. `apiBase` is the document's API path, e.g. /api/v1/quotes/<id>,
+ * which serves GET email-draft and POST send-email. `noun` names it in the UI ("quotation", "purchase order").
+ */
+export default function SendEmailDialog({ apiBase, title, noun, allowDocx = false, open, onClose, onSent }:
+  { apiBase: string; title: string; noun: string; allowDocx?: boolean; open: boolean; onClose: () => void;
+    onSent: () => void }) {
   const toast = useToast();
   const [to, setTo] = useState("");
   const [cc, setCc] = useState("");
@@ -21,11 +26,11 @@ export default function SendEmailDialog({ quote, open, onClose, onSent }:
     if (!open) return;
     setLoading(true);
     setError("");
-    api<EmailDraft>(`/api/v1/quotes/${quote.id}/email-draft`)
+    api<EmailDraft>(`${apiBase}/email-draft`)
       .then((d) => { setTo(d.to.join(", ")); setCc(d.cc.join(", ")); setSubject(d.subject); setBody(d.body); })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [open, quote.id]);
+  }, [open, apiBase]);
 
   async function send() {
     const recipients = splitAddresses(to);
@@ -36,10 +41,10 @@ export default function SendEmailDialog({ quote, open, onClose, onSent }:
     setSending(true);
     setError("");
     try {
-      await post(`/api/v1/quotes/${quote.id}/send-email`, {
-        to: recipients, cc: splitAddresses(cc), subject, body, attach_docx: attachDocx,
+      await post(`${apiBase}/send-email`, {
+        to: recipients, cc: splitAddresses(cc), subject, body, attach_docx: allowDocx && attachDocx,
       });
-      toast(`Quotation sent to ${recipients.join(", ")}`);
+      toast(`${noun[0].toUpperCase()}${noun.slice(1)} sent to ${recipients.join(", ")}`);
       onSent();
       onClose();
     } catch (e) {
@@ -50,16 +55,16 @@ export default function SendEmailDialog({ quote, open, onClose, onSent }:
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={`Email ${quote.ref_no}`}
+    <Modal open={open} onClose={onClose} title={`Email ${title}`}
       footer={<>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button onClick={send} busy={sending} disabled={loading}>Send quotation</Button>
+        <Button onClick={send} busy={sending} disabled={loading}>Send {noun}</Button>
       </>}>
       {loading ? <Spinner label="Preparing email…" /> : (
         <div className="space-y-3">
           <Field label="To" hint="Separate several addresses with commas.">
             {(id) => <Input id={id} type="text" inputMode="email" value={to} onChange={(e) => setTo(e.target.value)}
-              placeholder="buyer@company.com" />}
+              placeholder="name@company.com" />}
           </Field>
           <Field label="Cc">
             {(id) => <Input id={id} type="text" inputMode="email" value={cc} onChange={(e) => setCc(e.target.value)} />}
@@ -71,11 +76,13 @@ export default function SendEmailDialog({ quote, open, onClose, onSent }:
             {(id) => <Textarea id={id} rows={8} value={body} onChange={(e) => setBody(e.target.value)} />}
           </Field>
           <p className="text-sm text-muted">The PDF is attached automatically.</p>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={attachDocx} onChange={(e) => setAttachDocx(e.target.checked)}
-              className="size-4 accent-navy" />
-            Also attach the Word file
-          </label>
+          {allowDocx && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={attachDocx} onChange={(e) => setAttachDocx(e.target.checked)}
+                className="size-4 accent-navy" />
+              Also attach the Word file
+            </label>
+          )}
           {error && <ErrorNote message={error} />}
         </div>
       )}
