@@ -49,9 +49,9 @@ def render_po_html(po: dict, company: dict, static_url: str | None = None) -> st
 
 
 def po_pdf(po: dict, company: dict) -> bytes:
-    from weasyprint import HTML
+    from app.services.pdf import html_to_pdf
 
-    return HTML(string=render_po_html(po, company)).write_pdf()
+    return html_to_pdf(render_po_html(po, company))
 
 
 def po_file_name(po: dict) -> str:

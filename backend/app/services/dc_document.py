@@ -19,9 +19,9 @@ def render_dc_html(dc: dict, company: dict, static_url: str | None = None) -> st
 
 
 def dc_pdf(dc: dict, company: dict) -> bytes:
-    from weasyprint import HTML
+    from app.services.pdf import html_to_pdf
 
-    return HTML(string=render_dc_html(dc, company)).write_pdf()
+    return html_to_pdf(render_dc_html(dc, company))
 
 
 def dc_file_name(dc: dict) -> str:

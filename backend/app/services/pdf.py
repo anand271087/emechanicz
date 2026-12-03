@@ -62,7 +62,20 @@ def render_quote_html(quote: dict, company: dict, static_url: str | None = None)
     )
 
 
-def quote_pdf(quote: dict, company: dict) -> bytes:
-    from weasyprint import HTML
+PDF_ENGINE_MISSING = ("PDFs can't be made on this computer: the Pango library that WeasyPrint needs isn't installed. "
+                      "On a Mac run: brew install pango, then restart the backend. (The hosted server has it.)")
 
-    return HTML(string=render_quote_html(quote, company)).write_pdf()
+
+def html_to_pdf(html: str) -> bytes:
+    """Every PDF (quotes, POs, delivery challans) goes through here, so a missing system library gives one clear
+    message instead of a bare 500."""
+    try:
+        from weasyprint import HTML
+    except OSError as e:  # WeasyPrint is installed but can't load Pango / GObject
+        from fastapi import HTTPException
+        raise HTTPException(503, PDF_ENGINE_MISSING) from e
+    return HTML(string=html).write_pdf()
+
+
+def quote_pdf(quote: dict, company: dict) -> bytes:
+    return html_to_pdf(render_quote_html(quote, company))
