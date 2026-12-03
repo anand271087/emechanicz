@@ -8,6 +8,7 @@ import { useLoad } from "../../lib/useLoad";
 import { PaymentSection, ProposalSections } from "../quotations/DetailedSections";
 import { emptyDetails } from "../quotations/formatLogic";
 import TermsEditor from "../quotations/TermsEditor";
+import { ACCESS_LABELS, type ModuleKey } from "../registry";
 
 export default function Settings() {
   const { isAdmin, email } = useAuth();
@@ -204,6 +205,7 @@ function Users() {
   const empty = { name: "", email: "", password: "", role: "user" };
   const [form, setForm] = useState(empty);
   const [renaming, setRenaming] = useState<AppUser | null>(null);
+  const [granting, setGranting] = useState<AppUser | null>(null);
   const { busy, error: saveError, save } = useSave("Team member", () => {
     setForm(empty);
     reload();
@@ -222,10 +224,16 @@ function Users() {
               </span>
               <span className="flex items-center gap-4 text-sm text-muted">
                 <span>
-                  {u.role === "admin" ? "Admin" : "Sales"}
+                  {u.role === "admin" ? "Admin, all modules"
+                    : `${u.modules.length} module${u.modules.length === 1 ? "" : "s"}`}
                   {u.last_sign_in_at ? `, last signed in ${new Date(u.last_sign_in_at).toLocaleDateString("en-IN")}`
                     : ", hasn't signed in yet"}
                 </span>
+                {u.role !== "admin" && (
+                  <button onClick={() => setGranting(u)} className="font-medium text-navy hover:underline">
+                    Modules
+                  </button>
+                )}
                 <button onClick={() => setRenaming(u)} className="font-medium text-navy hover:underline">
                   {u.name ? "Edit name" : "Add name"}
                 </button>
@@ -251,7 +259,7 @@ function Users() {
         <Field label="Role">
           {(id) => (
             <Select id={id} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-              <option value="user">Sales</option>
+              <option value="user">Team member</option>
               <option value="admin">Admin</option>
             </Select>
           )}
@@ -259,13 +267,61 @@ function Users() {
         <Button type="submit" busy={busy}>Add member</Button>
       </form>
       {saveError && <div className="mt-3"><ErrorNote message={saveError} /></div>}
-      <p className="mt-2 text-sm text-muted">Share the starting password with them; they can change it here after signing in.</p>
+      <p className="mt-2 text-sm text-muted">Share the starting password with them; they can change it here after signing in.
+        New members get Quotations and Leave; use Modules to change that.</p>
 
       <Modal open={renaming !== null} onClose={() => setRenaming(null)} title={`Name for ${renaming?.email ?? ""}`}>
         {renaming && <RenameForm key={renaming.id} user={renaming} onCancel={() => setRenaming(null)}
           onSaved={(name) => { toast(`Saved name "${name}"`); setRenaming(null); reload(); }} />}
       </Modal>
+
+      <Modal open={granting !== null} onClose={() => setGranting(null)}
+        title={`Modules for ${granting?.name || granting?.email || ""}`}>
+        {granting && <ModulesForm key={granting.id} user={granting} onCancel={() => setGranting(null)}
+          onSaved={() => { toast("Saved module access"); setGranting(null); reload(); }} />}
+      </Modal>
     </Panel>
+  );
+}
+
+function ModulesForm({ user, onSaved, onCancel }: { user: AppUser; onSaved: () => void; onCancel: () => void }) {
+  const [picked, setPicked] = useState<string[]>(user.modules);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const keys = Object.keys(ACCESS_LABELS) as ModuleKey[];
+
+  async function submit() {
+    setBusy(true);
+    setError("");
+    try {
+      await put<AppUser>(`/api/v1/users/${user.id}/modules`, { modules: picked });
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="space-y-3">
+      <fieldset className="grid gap-2 sm:grid-cols-2">
+        <legend className="sr-only">Modules this member can open</legend>
+        {keys.map((k) => (
+          <label key={k} className="flex items-center gap-2 rounded-md border border-line px-3 py-2">
+            <input type="checkbox" className="size-4 accent-navy" checked={picked.includes(k)}
+              onChange={(e) => setPicked(e.target.checked ? [...picked, k] : picked.filter((p) => p !== k))} />
+            {ACCESS_LABELS[k]}
+          </label>
+        ))}
+      </fieldset>
+      <p className="text-sm text-muted">Changes apply the next time they sign in, or within an hour.</p>
+      {error && <ErrorNote message={error} />}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" busy={busy}>Save access</Button>
+      </div>
+    </form>
   );
 }
 

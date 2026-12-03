@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from app.deps import MODULE_KEYS
 from tests.fakes import make_client
 
 
@@ -50,7 +51,7 @@ def test_admin_lists_users():
     _auth_admin(db)
     assert c.get("/api/v1/users").json()[0] == {
         "id": "u1", "email": "admin@emechanicz.com", "name": "", "role": "admin",
-        "created_at": "2026-09-25", "last_sign_in_at": None}
+        "modules": list(MODULE_KEYS), "created_at": "2026-09-25", "last_sign_in_at": None}
 
 
 def test_admin_creates_user_with_role():

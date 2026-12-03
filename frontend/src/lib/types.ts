@@ -149,6 +149,7 @@ export interface AppUser {
   email: string;
   name: string;
   role: "admin" | "user";
+  modules: string[];
   created_at: string | null;
   last_sign_in_at: string | null;
 }

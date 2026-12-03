@@ -1,27 +1,104 @@
 import type { ReactNode } from "react";
 
-/** CRM modules shown in the navigation. Add a new module here and give it a route in App.tsx. */
+/** Module keys an admin can grant per team member. Keep in step with MODULE_KEYS in backend/app/deps.py. */
+export type ModuleKey =
+  | "quotations" | "purchase_orders" | "customer_pos" | "inventory" | "delivery_challans"
+  | "documents" | "subvendor_projects" | "projects" | "leave";
+
+export const MODULE_GROUPS = ["Sales", "Purchase", "Operations", "People", "Admin"] as const;
+export type ModuleGroup = (typeof MODULE_GROUPS)[number];
+
+/**
+ * A page shown on the home grid and in the navigation. Add a new module here and give it a route in App.tsx.
+ * `access`: shown to anyone granted one of these keys; omit for every signed-in member.
+ * `ready: false` puts a "Coming soon" page at `path` until the module is built.
+ */
 export interface CrmModule {
   path: string;
   label: string;
+  description: string;
   icon: ReactNode;
+  group: ModuleGroup;
+  access?: ModuleKey[];
   adminOnly?: boolean;
+  ready: boolean;
 }
+
+/** Names shown next to the access checkboxes in Settings → Team members. */
+export const ACCESS_LABELS: Record<ModuleKey, string> = {
+  quotations: "Quotations",
+  customer_pos: "Customer POs",
+  purchase_orders: "Purchase Orders",
+  subvendor_projects: "Sub-vendor Projects",
+  inventory: "Inventory",
+  delivery_challans: "Delivery Challans",
+  projects: "Projects",
+  documents: "Document Studio",
+  leave: "Leave",
+};
 
 const icon = (d: string) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
     strokeLinejoin="round" className="size-5" aria-hidden="true"><path d={d} /></svg>
 );
 
+export const HOME_ICON = icon("M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5");
+
 export const MODULES: CrmModule[] = [
-  { path: "/dashboard", label: "Dashboard", adminOnly: true,
-    icon: icon("M4 20V10M10 20V4M16 20v-7M22 20H2") },
-  { path: "/quotes", label: "Quotations",
+  { path: "/quotes", label: "Quotations", group: "Sales", access: ["quotations"], ready: true,
+    description: "Create, download and email quotations.",
     icon: icon("M7 3h7l5 5v13H7zM14 3v5h5M10 12h6M10 16h6") },
-  { path: "/items", label: "Items",
-    icon: icon("M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4") },
-  { path: "/customers", label: "Customers",
+  { path: "/customer-pos", label: "Customer POs", group: "Sales", access: ["customer_pos"], ready: false,
+    description: "Purchase orders received from customers, linked to their quotations.",
+    icon: icon("M4 4h16v16H4zM8 9h8M8 13h8M8 17h5M17 2v4M7 2v4") },
+  { path: "/customers", label: "Customers", group: "Sales", ready: true,
+    access: ["quotations", "customer_pos", "delivery_challans", "projects"],
+    description: "Customer companies and contacts.",
     icon: icon("M4 21V7l8-4 8 4v14M9 21v-6h6v6M9 10h.01M15 10h.01") },
-  { path: "/settings", label: "Settings",
+  { path: "/items", label: "Items", group: "Sales", access: ["quotations"], ready: true,
+    description: "Saved item descriptions for quotations.",
+    icon: icon("M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4") },
+
+  { path: "/purchase-orders", label: "Purchase Orders", group: "Purchase", access: ["purchase_orders"], ready: false,
+    description: "eMechanicz purchase orders to suppliers, as PDF or Word.",
+    icon: icon("M3 4h2l2.4 11h11.2L21 7H6.2M9 20h.01M18 20h.01") },
+  { path: "/subvendor-projects", label: "Sub-vendor Projects", group: "Purchase", access: ["subvendor_projects"],
+    ready: false, description: "Work given to sub-vendors: scope, dates, cost and progress.",
+    icon: icon("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8") },
+
+  { path: "/inventory", label: "Inventory", group: "Operations", access: ["inventory"], ready: false,
+    description: "Stock on hand; goes up with PO receipts and down with delivery challans.",
+    icon: icon("M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8") },
+  { path: "/delivery-challans", label: "Delivery Challans", group: "Operations", access: ["delivery_challans"],
+    ready: false, description: "Delivery challans against customer POs, with delivered and pending quantities.",
+    icon: icon("M1 4h14v12H1zM15 9h4l4 4v3h-8M5.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z") },
+  { path: "/projects", label: "Projects", group: "Operations", access: ["projects"], ready: false,
+    description: "Jobs from customer POs: tasks, owners, due dates and milestones.",
+    icon: icon("M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9") },
+  { path: "/documents", label: "Document Studio", group: "Operations", access: ["documents"], ready: false,
+    description: "Every quotation, PO, challan and uploaded file in one place.",
+    icon: icon("M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z") },
+
+  { path: "/leave", label: "Leave", group: "People", access: ["leave"], ready: false,
+    description: "Apply for leave, see balances and who's away; admins approve.",
+    icon: icon("M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 15l2 2 4-4") },
+
+  { path: "/dashboard", label: "Dashboard", group: "Admin", adminOnly: true, ready: true,
+    description: "Quotation totals by person and period.",
+    icon: icon("M4 20V10M10 20V4M16 20v-7M22 20H2") },
+  { path: "/settings", label: "Settings", group: "Admin", ready: true,
+    description: "Company details, defaults and team members.",
     icon: icon("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z") },
 ];
+
+/** Whether a member with these granted modules may open `m`. Admins may open everything. */
+export function canOpen(m: CrmModule, isAdmin: boolean, granted: readonly string[]): boolean {
+  if (isAdmin) return true;
+  if (m.adminOnly) return false;
+  return !m.access || m.access.some((k) => granted.includes(k));
+}
+
+/** The module whose path is `path` or a parent of it (e.g. /quotes/123/edit → Quotations). */
+export function moduleFor(path: string): CrmModule | undefined {
+  return MODULES.find((m) => path === m.path || path.startsWith(`${m.path}/`));
+}

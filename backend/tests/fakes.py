@@ -129,7 +129,7 @@ class FakeQuery:
             self.db.tables[self.table] = [r for r in rows if r not in data]
             if self.table == "quotes":
                 gone = {r["id"] for r in data}
-                for child in ("quote_items", "quote_bom"):
+                for child in ("quote_items", "quote_bom", "quote_pricing"):
                     self.db.tables[child] = [i for i in self.db.tables[child] if i["quote_id"] not in gone]
         else:
             data = [self._embed(r) for r in self._matches()]
@@ -166,6 +166,8 @@ class FakeAuthAdmin:
             raise RuntimeError("User not found")
         if "user_metadata" in attrs:
             user.user_metadata = {**user.user_metadata, **attrs["user_metadata"]}
+        if "app_metadata" in attrs:  # GoTrue merges top-level app_metadata keys
+            user.app_metadata = {**user.app_metadata, **attrs["app_metadata"]}
         return SimpleNamespace(user=user)
 
 
@@ -187,7 +189,8 @@ class FakeAuth:
 class FakeDB:
     def __init__(self):
         self.tables = {"customers": [], "quotes": [], "quote_items": [], "app_settings": [],
-                       "item_descriptions": [], "quote_bom": [], "parts": []}
+                       "item_descriptions": [], "quote_bom": [], "parts": [], "quote_pricing": [],
+                       "pricing_templates": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.seed_settings()
@@ -211,9 +214,10 @@ class FakeDB:
         ]
 
 
-def make_client(role="user"):
+def make_client(role="user", modules=None):
     db = FakeDB()
     app.dependency_overrides[deps.get_db] = lambda: db
     app.dependency_overrides[deps.get_current_user] = lambda: deps.CurrentUser(
-        id="u1", email="u@x.com", role=role)
+        id="u1", email="u@x.com", role=role,
+        modules=deps.DEFAULT_MODULES if modules is None else modules)
     return TestClient(app), db

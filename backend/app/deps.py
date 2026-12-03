@@ -10,11 +10,30 @@ from app.config import settings
 
 ROLES = ("admin", "user")
 
+# Modules an admin can grant per team member. Admins can use every module.
+# Keep in step with `key` in frontend/src/modules/registry.tsx.
+MODULE_KEYS = ("quotations", "purchase_orders", "customer_pos", "inventory", "delivery_challans",
+               "documents", "subvendor_projects", "projects", "leave")
+# Accounts made before per-module access existed were sales staff: they keep quotations.
+DEFAULT_MODULES = ["quotations", "leave"]
+
+
+def granted_modules(app_metadata: dict | None) -> list[str]:
+    """Modules stored on an account, in MODULE_KEYS order; DEFAULT_MODULES if never set."""
+    meta = app_metadata or {}
+    if meta.get("role") == "admin":
+        return list(MODULE_KEYS)
+    stored = meta.get("modules")
+    if not isinstance(stored, list):
+        return list(DEFAULT_MODULES)
+    return [k for k in MODULE_KEYS if k in stored]
+
 
 class CurrentUser(BaseModel):
     id: str
     email: str = ""
     role: str = "user"
+    modules: list[str] = DEFAULT_MODULES
 
 
 @lru_cache
@@ -41,7 +60,8 @@ def decode_user(token: str) -> CurrentUser:
     role = (claims.get("app_metadata") or {}).get("role")
     if role not in ROLES:
         raise HTTPException(403, "This account hasn't been given access. Ask your admin to add you.")
-    return CurrentUser(id=claims["sub"], email=claims.get("email", ""), role=role)
+    return CurrentUser(id=claims["sub"], email=claims.get("email", ""), role=role,
+                       modules=granted_modules(claims.get("app_metadata")))
 
 
 def get_current_user(authorization: str = Header("")) -> CurrentUser:
@@ -54,3 +74,14 @@ def require_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     if user.role != "admin":
         raise HTTPException(403, "Admin only")
     return user
+
+
+def require_module(key: str):
+    """Dependency that lets through admins and members granted module `key`."""
+    assert key in MODULE_KEYS, key
+
+    def check(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        if user.role != "admin" and key not in user.modules:
+            raise HTTPException(403, "You don't have access to this module. Ask your admin.")
+        return user
+    return check

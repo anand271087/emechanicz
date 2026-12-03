@@ -174,7 +174,10 @@ def duplicate_quote(db, qid: str, user_id: str) -> dict:
                for i in src["quote_items"]],
         bom=[BomRowIn(**{k: r.get(k) for k in BOM_FIELDS}) for r in src.get("bom", [])],
     )
-    return create_quote(db, body, user_id)
+    copy = create_quote(db, body, user_id)
+    from app.services.pricing import copy_pricing  # pricing imports this module
+    copy_pricing(db, qid, copy["id"], user_id)
+    return copy
 
 
 def delete_quote(db, qid: str) -> None:

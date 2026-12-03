@@ -11,7 +11,7 @@ export default function Login() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  if (session) return <Navigate to="/quotes" replace />;
+  if (session) return <Navigate to="/" replace />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();

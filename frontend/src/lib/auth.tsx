@@ -7,9 +7,14 @@ interface AuthState {
   loading: boolean;
   isAdmin: boolean;
   email: string;
+  /** Module keys granted to this member (set by an admin; see modules/registry.tsx). */
+  modules: string[];
 }
 
-const AuthContext = createContext<AuthState>({ session: null, loading: true, isAdmin: false, email: "" });
+/** Accounts made before per-module access existed. Keep in step with DEFAULT_MODULES in backend/app/deps.py. */
+const DEFAULT_MODULES = ["quotations", "leave"];
+
+const AuthContext = createContext<AuthState>({ session: null, loading: true, isAdmin: false, email: "", modules: [] });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -24,8 +29,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  const stored = session?.user.app_metadata?.modules;
   const value: AuthState = {
     session,
+    modules: Array.isArray(stored) ? stored : DEFAULT_MODULES,
     loading,
     isAdmin: session?.user.app_metadata?.role === "admin",
     email: session?.user.email ?? "",

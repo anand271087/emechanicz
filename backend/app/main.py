@@ -1,12 +1,14 @@
 import logging
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.routers import admin, customers, dashboard, documents, email, item_descriptions, parts, quote_import, quotes
+from app.deps import require_module
+from app.routers import (admin, customers, dashboard, documents, email, item_descriptions, parts, pricing,
+                         quote_import, quotes)
 from app.services.pdf import STATIC_DIR
 
 log = logging.getLogger("emechanicz")
@@ -35,11 +37,13 @@ app.add_middleware(
 )
 
 
+quotations = [Depends(require_module("quotations"))]
 app.include_router(customers.router)
-app.include_router(quote_import.router)
-app.include_router(quotes.router)
-app.include_router(documents.router)
-app.include_router(email.router)
+app.include_router(quote_import.router, dependencies=quotations)
+app.include_router(quotes.router, dependencies=quotations)
+app.include_router(documents.router, dependencies=quotations)
+app.include_router(email.router, dependencies=quotations)
+app.include_router(pricing.router, dependencies=quotations)
 app.include_router(admin.router)
 app.include_router(item_descriptions.router)
 app.include_router(dashboard.router)

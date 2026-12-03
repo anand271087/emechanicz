@@ -21,7 +21,7 @@ export default function Dashboard() {
   const [open, setOpen] = useState<string | null>(null);
   const { data, error, loading } = useLoad(() => api<DashboardData>(`/api/v1/dashboard?period=${period}`), [period]);
 
-  if (!isAdmin) return <Navigate to="/quotes" replace />;
+  if (!isAdmin) return <Navigate to="/" replace />;
 
   return (
     <>

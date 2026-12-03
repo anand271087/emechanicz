@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import TypeAdapter, ValidationError
 
-from app.deps import CurrentUser, get_current_user, get_db, require_admin
-from app.schemas.settings import SETTING_MODELS, SettingIn, UserIn, UserNameIn
+from app.deps import MODULE_KEYS, CurrentUser, get_current_user, get_db, granted_modules, require_admin
+from app.schemas.settings import SETTING_MODELS, SettingIn, UserIn, UserModulesIn, UserNameIn
 from app.services.users import member_name
 from app.services.app_settings import set_setting
 
@@ -37,6 +37,7 @@ def update_setting(key: str, body: SettingIn, db=Depends(get_db),
 def _user_out(u) -> dict:
     return {"id": u.id, "email": u.email, "name": member_name(u),
             "role": (u.app_metadata or {}).get("role", "user"),
+            "modules": granted_modules(u.app_metadata),
             "created_at": str(u.created_at) if u.created_at else None,
             "last_sign_in_at": str(u.last_sign_in_at) if u.last_sign_in_at else None}
 
@@ -63,4 +64,18 @@ def rename_user(uid: str, body: UserNameIn, db=Depends(get_db), admin: CurrentUs
     if not any(u.id == uid for u in db.auth.admin.list_users()):
         raise HTTPException(404, "Team member not found")
     res = db.auth.admin.update_user_by_id(uid, {"user_metadata": {"name": body.name.strip()}})
+    return _user_out(res.user)
+
+
+@router.put("/users/{uid}/modules")
+def set_user_modules(uid: str, body: UserModulesIn, db=Depends(get_db),
+                     admin: CurrentUser = Depends(require_admin)):
+    unknown = sorted(set(body.modules) - set(MODULE_KEYS))
+    if unknown:
+        raise HTTPException(422, f"Unknown module: {', '.join(unknown)}")
+    user = next((u for u in db.auth.admin.list_users() if u.id == uid), None)
+    if user is None:
+        raise HTTPException(404, "Team member not found")
+    meta = {**(user.app_metadata or {}), "modules": [k for k in MODULE_KEYS if k in body.modules]}
+    res = db.auth.admin.update_user_by_id(uid, {"app_metadata": meta})
     return _user_out(res.user)

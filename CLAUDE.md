@@ -9,7 +9,7 @@ eMechanicz CRM: a sales portal for Emechanicz Test Solutions. The main module is
 ```
 frontend/  React 19 + Vite + TypeScript + Tailwind v4 (Supabase Auth for sign-in only)
 backend/   FastAPI (Python 3.12+): all data access, PDF/Word generation, email, file import
-supabase/  SQL migrations, applied by hand in order (001_… upward) in the Supabase SQL editor
+supabase/  SQL migrations, applied by hand in order (001_… upward) in the Supabase SQL editor (006_pricing adds cost sheets)
 docs/superpowers/  design specs and plans for past features
 ```
 
@@ -39,6 +39,8 @@ npm test           # vitest run; single file: npx vitest run src/lib/inr.test.ts
 
 **Auth and data access.** The browser uses Supabase only to sign in. Every data call goes through `frontend/src/lib/api.ts` (`apiFetch`/`api`) to the FastAPI backend with the Supabase access token as a Bearer header; a 401 signs the user out. The backend (`app/deps.py`) verifies the ES256 JWT against the project's JWKS and requires `app_metadata.role` to be `admin` or `user` (self-sign-ups have no role and get 403). The backend talks to Postgres with the service-role key via `get_db()`. RLS is enabled with **no policies** on every table, so the anon key can read nothing — new tables must follow the same rule.
 
+**Module access.** Admins can use everything; each other member has a list of granted module keys in Supabase `app_metadata.modules` (missing → `DEFAULT_MODULES`, quotations + leave), so it travels in the JWT and changes apply on the next token refresh. The keys are listed twice and must match: `MODULE_KEYS` in `backend/app/deps.py` and `ModuleKey` in `frontend/src/modules/registry.tsx`. The backend enforces them with `require_module(key)` as a router dependency in `app/main.py`; the frontend hides tiles/nav via `canOpen` and `components/ModuleGate.tsx` sends members home from modules they lack. A registry entry with `ready: false` gets a "Coming soon" page from `ModuleGate` until it is built.
+
 **Backend layering.** `routers/` (HTTP under `/api/v1/<module>`, `Depends(get_current_user)` or `require_admin`) → `services/` (logic and supabase-py queries) with `schemas/` holding Pydantic request models. Routers are registered in `app/main.py`. Unhandled exceptions are turned into a JSON 500 by middleware registered before CORS so errors keep CORS headers.
 
 **App settings.** Company details, terms, quote numbering state (`quote_seq`), detailed-format defaults, `import_owner`, etc. live as JSON rows in the `app_settings` table, read through `services/app_settings.py` (`get_setting` raises 500 if a migration was skipped).
@@ -51,14 +53,18 @@ npm test           # vitest run; single file: npx vitest run src/lib/inr.test.ts
 
 Both share `services/quote_layout.table_rows` (merged "shared price" rows: `span` N on the first row, 0 on covered rows) and `services/formatting.py`. A layout change usually has to be made in both the template and the docx builder. Detailed-format text supports `{customer}`, `{project}`, `{currency}` placeholders. The optional BOM prints as an annexure only when enabled; BOM margin is never printed.
 
+**Cost sheet (pricing template).** Each quotation can have one internal cost sheet (`quote_pricing.sheet`, JSON: header, section/part rows, extras, margin %, optional rupees-per-dollar rate, target quote line), separate from the BOM and never printed. Selling price per fixture = (parts total + extras) × (1 + margin %), rounded half-up to paise in `services/pricing.summary`; `frontend/src/modules/quotations/pricingLogic.ts` mirrors that maths with BigInt paise and must stay in step. Saving with `apply_price` sets the target line's unit price (converted for USD quotes) and recomputes the quote subtotal and amount in words. `services/pricing_excel.py` writes and reads the company's fixture cost-sheet layout (columns B–J, "Particulars" header row, live formulas, pricing block under the total); a written file must read back identically. Named reusable sheets live in `pricing_templates`. Duplicating a quote copies its sheet.
+
 **Import of existing quotations.** `services/quote_reader.py` reduces PDF/Excel/Word files to `lines` + `tables` (None marks merged cells) and one parser extracts a draft; `quote_reader_detailed.py` handles the Detailed layout. `services/quote_import.py` saves reviewed drafts (skips existing ref nos, fuzzy-matches customers, owner defaults to the `import_owner` setting). BOM and item lists have their own Excel readers (`bom_reader.py`, `item_import.py`); templates are in `frontend/public/*.xlsx`.
 
 **Tests.** API tests never touch Supabase: `tests/fakes.py` provides an in-memory `FakeDB` mimicking the supabase-py query builder (including embedded selects declared in `RELATIONS`) and `make_client(role=...)` which overrides `get_db`/`get_current_user` and returns `(TestClient, db)`. If a service starts using a new query-builder method or embed, extend `FakeQuery`/`RELATIONS` too. `conftest.py` clears dependency overrides after each test.
 
-**Frontend structure.** Feature pages live in `src/modules/<module>/`; `src/modules/registry.tsx` drives the sidebar and mobile tabs (with `adminOnly`), and routes are declared in `src/App.tsx`. Shared UI is in `src/components/`, helpers (API client, auth context, INR formatting, types) in `src/lib/`.
+**Frontend structure.** After login, `src/pages/Home.tsx` shows a tile grid of the member's modules grouped by area. Feature pages live in `src/modules/<module>/`; `src/modules/registry.tsx` drives the home grid, the grouped sidebar and the phone tabs (Home + first few built modules), and routes are declared in `src/App.tsx` inside the `ModuleGate` layout route. Shared UI is in `src/components/`, helpers (API client, auth context, INR formatting, types) in `src/lib/`.
 
 ## Adding a CRM module
 
 1. `supabase/migrations/00N_<module>.sql` (enable RLS, no policies).
-2. `app/schemas/<module>.py`, `app/services/<module>.py`, `app/routers/<module>.py`, then `app.include_router(...)` in `app/main.py`; tests in `backend/tests/` using `tests/fakes.py`.
-3. Pages in `frontend/src/modules/<module>/`, an entry in `registry.tsx`, and a route in `App.tsx`.
+2. `app/schemas/<module>.py`, `app/services/<module>.py`, `app/routers/<module>.py`, then `app.include_router(..., dependencies=[Depends(require_module("<key>"))])` in `app/main.py`; tests in `backend/tests/` using `tests/fakes.py` (`make_client(modules=[...])` to test access).
+3. Pages in `frontend/src/modules/<module>/`, flip its `registry.tsx` entry to `ready: true`, and add routes inside the `ModuleGate` block in `App.tsx`.
+
+The planned modules (Customer POs, Purchase Orders, Sub-vendor Projects, Inventory, Delivery Challans, Projects, Document Studio, Leave) already have keys and registry entries.

@@ -91,6 +91,7 @@ export default function QuotePreview() {
             <Button variant="secondary" busy={busy === "pdf"} onClick={() => download("pdf")}>Download PDF</Button>
             <Button variant="secondary" busy={busy === "docx"} onClick={() => download("docx")}>Download Word</Button>
             <Button variant="secondary" onClick={() => navigate(`/quotes/${id}/edit`)}>Edit</Button>
+            <Button variant="secondary" onClick={() => navigate(`/quotes/${id}/pricing`)}>Cost sheet</Button>
             <Button variant="secondary" busy={busy === "dup"} onClick={duplicate}>Duplicate</Button>
           </div>
           <button onClick={remove} className="text-sm font-medium text-danger hover:underline">Delete quotation</button>

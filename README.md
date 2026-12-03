@@ -24,7 +24,7 @@ key cannot read or write any table.
 ## First-time setup
 
 1. **Database.** In the Supabase dashboard, open SQL Editor and run each file in
-   `supabase/migrations/` in order (`001_…` through `005_…`). It creates the tables and default
+   `supabase/migrations/` in order (`001_…` through `006_…`). It creates the tables and default
    settings (company details, terms, and quote numbering starting after ETS/P301).
 2. **Turn off public sign-ups.** Authentication → Sign In / Providers → turn off "Allow new users to
    sign up". Team members are added by an admin under Settings. (The API also rejects any account

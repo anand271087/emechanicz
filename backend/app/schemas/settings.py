@@ -47,5 +47,9 @@ class UserIn(BaseModel):
     name: str = Field("", max_length=80)
 
 
+class UserModulesIn(BaseModel):
+    modules: list[str]
+
+
 class UserNameIn(BaseModel):
     name: str = Field(max_length=80)
