@@ -14,7 +14,7 @@ from app.services.ref_no import financial_year, today_ist
 
 PAISA = Decimal("0.01")
 PO_SELECT = ("*, vendors(*), quotes(id, ref_no), customers(id, company_name), customer_pos(id, po_no, project_name), "
-             "po_items(*), po_receipts(*), po_payments(*), po_files(*)")
+             "po_items(*), po_receipts(*), po_payments(*), po_files(*), po_grns(*)")
 FILE_BUCKET = "po-files"
 EDITABLE = ("draft", "approved")
 
@@ -79,7 +79,9 @@ def _summarize(po: dict) -> dict:
     items = sorted(po.pop("po_items", None) or [], key=lambda i: i["sl_no"])
     receipts = sorted(po.pop("po_receipts", None) or [], key=lambda r: (r["received_on"], r.get("created_at") or ""))
     payments = sorted(po.pop("po_payments", None) or [], key=lambda p: (p["paid_on"], p.get("created_at") or ""))
-    files = sorted(po.pop("po_files", None) or [], key=lambda f: f.get("created_at") or "")
+    all_files = sorted(po.pop("po_files", None) or [], key=lambda f: f.get("created_at") or "")
+    files = [f for f in all_files if not f.get("grn_id")]  # the vendor quote etc.; DC scans sit with their entry
+    grns = sorted(po.pop("po_grns", None) or [], key=lambda g: (g["received_on"], g.get("created_at") or ""))
     got: dict[str, Decimal] = {}
     for r in receipts:
         got[r["item_id"]] = got.get(r["item_id"], Decimal(0)) + _d(r["qty"])
@@ -88,6 +90,9 @@ def _summarize(po: dict) -> dict:
     names = {it["id"]: f"{it['sl_no']}. {it['description']}" for it in items}
     for r in receipts:
         r["item"] = names.get(r["item_id"], "")
+    for g in grns:  # each delivery: what came (per line) and the DC / photos uploaded with it
+        g["lines"] = [r for r in receipts if r.get("grn_id") == g["id"]]
+        g["files"] = [f for f in all_files if f.get("grn_id") == g["id"]]
     if not got:
         receipt_status = "none"
     elif all(got.get(it["id"], Decimal(0)) >= _d(it["qty"]) for it in items):
@@ -105,7 +110,8 @@ def _summarize(po: dict) -> dict:
         shown = "partly_received"
     else:
         shown = po["status"]
-    return {**po, "items": items, "receipts": receipts, "payments": payments, "files": files, "tax_lines": tax_lines(po),
+    return {**po, "items": items, "receipts": receipts, "payments": payments, "files": files, "grns": grns,
+            "tax_lines": tax_lines(po),
             "receipt_status": receipt_status, "paid_total": float(paid), "balance": float(total - paid),
             "payment_status": payment_status, "display_status": shown}
 
@@ -379,7 +385,23 @@ def add_receipt(db, pid: str, body: ReceiptIn, user_id: str) -> dict:
             raise HTTPException(422, f"Line {it['sl_no']}: only {float(pending):g} {it['unit']} still to receive.")
         rows.append({"po_id": pid, "item_id": line.item_id, "qty": line.qty,
                      "received_on": body.received_on.isoformat(), "note": body.note.strip(), "created_by": user_id})
-    db.table("po_receipts").insert(rows).execute()
+    if len({r["item_id"] for r in rows}) != len(rows):
+        raise HTTPException(422, "Each line can appear only once in a receipt.")
+    grn = db.table("po_grns").insert({"po_id": pid, "received_on": body.received_on.isoformat(),
+                                      "dc_no": body.dc_no.strip(), "note": body.note.strip(), "created_by": user_id,
+                                      "dc_date": body.dc_date.isoformat() if body.dc_date else None}).execute().data[0]
+    db.table("po_receipts").insert([{**r, "grn_id": grn["id"]} for r in rows]).execute()
+    return {**fetch_po(db, pid), "grn_id": grn["id"]}
+
+
+def delete_grn(db, pid: str, gid: str) -> dict:
+    """Remove one goods-received entry: its quantities and its uploaded DC / photos."""
+    po = fetch_po(db, pid)
+    grn = next((g for g in po["grns"] if g["id"] == gid), None)
+    if grn is None:
+        raise HTTPException(404, "Goods received entry not found")
+    db.table("po_grns").delete().eq("id", gid).execute()
+    _remove_stored(db, [f["path"] for f in grn["files"]])
     return fetch_po(db, pid)
 
 
@@ -421,10 +443,14 @@ def _remove_stored(db, paths: list[str]) -> None:
             pass
 
 
-def add_file(db, pid: str, name: str, content: bytes, content_type: str | None, user_id: str) -> None:
+def add_file(db, pid: str, name: str, content: bytes, content_type: str | None, user_id: str,
+             grn_id: str | None = None) -> None:
+    """Attach a file to the PO (vendor quote etc.) or, with grn_id, to one goods-received entry (its DC)."""
     from app.services.customer_pos import MAX_FILE_BYTES, content_type_for, safe_name
 
-    fetch_po(db, pid)
+    po = fetch_po(db, pid)
+    if grn_id and not any(g["id"] == grn_id for g in po["grns"]):
+        raise HTTPException(404, "Goods received entry not found")
     if not content:
         raise HTTPException(400, f"{name or 'The file'} is empty.")
     if len(content) > MAX_FILE_BYTES:
@@ -435,7 +461,7 @@ def add_file(db, pid: str, name: str, content: bytes, content_type: str | None, 
     db.storage.from_(FILE_BUCKET).upload(path, content, {"content-type": ctype, "upsert": "false"})
     try:
         db.table("po_files").insert({"po_id": pid, "name": clean, "path": path, "size": len(content),
-                                     "content_type": ctype, "uploaded_by": user_id}).execute()
+                                     "content_type": ctype, "uploaded_by": user_id, "grn_id": grn_id}).execute()
     except Exception:
         _remove_stored(db, [path])
         raise

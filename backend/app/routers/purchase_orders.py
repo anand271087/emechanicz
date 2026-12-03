@@ -161,6 +161,20 @@ def delete_receipt(pid: str, rid: str, db=Depends(get_db)):
     return svc.delete_receipt(db, pid, rid)
 
 
+@router.delete(f"{PO}/{{pid}}/receipt-entries/{{gid}}")
+def delete_grn(pid: str, gid: str, db=Depends(get_db)):
+    return svc.delete_grn(db, pid, gid)
+
+
+@router.post(f"{PO}/{{pid}}/receipt-entries/{{gid}}/files", status_code=201)
+async def upload_grn_files(pid: str, gid: str, files: list[UploadFile] = File(...), db=Depends(get_db),
+                           user: CurrentUser = Depends(get_current_user)):
+    """The vendor's DC (scan, photo, PDF) for one goods-received entry."""
+    for f in files:
+        svc.add_file(db, pid, f.filename or "file", await f.read(MAX_FILE_BYTES + 1), f.content_type, user.id, grn_id=gid)
+    return svc.fetch_po(db, pid)
+
+
 @router.post(f"{PO}/{{pid}}/payments")
 def add_payment(pid: str, body: PaymentIn, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     return svc.add_payment(db, pid, body, user.id)

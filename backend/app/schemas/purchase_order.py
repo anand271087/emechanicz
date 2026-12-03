@@ -91,6 +91,8 @@ class ReceiptLineIn(BaseModel):
 
 class ReceiptIn(BaseModel):
     received_on: date
+    dc_no: str = ""             # the vendor's delivery challan no
+    dc_date: date | None = None
     note: str = ""
     lines: list[ReceiptLineIn] = Field(min_length=1)
 

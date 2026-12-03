@@ -23,6 +23,7 @@ RELATIONS = {
     ("purchase_orders", "po_payments"): ("many", "po_id"),
     ("purchase_orders", "customers"): ("one", "customer_id"),
     ("purchase_orders", "po_files"): ("many", "po_id"),
+    ("purchase_orders", "po_grns"): ("many", "po_id"),
     ("purchase_orders", "customer_pos"): ("one", "customer_po_id"),
     ("customer_pos", "customers"): ("one", "customer_id"),
     ("doc_folders", "customers"): ("one", "customer_id"),
@@ -152,8 +153,12 @@ class FakeQuery:
                         po["quote_id"] = None
             if self.table == "purchase_orders":
                 gone = {r["id"] for r in data}
-                for child in ("po_items", "po_receipts", "po_payments", "po_files"):
+                for child in ("po_items", "po_receipts", "po_payments", "po_files", "po_grns"):
                     self.db.tables[child] = [i for i in self.db.tables[child] if i["po_id"] not in gone]
+            if self.table == "po_grns":
+                gone = {r["id"] for r in data}
+                for child in ("po_receipts", "po_files"):
+                    self.db.tables[child] = [i for i in self.db.tables[child] if i.get("grn_id") not in gone]
             if self.table == "delivery_challans":
                 gone = {r["id"] for r in data}
                 for child in ("dc_items", "dc_files"):
@@ -257,7 +262,7 @@ class FakeDB:
         self.tables = {"customers": [], "quotes": [], "quote_items": [], "app_settings": [],
                        "item_descriptions": [], "quote_bom": [], "parts": [], "quote_pricing": [],
                        "pricing_templates": [], "vendors": [], "purchase_orders": [], "po_items": [],
-                       "po_receipts": [], "po_payments": [], "customer_pos": [], "customer_po_files": [], "po_files": [],
+                       "po_receipts": [], "po_payments": [], "po_grns": [], "customer_pos": [], "customer_po_files": [], "po_files": [],
                        "doc_folders": [], "documents": [],
                        "delivery_challans": [], "dc_items": [], "dc_files": []}
         self.fail_on = None

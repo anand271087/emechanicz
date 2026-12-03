@@ -349,3 +349,33 @@ def test_vendor_quote_files_upload_download_and_go_with_the_po(ctx):
     assert len(db.storage.buckets["po-files"]) == 1
     assert c.delete(f"/api/v1/purchase-orders/{pid}").status_code == 204
     assert db.storage.buckets["po-files"] == {} and db.tables["po_files"] == []
+
+
+def test_goods_received_entry_with_dc_files(ctx):
+    c, db, vid = ctx
+    po = create(c, vid)
+    pid, (a, b) = po["id"], [i["id"] for i in po["items"]]
+    c.post(f"/api/v1/purchase-orders/{pid}/approve")
+    res = c.post(f"/api/v1/purchase-orders/{pid}/receipts", json={
+        "received_on": "2026-12-05", "dc_no": " DC-77 ", "dc_date": "2026-12-04",
+        "lines": [{"item_id": a, "qty": 2}, {"item_id": b, "qty": 1}]}).json()
+    gid = res["grn_id"]
+    assert [(g["dc_no"], g["dc_date"], len(g["lines"])) for g in res["grns"]] == [("DC-77", "2026-12-04", 2)]
+    dup = c.post(f"/api/v1/purchase-orders/{pid}/receipts", json={
+        "received_on": "2026-12-05", "lines": [{"item_id": b, "qty": 1}, {"item_id": b, "qty": 1}]})
+    assert dup.status_code == 422
+
+    up = c.post(f"/api/v1/purchase-orders/{pid}/receipt-entries/{gid}/files",
+                files=[("files", ("DC 77.pdf", b"%PDF-dc", "application/pdf"))])
+    assert up.status_code == 201
+    po = up.json()
+    assert po["files"] == []  # the DC sits with its entry, not with the vendor quote files
+    f = po["grns"][0]["files"][0]
+    assert f["name"] == "DC 77.pdf"
+    assert c.get(f"/api/v1/purchase-orders/{pid}/files/{f['id']}").content == b"%PDF-dc"
+    assert c.post(f"/api/v1/purchase-orders/{pid}/receipt-entries/nope/files",
+                  files=[("files", ("x.pdf", b"x", "application/pdf"))]).status_code == 404
+
+    po = c.delete(f"/api/v1/purchase-orders/{pid}/receipt-entries/{gid}").json()
+    assert po["grns"] == [] and po["receipts"] == [] and po["display_status"] == "approved"
+    assert db.tables["po_files"] == [] and db.storage.buckets["po-files"] == {}

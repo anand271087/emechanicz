@@ -80,6 +80,20 @@ export interface PoReceipt {
   qty: number;
   received_on: string;
   note: string;
+  grn_id?: string | null;
+}
+
+export interface PoFile { id: string; name: string; size: number; content_type: string; created_at: string }
+
+/** One delivery received against a PO: what came per line, the vendor's DC no and the uploaded DC / photos. */
+export interface PoGrn {
+  id: string;
+  received_on: string;
+  dc_no: string;
+  dc_date: string | null;
+  note: string;
+  lines: PoReceipt[];
+  files: PoFile[];
 }
 
 export interface PoPayment {
@@ -105,7 +119,7 @@ export interface PurchaseOrder {
   customer_po_id: string | null;
   customer_po_no: string;
   location: string;
-  files: { id: string; name: string; size: number; content_type: string; created_at: string }[];
+  files: PoFile[];
   customer_pos: { id: string; po_no: string; project_name: string } | null;
   reference: string;
   delivery_address: string;
@@ -131,6 +145,7 @@ export interface PurchaseOrder {
   created_at: string;
   items: PoItem[];
   receipts: PoReceipt[];
+  grns: PoGrn[];
   payments: PoPayment[];
 }
 
