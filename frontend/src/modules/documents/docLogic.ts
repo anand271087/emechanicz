@@ -13,8 +13,11 @@ export interface StudioDoc {
   created_at: string;
 }
 
+export type Area = "standard" | "program";
+
 export interface Folder {
   id: string;
+  area?: Area;
   name: string;
   customer_id: string | null;
   customers: { id: string; company_name: string } | null;
@@ -38,4 +41,34 @@ export async function openDoc(doc: StudioDoc): Promise<void> {
   if (tab) tab.location.href = url;
   else window.location.href = url;
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export type DocAction = "upload" | "view" | "download" | "delete";
+
+export interface ActivityRow {
+  id: string;
+  action: DocAction;
+  document_id: string | null;
+  document_name: string;
+  area: Area;
+  folder_id: string | null;
+  folder_name: string;
+  user_name: string;
+  user_email: string;
+  at: string;
+}
+
+type Counts = Record<DocAction, number>;
+export interface PeriodSummary extends Counts { key: string; label: string; people: (Counts & { name: string })[] }
+
+export const ACTION_LABELS: Record<DocAction, string> = { upload: "Uploaded", view: "Opened", download: "Downloaded", delete: "Deleted" };
+export const ACTION_STYLES: Record<DocAction, string> = {
+  upload: "bg-sent-soft text-sent", view: "bg-paper text-muted", download: "bg-fixture-soft text-navy", delete: "bg-danger-soft text-danger",
+};
+
+/** "06-12-2026 10:42" in the browser's time (IST for the team). */
+export function when(iso: string): string {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }

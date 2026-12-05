@@ -44,11 +44,20 @@ export function Field({ label, hint, children, className = "" }:
   );
 }
 
-export const Input = (props: InputHTMLAttributes<HTMLInputElement>) =>
-  <input {...props} className={`${inputCls} ${props.className ?? ""}`} />;
+/**
+ * Spell check (red underline, right-click for suggestions) is on for the whole page via <html spellcheck>.
+ * Typed words: phones/tablets also auto-correct. Numbers, dates, emails and codes typed as numbers are left alone.
+ */
+const isWords = (p: InputHTMLAttributes<HTMLInputElement>) =>
+  (!p.type || p.type === "text" || p.type === "search") && !["numeric", "decimal", "tel", "email"].includes(p.inputMode ?? "");
+
+export const Input = (props: InputHTMLAttributes<HTMLInputElement>) => {
+  const words = isWords(props);
+  return <input spellCheck={words} autoCorrect={words ? "on" : "off"} {...props} className={`${inputCls} ${props.className ?? ""}`} />;
+};
 
 export const Textarea = (props: TextareaHTMLAttributes<HTMLTextAreaElement>) =>
-  <textarea {...props} className={`${inputCls} ${props.className ?? ""}`} />;
+  <textarea spellCheck autoCorrect="on" autoCapitalize="sentences" {...props} className={`${inputCls} ${props.className ?? ""}`} />;
 
 export const Select = (props: SelectHTMLAttributes<HTMLSelectElement>) =>
   <select {...props} className={`${inputCls} ${props.className ?? ""}`} />;

@@ -284,7 +284,7 @@ class FakeDB:
                        "item_descriptions": [], "quote_bom": [], "parts": [], "quote_pricing": [],
                        "pricing_templates": [], "vendors": [], "purchase_orders": [], "po_items": [],
                        "po_receipts": [], "po_payments": [], "po_grns": [], "customer_pos": [], "customer_po_files": [], "po_files": [],
-                       "doc_folders": [], "documents": [],
+                       "doc_folders": [], "documents": [], "doc_activity": [],
                        "delivery_challans": [], "dc_items": [], "dc_files": [],
                        "vendor_projects": [], "vp_parts": [], "vp_notes": [], "vp_files": [],
                        "people": [], "leave_requests": []}

@@ -27,7 +27,7 @@ import CustomerPOView from "./modules/customer-pos/CustomerPOView";
 import DCBuilder from "./modules/delivery-challans/DCBuilder";
 import DCList from "./modules/delivery-challans/DCList";
 import DCView from "./modules/delivery-challans/DCView";
-import DocumentStudio, { ProgramFolder, ProgramFolders, StandardDocuments } from "./modules/documents/DocumentStudio";
+import DocumentStudio, { DocActivity, ProgramFolder, ProgramFolders, StandardDocuments, StandardFolder } from "./modules/documents/DocumentStudio";
 import { MODULES } from "./modules/registry";
 import Settings from "./modules/settings/Settings";
 import Home from "./pages/Home";
@@ -74,6 +74,8 @@ export default function App() {
                 <Route path="/delivery-challans/:id/edit" element={<DCBuilder />} />
                 <Route path="/documents" element={<DocumentStudio />} />
                 <Route path="/documents/standard" element={<StandardDocuments />} />
+                <Route path="/documents/standard/:id" element={<StandardFolder />} />
+                <Route path="/documents/activity" element={<DocActivity />} />
                 <Route path="/documents/program" element={<ProgramFolders />} />
                 <Route path="/documents/program/:id" element={<ProgramFolder />} />
                 <Route path="/purchase-orders/:id" element={<POView />} />

@@ -54,3 +54,60 @@ def test_only_uploader_or_admin_deletes_and_module_is_needed():
     assert db.storage.buckets["documents"] == {}
     blocked, _ = make_client(role="user", modules=["quotations"])
     assert blocked.get(f"{API}/folders").status_code == 403
+
+
+def test_standard_category_folders_separate_from_program_folders():
+    c, db = make_client(role="admin")
+    std = c.post(f"{API}/folders", json={"area": "standard", "name": "Quality"})
+    assert std.status_code == 201 and std.json()["area"] == "standard"
+    assert c.post(f"{API}/folders", json={"area": "program", "name": "Quality"}).status_code == 201  # other area: fine
+    assert c.post(f"{API}/folders", json={"area": "standard", "name": " quality "}).status_code == 409
+    fid = std.json()["id"]
+    assert up(c, "standard", [("Manual.pdf", b"%PDF", "application/pdf")], fid).status_code == 201
+    assert up(c, "standard", [("Loose.pdf", b"%PDF", "application/pdf")]).status_code == 201
+    assert [d["name"] for d in c.get(f"{API}/documents?area=standard&folder_id={fid}").json()] == ["Manual.pdf"]
+    assert [d["name"] for d in c.get(f"{API}/documents?area=standard").json()] == ["Loose.pdf"]
+    folders = c.get(f"{API}/folders?area=standard").json()
+    assert [(f["name"], f["file_count"]) for f in folders] == [("Quality", 1)]
+    assert [f["name"] for f in c.get(f"{API}/folders").json()] == ["Quality"]  # program list: only its own
+    prog = c.get(f"{API}/folders").json()[0]["id"]
+    assert up(c, "standard", [("x.pdf", b"%PDF", "application/pdf")], prog).status_code == 422
+
+
+def test_activity_log_summary_and_zip():
+    c, db = make_client(role="admin")
+    fid = c.post(f"{API}/folders", json={"name": "Bosch"}).json()["id"]
+    docs = up(c, "program", [("plan.xlsx", b"x1", ""), ("plan.xlsx", b"x2", ""), ("prog.zip", b"z", "")], fid).json()
+    c.get(f"{API}/documents/{docs[0]['id']}?inline=true")
+    c.get(f"{API}/documents/{docs[0]['id']}")
+    z = c.get(f"{API}/folders/{fid}/zip")
+    assert z.status_code == 200 and 'filename="Bosch.zip"' in z.headers["content-disposition"]
+    import io
+    import zipfile
+    assert sorted(zipfile.ZipFile(io.BytesIO(z.content)).namelist()) == ["plan (2).xlsx", "plan.xlsx", "prog.zip"]
+    assert c.delete(f"{API}/documents/{docs[2]['id']}").status_code == 204
+
+    log = c.get(f"{API}/activity?folder_id={fid}").json()
+    actions = sorted(r["action"] for r in log)
+    assert actions == ["delete"] + ["download"] * 4 + ["upload"] * 3 + ["view"]
+    assert all(r["folder_name"] == "Bosch" and r["user_name"] for r in log)
+    one = c.get(f"{API}/activity?document_id={docs[0]['id']}").json()
+    assert sorted(r["action"] for r in one) == ["download", "download", "upload", "view"]
+
+    for period in ("month", "quarter", "year"):
+        s = c.get(f"{API}/activity/summary?period={period}&area=program").json()
+        assert len(s) == 1 and (s[0]["upload"], s[0]["view"], s[0]["download"], s[0]["delete"]) == (3, 1, 4, 1)
+        assert s[0]["people"][0]["upload"] == 3
+
+    member, _ = make_client(role="user", modules=["documents"])
+    assert member.get(f"{API}/activity").status_code == 403
+    assert member.get(f"{API}/activity/summary").status_code == 403
+
+
+def test_period_labels():
+    from app.services.documents_store import period_key
+    assert period_key("2026-12-06T05:00:00+00:00", "month") == ("2026-12", "December 2026")
+    assert period_key("2026-12-06T05:00:00+00:00", "quarter") == ("26-27-Q3", "Q3 FY 26-27 (Oct–Dec)")
+    assert period_key("2027-02-01T05:00:00+00:00", "quarter") == ("26-27-Q4", "Q4 FY 26-27 (Jan–Mar)")
+    assert period_key("2026-04-01T00:00:00+05:30", "year") == ("26-27", "FY 26-27")
+    assert period_key("2026-03-31T20:00:00+00:00", "month")[0] == "2026-04"  # IST is already 1 April
