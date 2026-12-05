@@ -16,6 +16,10 @@ import POBuilder from "./modules/purchase-orders/POBuilder";
 import POList from "./modules/purchase-orders/POList";
 import POView from "./modules/purchase-orders/POView";
 import Vendors from "./modules/purchase-orders/Vendors";
+import ImportPOs from "./modules/purchase-orders/ImportPOs";
+import VPForm from "./modules/vendor-projects/VPForm";
+import VPList from "./modules/vendor-projects/VPList";
+import VPView from "./modules/vendor-projects/VPView";
 import CustomerPOList from "./modules/customer-pos/CustomerPOList";
 import CustomerPOView from "./modules/customer-pos/CustomerPOView";
 import DCBuilder from "./modules/delivery-challans/DCBuilder";
@@ -51,6 +55,11 @@ export default function App() {
                 <Route path="/quotes/:id/pricing" element={<CostSheet />} />
                 <Route path="/purchase-orders" element={<POList />} />
                 <Route path="/purchase-orders/new" element={<POBuilder />} />
+                <Route path="/purchase-orders/import" element={<ImportPOs />} />
+                <Route path="/subvendor-projects" element={<VPList />} />
+                <Route path="/subvendor-projects/new" element={<VPForm />} />
+                <Route path="/subvendor-projects/:id" element={<VPView />} />
+                <Route path="/subvendor-projects/:id/edit" element={<VPForm />} />
                 <Route path="/vendors" element={<Vendors />} />
                 <Route path="/purchase-orders/vendors" element={<Navigate to="/vendors" replace />} />
                 <Route path="/customer-pos" element={<CustomerPOList />} />

@@ -518,4 +518,6 @@ def update_vendor(db, vid: str, body: VendorIn) -> dict:
 def delete_vendor(db, vid: str) -> None:
     if db.table("purchase_orders").select("id").eq("vendor_id", vid).limit(1).execute().data:
         raise HTTPException(409, "This vendor has purchase orders and can't be deleted")
+    if db.table("vendor_projects").select("id").eq("vendor_id", vid).limit(1).execute().data:
+        raise HTTPException(409, "This vendor has vendor projects and can't be deleted")
     db.table("vendors").delete().eq("id", vid).execute()

@@ -5,7 +5,8 @@ from fastapi.responses import HTMLResponse, Response
 
 from app.deps import CurrentUser, get_current_user, get_db, require_admin
 from app.schemas.email import SendEmailIn
-from app.schemas.purchase_order import PaymentIn, PurchaseOrderIn, ReceiptIn, VendorIn
+from app.schemas.purchase_order import PaymentIn, PoImportIn, PurchaseOrderIn, ReceiptIn, VendorIn
+from app.services import po_import
 from app.services import purchase_orders as svc
 from app.services.customer_pos import MAX_FILE_BYTES, options as customer_po_choices
 from app.services.vendor_import import export_xlsx, import_vendors, read_vendors, template_xlsx
@@ -85,6 +86,26 @@ def quote_options(db=Depends(get_db)):
 def customer_po_options(db=Depends(get_db)):
     """Customer POs a purchase can be counted against, for members without the Customer POs module."""
     return customer_po_choices(db)
+
+
+@router.post(f"{PO}/import/read")
+async def import_read(files: list[UploadFile] = File(...), db=Depends(get_db)):
+    """Old POs (PDF / Excel / Word, up to 20 at a time) read into drafts to check before saving."""
+    if len(files) > 20:
+        raise HTTPException(400, "Upload up to 20 files at a time.")
+    loaded, too_big = [], []
+    for f in files:
+        content = await f.read(10 * 1024 * 1024 + 1)
+        (too_big if len(content) > 10 * 1024 * 1024 else loaded).append((f.filename or "file", content))
+    return po_import.read_files(db, loaded) + [
+        {"filename": n, "draft": None, "error": "The file is larger than 10 MB.", "already_imported": False,
+         "vendor_id": None} for n, _ in too_big]
+
+
+@router.post(f"{PO}/import/save", status_code=201)
+def import_save(body: PoImportIn, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """One checked draft saved as a sent PO; attach the original file afterwards via /files."""
+    return po_import.save(db, body, user)
 
 
 @router.get(f"{PO}/summary")

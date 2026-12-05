@@ -33,6 +33,12 @@ RELATIONS = {
     ("delivery_challans", "vendors"): ("one", "vendor_id"),
     ("customer_pos", "quotes"): ("one", "quote_id"),
     ("customer_pos", "customer_po_files"): ("many", "customer_po_id"),
+    ("vendor_projects", "vendors"): ("one", "vendor_id"),
+    ("vendor_projects", "customers"): ("one", "customer_id"),
+    ("vendor_projects", "customer_pos"): ("one", "customer_po_id"),
+    ("vendor_projects", "vp_parts"): ("many", "project_id"),
+    ("vendor_projects", "vp_notes"): ("many", "project_id"),
+    ("vendor_projects", "vp_files"): ("many", "project_id"),
 }
 
 _ids = itertools.count(1)
@@ -163,6 +169,16 @@ class FakeQuery:
                 gone = {r["id"] for r in data}
                 for child in ("dc_items", "dc_files"):
                     self.db.tables[child] = [i for i in self.db.tables[child] if i["dc_id"] not in gone]
+            if self.table == "vendor_projects":
+                gone = {r["id"] for r in data}
+                for child in ("vp_parts", "vp_notes", "vp_files"):
+                    self.db.tables[child] = [i for i in self.db.tables[child] if i["project_id"] not in gone]
+            if self.table in ("customers", "customer_pos"):  # vendor projects: on delete set null
+                gone = {r["id"] for r in data}
+                col = "customer_id" if self.table == "customers" else "customer_po_id"
+                for vp in self.db.tables["vendor_projects"]:
+                    if vp.get(col) in gone:
+                        vp[col] = None
             if self.table == "customer_pos":
                 gone = {r["id"] for r in data}
                 self.db.tables["customer_po_files"] = [f for f in self.db.tables["customer_po_files"]
@@ -264,7 +280,8 @@ class FakeDB:
                        "pricing_templates": [], "vendors": [], "purchase_orders": [], "po_items": [],
                        "po_receipts": [], "po_payments": [], "po_grns": [], "customer_pos": [], "customer_po_files": [], "po_files": [],
                        "doc_folders": [], "documents": [],
-                       "delivery_challans": [], "dc_items": [], "dc_files": []}
+                       "delivery_challans": [], "dc_items": [], "dc_files": [],
+                       "vendor_projects": [], "vp_parts": [], "vp_notes": [], "vp_files": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.storage = FakeStorage()

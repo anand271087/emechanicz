@@ -67,7 +67,7 @@ export const MODULES: CrmModule[] = [
     description: "Companies we buy from: GSTIN, contact, payment terms, bank details; upload from Excel.",
     icon: icon("M3 9l1.5-5h15L21 9M3 9h18v1.5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM5 13v8h14v-8M10 21v-5h4v5") },
   { path: "/subvendor-projects", label: "Vendor Projects", group: "Purchase", access: ["subvendor_projects"],
-    ready: false, description: "Work given to sub-vendors: scope, dates, cost and progress.",
+    ready: true, description: "Work given to vendors: designs, parts and quantities, due dates and progress.",
     icon: icon("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8") },
 
   { path: "/inventory", label: "Inventory", group: "Operations", access: ["inventory"], ready: false,

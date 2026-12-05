@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Button, EmptyState, ErrorNote, Input, PageHeader, Select, Spinner } from "../../components/ui";
 import { api } from "../../lib/api";
 import { formatDate, formatMoney } from "../../lib/inr";
+import { useAuth } from "../../lib/auth";
 import { useLoad } from "../../lib/useLoad";
 import { STATUS_LABELS, STATUS_STYLES, type PoDisplayStatus, type PurchaseOrder } from "./poLogic";
 
@@ -18,6 +19,7 @@ const PAYMENT_LABELS = { unpaid: "Unpaid", partial: "Part paid", paid: "Paid" } 
 
 export default function POList() {
   const navigate = useNavigate();
+  const { isAdmin } = useAuth();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
@@ -40,6 +42,7 @@ export default function POList() {
   return (
     <>
       <PageHeader title="Vendor purchase orders" actions={<>
+        {isAdmin && <Button variant="secondary" onClick={() => navigate("/purchase-orders/import")}>Upload POs</Button>}
         <Button onClick={() => navigate("/purchase-orders/new")}>New PO</Button>
       </>} />
 

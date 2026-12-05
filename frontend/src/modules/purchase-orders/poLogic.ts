@@ -257,3 +257,40 @@ export const fromPoItems = (items: PoItem[]): EditItem[] => items.map((it) => ne
   description: it.description, part_no: it.part_no, hsn: it.hsn, unit: it.unit,
   qty: String(it.qty), unit_price: String(it.unit_price),
 }));
+
+/** An old PO read from a file (POST /purchase-orders/import/read). */
+export interface PoImportDraft {
+  po_no: string;
+  po_date: string | null;
+  vendor: { name: string; address: string; gstin: string; state: string };
+  items: { description: string; part_no: string; hsn: string; unit: string; qty: number | null; unit_price: number | null }[];
+  notes: string;
+  gst_percent: number;
+  tax_split: TaxSplit;
+  payment_terms: string;
+  printed_grand_total: number | null;
+  warnings: string[];
+}
+
+export interface PoImportResult {
+  filename: string;
+  draft: PoImportDraft | null;
+  error: string | null;
+  already_imported: boolean;
+  vendor_id: string | null;
+}
+
+export type PoImportStatus = "ready" | "check" | "duplicate" | "error" | "saved";
+
+/** Ready when nothing was flagged and a vendor is known or was read; otherwise someone should look first. */
+export function poImportStatus(r: PoImportResult): PoImportStatus {
+  if (!r.draft) return "error";
+  if (r.already_imported) return "duplicate";
+  if (r.draft.warnings.length || (!r.vendor_id && !r.draft.vendor.name.trim())) return "check";
+  return "ready";
+}
+
+export const draftItems = (d: PoImportDraft): EditItem[] => d.items.map((it) => newItem({
+  description: it.description, part_no: it.part_no, hsn: it.hsn, unit: it.unit || "Nos",
+  qty: it.qty == null ? "" : String(it.qty), unit_price: it.unit_price == null ? "" : String(it.unit_price),
+}));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyVendor, filterVendorColumns, filterVendors, itemProblems, itemsForApi, lineTotal, newItem, poTotals, suggestTaxSplit } from "./poLogic";
+import { draftItems, emptyVendor, poImportStatus, filterVendorColumns, filterVendors, itemProblems, itemsForApi, lineTotal, newItem, poTotals, suggestTaxSplit } from "./poLogic";
 
 describe("PO totals", () => {
   const items = [
@@ -67,5 +67,25 @@ describe("filterVendorColumns", () => {
     expect(names({ payment_terms: "(none)" })).toEqual(["C"]);
     expect(names({ payment_terms: "(other)" })).toEqual(["B"]);
     expect(names({ name: " ", location: "" })).toEqual(["A", "B", "C", "D"]);
+  });
+});
+
+describe("poImportStatus", () => {
+  const draft = {
+    po_no: "ETS-PO-22", po_date: "2026-10-22", vendor: { name: "Yale", address: "", gstin: "", state: "" },
+    items: [{ description: "Probe", part_no: "", hsn: "", unit: "Nos", qty: 2, unit_price: null }], notes: "",
+    gst_percent: 18, tax_split: "cgst_sgst" as const, payment_terms: "", printed_grand_total: null, warnings: [],
+  };
+  const res = { filename: "a.pdf", draft, error: null, already_imported: false, vendor_id: null };
+  it("sorts files into ready / check / duplicate / error", () => {
+    expect(poImportStatus(res)).toBe("ready");
+    expect(poImportStatus({ ...res, draft: { ...draft, warnings: ["x"] } })).toBe("check");
+    expect(poImportStatus({ ...res, draft: { ...draft, vendor: { ...draft.vendor, name: " " } } })).toBe("check");
+    expect(poImportStatus({ ...res, already_imported: true })).toBe("duplicate");
+    expect(poImportStatus({ ...res, draft: null, error: "bad" })).toBe("error");
+  });
+  it("turns read lines into editable lines, blanks for missing numbers", () => {
+    const [it] = draftItems(draft);
+    expect([it.description, it.qty, it.unit_price]).toEqual(["Probe", "2", ""]);
   });
 });

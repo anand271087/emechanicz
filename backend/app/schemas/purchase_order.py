@@ -119,3 +119,9 @@ class PoDefaults(BaseModel):
     location: str = "Bangalore"
     delivery_address: str = ""
     terms: list[str] = []
+
+
+class PoImportIn(PurchaseOrderIn):
+    """An old PO read from a file and checked by a person. Without vendor_id, new_vendor is added to the list."""
+    vendor_id: str = ""
+    new_vendor: VendorIn | None = None
