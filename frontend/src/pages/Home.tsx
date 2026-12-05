@@ -36,13 +36,14 @@ const CARDS: Card[] = [
     action: { label: "New outward DC", path: "/delivery-challans/new?direction=outward" }, links: ["/delivery-challans/new?direction=inward"],
     tint: "text-[#d35400]" },
   { path: "/projects", title: "Project Tracking", tagline: "Every job, from customer PO to delivery.", open: "All projects",
+    action: { label: "New project", path: "/projects/new" }, links: ["/projects?view=resources", "/projects?view=day"],
     tint: "text-[#2e86c1]" },
 ];
 
 /** Small round icons at the top right. */
 const ICONS = ["/customer-pos", "/documents", "/leave", "/people", "/tasks", "/dashboard", "/settings"];
 
-const EXTRA_LINKS: Record<string, string> = { "/delivery-challans/new?direction=inward": "New inward DC", "/purchase-orders/new?step=quote": "Upload vendor quote",
+const EXTRA_LINKS: Record<string, string> = { "/projects?view=resources": "Who's on what", "/projects?view=day": "Day view", "/delivery-challans/new?direction=inward": "New inward DC", "/purchase-orders/new?step=quote": "Upload vendor quote",
   "/purchase-orders/import": "Upload old POs" };
 
 /** Landing page after sign-in: large module cards plus quick icons, showing only what this member may open. */

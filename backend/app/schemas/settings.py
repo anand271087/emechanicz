@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 from app.schemas.delivery_challan import DcDefaults, DcSeqSettings
 from app.schemas.leave import LeaveSettings
+from app.schemas.project import ProjectStagesSetting
 from app.schemas.purchase_order import PoDefaults, PoSeqSettings
 from app.schemas.quote import DetailedFields
 
@@ -41,6 +42,7 @@ SETTING_MODELS = {
     "dc_seq": DcSeqSettings,
     "dc_defaults": DcDefaults,
     "leave_settings": LeaveSettings,
+    "project_stages": ProjectStagesSetting,
 }
 
 

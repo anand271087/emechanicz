@@ -34,6 +34,10 @@ RELATIONS = {
     ("customer_pos", "quotes"): ("one", "quote_id"),
     ("customer_pos", "customer_po_files"): ("many", "customer_po_id"),
     ("leave_requests", "people"): ("one", "person_id"),
+    ("projects", "customers"): ("one", "customer_id"),
+    ("projects", "customer_pos"): ("one", "customer_po_id"),
+    ("projects", "project_items"): ("many", "project_id"),
+    ("projects", "project_stages"): ("many", "project_id"),
     ("vendor_projects", "vendors"): ("one", "vendor_id"),
     ("vendor_projects", "customers"): ("one", "customer_id"),
     ("vendor_projects", "customer_pos"): ("one", "customer_po_id"),
@@ -178,6 +182,20 @@ class FakeQuery:
                 gone = {r["id"] for r in data}
                 for child in ("vp_parts", "vp_notes", "vp_files"):
                     self.db.tables[child] = [i for i in self.db.tables[child] if i["project_id"] not in gone]
+            if self.table == "projects":
+                gone = {r["id"] for r in data}
+                for child in ("project_items", "project_stages", "project_assignments"):
+                    self.db.tables[child] = [i for i in self.db.tables[child] if i["project_id"] not in gone]
+            if self.table == "project_stages":
+                gone = {r["id"] for r in data}
+                self.db.tables["project_assignments"] = [a for a in self.db.tables["project_assignments"]
+                                                         if a["stage_id"] not in gone]
+            if self.table in ("customers", "customer_pos"):  # projects: on delete set null
+                gone = {r["id"] for r in data}
+                col = "customer_id" if self.table == "customers" else "customer_po_id"
+                for pr in self.db.tables["projects"]:
+                    if pr.get(col) in gone:
+                        pr[col] = None
             if self.table in ("customers", "customer_pos"):  # vendor projects: on delete set null
                 gone = {r["id"] for r in data}
                 col = "customer_id" if self.table == "customers" else "customer_po_id"
@@ -287,7 +305,8 @@ class FakeDB:
                        "doc_folders": [], "documents": [], "doc_activity": [],
                        "delivery_challans": [], "dc_items": [], "dc_files": [],
                        "vendor_projects": [], "vp_parts": [], "vp_notes": [], "vp_files": [],
-                       "people": [], "leave_requests": [], "holidays": []}
+                       "people": [], "leave_requests": [], "holidays": [],
+                       "projects": [], "project_items": [], "project_stages": [], "project_assignments": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.storage = FakeStorage()
@@ -318,6 +337,10 @@ class FakeDB:
                                                               "others": None}, "notice_days": 2, "weekly_off": [6]}},
             {"key": "po_defaults", "value": {"gst_percent": 18, "delivery_address": "ETS, Bangalore",
                                              "terms": ["Payment: Net 30 Days"]}},
+            {"key": "project_stages", "value": [{"name": "Design", "steps": ["Concept", "2D drawing", "3D drawing"]},
+                                                {"name": "CNC activity", "steps": ["Main board", "Top plate"]},
+                                                {"name": "Assembly", "steps": []},
+                                                {"name": "Shipment", "steps": ["Packing"]}]},
         ]
 
 

@@ -6,6 +6,10 @@ import { Spinner, ToastProvider } from "./components/ui";
 import { AuthProvider, useAuth } from "./lib/auth";
 import Customers from "./modules/customers/Customers";
 import Dashboard from "./modules/dashboard/Dashboard";
+import ImportProjects from "./modules/projects/ImportProjects";
+import ProjectForm from "./modules/projects/ProjectForm";
+import ProjectList from "./modules/projects/ProjectList";
+import ProjectView from "./modules/projects/ProjectView";
 import Items from "./modules/items/Items";
 import CostSheet from "./modules/quotations/CostSheet";
 import ImportQuotes from "./modules/quotations/ImportQuotes";
@@ -59,6 +63,11 @@ export default function App() {
                 <Route path="/purchase-orders/new" element={<POBuilder />} />
                 <Route path="/purchase-orders/import" element={<ImportPOs />} />
                 <Route path="/leave" element={<Leave />} />
+                <Route path="/projects" element={<ProjectList />} />
+                <Route path="/projects/new" element={<ProjectForm />} />
+                <Route path="/projects/import" element={<ImportProjects />} />
+                <Route path="/projects/:id" element={<ProjectView />} />
+                <Route path="/projects/:id/edit" element={<ProjectForm />} />
                 <Route path="/people" element={<People />} />
                 <Route path="/subvendor-projects" element={<VPList />} />
                 <Route path="/subvendor-projects/new" element={<VPForm />} />
