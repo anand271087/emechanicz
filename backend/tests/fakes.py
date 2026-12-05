@@ -287,7 +287,7 @@ class FakeDB:
                        "doc_folders": [], "documents": [], "doc_activity": [],
                        "delivery_challans": [], "dc_items": [], "dc_files": [],
                        "vendor_projects": [], "vp_parts": [], "vp_notes": [], "vp_files": [],
-                       "people": [], "leave_requests": []}
+                       "people": [], "leave_requests": [], "holidays": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.storage = FakeStorage()

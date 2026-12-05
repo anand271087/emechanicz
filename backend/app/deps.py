@@ -13,7 +13,7 @@ ROLES = ("admin", "user")
 # Modules an admin can grant per team member. Admins can use every module.
 # Keep in step with `key` in frontend/src/modules/registry.tsx.
 MODULE_KEYS = ("quotations", "purchase_orders", "customer_pos", "inventory", "delivery_challans",
-               "documents", "subvendor_projects", "projects", "leave", "tasks")
+               "documents", "subvendor_projects", "projects", "leave", "tasks", "dashboard")
 # Accounts made before per-module access existed were sales staff: they keep quotations.
 # Leave and daily tasks are for everyone.
 DEFAULT_MODULES = ["quotations", "leave", "tasks"]

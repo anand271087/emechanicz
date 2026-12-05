@@ -194,6 +194,47 @@ export interface DashboardData {
   top_customers: { name: string; quotations: number; value: number; value_usd: number }[];
   recent: DashboardQuote[];
   monthly: { month: string; label: string; quotations: number; value: number }[];
+  customer_pos: {
+    count: number; value: number; value_usd: number; open_count: number; open_value: number;
+    by_status: { status: string; count: number }[];
+    top_customers: DashboardTop[];
+    recent: { id: string; po_no: string; po_date: string; customer: string; project_name: string; value: number;
+      currency: Currency; status: string }[];
+  };
+  vendor_pos: {
+    count: number; value: number; paid: number; awaiting_approval: number; to_receive: number; balance_due: number;
+    by_status: { status: string; count: number }[];
+    top_vendors: DashboardTop[];
+  };
+  vendor_projects: {
+    open: number; overdue: number; due_this_week: number; given: number; completed: number; average_progress: number;
+    by_status: { status: string; count: number }[];
+    by_vendor: { name: string; count: number }[];
+    attention: { id: string; title: string; vendor: string; due_on: string | null; days_left: number | null;
+      progress: number; status: string }[];
+  };
+  leave: {
+    people: number; pending_approvals: number;
+    holidays: { id: string; on_date: string; name: string }[];
+    today: DashboardLeave[];
+    upcoming: DashboardLeave[];
+    by_type: { leave_type: string; label: string; days: number; requests: number }[];
+  };
+  trend: DashboardMonth[];
+}
+
+export interface DashboardTop { name: string; count: number; value: number }
+
+export interface DashboardLeave {
+  id: string; person_name: string; team: string; leave_type: string; from_date: string; to_date: string;
+  days: number; status: string;
+}
+
+export interface DashboardMonth {
+  month: string; label: string; year: number;
+  quotations: number; quotation_value: number;
+  customer_pos: number; customer_po_value: number;
+  vendor_pos: number; vendor_po_value: number;
 }
 
 export interface ImportItem {

@@ -3,12 +3,13 @@ import { Button, EmptyState, ErrorNote, Field, Input, Modal, PageHeader, Panel, 
 import { api, post, put } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useLoad } from "../../lib/useLoad";
+import Holidays from "./Holidays";
 import {
-  countDays, dmy, earliestStart, LEAVE_LABELS, LEAVE_STYLES, LEAVE_TYPES, monthGrid, pyWeekday, STATUS_LABELS, STATUS_STYLES,
+  countDays, HOLIDAY_STYLE, type Holiday, dmy, earliestStart, LEAVE_LABELS, LEAVE_STYLES, LEAVE_TYPES, monthGrid, pyWeekday, STATUS_LABELS, STATUS_STYLES,
   toDate, type Balance, type LeaveMe, type LeaveRequest, type LeaveSettings, type LeaveType,
 } from "./peopleLogic";
 
-type Tab = "calendar" | "mine" | "approvals" | "settings";
+type Tab = "calendar" | "mine" | "holidays" | "approvals" | "settings";
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -26,7 +27,7 @@ export default function Leave() {
   if (!me) return <Spinner />;
   const canApply = !!me.person || isAdmin;
 
-  const tabs: [Tab, string][] = [["calendar", "Team calendar"], ["mine", "My leave"],
+  const tabs: [Tab, string][] = [["calendar", "Team calendar"], ["mine", "My leave"], ["holidays", "Company holidays"],
     ...(isAdmin ? [["approvals", `Approvals${pendingAll?.length ? ` (${pendingAll.length})` : ""}`], ["settings", "Leave rules"]] as [Tab, string][] : [])];
 
   return (
@@ -55,6 +56,7 @@ export default function Leave() {
 
       {tab === "calendar" && <TeamCalendar me={me} version={version} onPick={canApply ? (from, to) => setApply({ from, to }) : undefined} />}
       {tab === "mine" && <MyLeave version={version} onChanged={changed} />}
+      {tab === "holidays" && <Holidays today={me.today} onChanged={changed} />}
       {tab === "approvals" && isAdmin && <Approvals version={version} onChanged={changed} />}
       {tab === "settings" && isAdmin && <Rules settings={me.settings} onSaved={changed} />}
 
@@ -91,6 +93,7 @@ function TeamCalendar({ me, version, onPick }: { me: LeaveMe; version: number; o
   const first = weeks[0][0];
   const last = weeks.at(-1)![6];
   const { data, error } = useLoad(() => api<LeaveRequest[]>(`/api/v1/leave/calendar?start=${first}&end=${last}`), [first, last, version]);
+  const { data: hols } = useLoad(() => api<Holiday[]>(`/api/v1/leave/holidays?start=${first}&end=${last}`), [first, last, version]);
   const move = (n: number) => setYm(({ y, m }) => ({ y: m + n < 0 ? y - 1 : m + n > 11 ? y + 1 : y, m: (m + n + 12) % 12 }));
   const off = me.settings.weekly_off;
   const lo = start && hover ? (hover < start ? hover : start) : start;
@@ -120,6 +123,7 @@ function TeamCalendar({ me, version, onPick }: { me: LeaveMe; version: number; o
       </div>
       <div className="mb-2 flex flex-wrap gap-3 text-xs">
         {LEAVE_TYPES.map((k) => <span key={k} className={`rounded px-2 py-0.5 font-medium ${LEAVE_STYLES[k]}`}>{LEAVE_LABELS[k]}</span>)}
+        <span className={`rounded px-2 py-0.5 font-medium ${HOLIDAY_STYLE}`}>★ Company holiday</span>
         <span className="rounded border border-dashed border-muted px-2 py-0.5 text-muted">Dashed = waiting for approval</span>
       </div>
       {error && <ErrorNote message={error} />}
@@ -130,18 +134,25 @@ function TeamCalendar({ me, version, onPick }: { me: LeaveMe; version: number; o
           ))}
           {weeks.flat().map((day) => {
             const inMonth = toDate(day).getMonth() === ym.m;
-            const isOff = off.includes(pyWeekday(day));
+            const holiday = hols?.find((h) => h.on_date === day);
+            const isOff = off.includes(pyWeekday(day)) || !!holiday;
             const selected = lo && hi && day >= lo && day <= hi;
             const items = (data ?? []).filter((r) => r.from_date <= day && r.to_date >= day && !(isOff && r.from_date !== day));
             return (
               <button key={day} type="button" onClick={() => click(day)} onMouseEnter={() => start && setHover(day)}
-                aria-label={`${dmy(day)}${items.length ? `: ${items.map((r) => r.person_name).join(", ")} on leave` : ""}`}
+                aria-label={`${dmy(day)}${holiday ? `, holiday: ${holiday.name}` : ""}${items.length ? `: ${items.map((r) => r.person_name).join(", ")} on leave` : ""}`}
                 className={`min-h-24 border-b border-r border-line p-1 text-left align-top transition
                   ${selected ? "bg-navy/15" : isOff ? "bg-paper" : "bg-white hover:bg-fixture-soft/60"} ${inMonth ? "" : "text-muted/60"}
                   ${onPick ? "cursor-pointer" : "cursor-default"}`}>
                 <span className={`mb-1 inline-grid size-6 place-items-center rounded-full text-xs font-semibold
                   ${day === me.today ? "bg-navy text-white" : ""}`}>{toDate(day).getDate()}</span>
                 <span className="block space-y-0.5">
+                  {holiday && (
+                    <span title={`Company holiday: ${holiday.name}`}
+                      className={`block truncate rounded px-1.5 py-0.5 text-[11px] font-semibold ${HOLIDAY_STYLE} ${inMonth ? "" : "opacity-50"}`}>
+                      ★ {holiday.name}
+                    </span>
+                  )}
                   {items.slice(0, 4).map((r) => (
                     <span key={r.id} title={`${r.person_name}: ${LEAVE_LABELS[r.leave_type]}, ${dmy(r.from_date)} to ${dmy(r.to_date)} (${STATUS_LABELS[r.status]})`}
                       className={`block truncate rounded px-1.5 py-0.5 text-[11px] font-medium ${LEAVE_STYLES[r.leave_type]}
@@ -175,11 +186,13 @@ function ApplyDialog({ me, isAdmin, initial, onClose, onSaved }:
   const forSelf = personId === me.person?.id;
   const earliest = earliestStart(type, me.today, me.settings, me.needs_notice);
   const tooSoon = !!earliest && !!from && from < earliest && !isAdmin;
-  const days = countDays(from, to, me.settings.weekly_off);
+  const holidayDates = useMemo(() => me.holidays.map((h) => h.on_date), [me.holidays]);
+  const days = countDays(from, to, me.settings.weekly_off, holidayDates);
+  const holidaysIn = me.holidays.filter((h) => from && to && h.on_date >= from && h.on_date <= to);
   const bal = forSelf ? me.balances.find((b) => b.leave_type === type) : undefined;
   const over = bal && bal.left !== null && days > bal.left;
   const problem = !personId ? "Pick who the leave is for." : !from || !to ? "Pick the from and to dates."
-    : to < from ? "The 'to' date is before the 'from' date." : days === 0 ? "Those days are all weekly offs."
+    : to < from ? "The 'to' date is before the 'from' date." : days === 0 ? "Those days are all weekly offs or company holidays."
     : tooSoon ? `${LEAVE_LABELS[type]} leave needs ${me.settings.notice_days} days' notice: the earliest start is ${dmy(earliest!)}.` : "";
 
   async function submit() {
@@ -228,7 +241,7 @@ function ApplyDialog({ me, isAdmin, initial, onClose, onSaved }:
         </div>
         {days > 0 && (
           <p className="text-sm"><b>{days} day{days === 1 ? "" : "s"}</b> of leave
-            <span className="text-muted"> (weekly offs not counted){bal && bal.left !== null ? ` · ${bal.left} ${LEAVE_LABELS[type].toLowerCase()} left this year` : ""}</span>
+            <span className="text-muted"> (weekly offs{holidaysIn.length ? ` and ${holidaysIn.map((h) => h.name).join(", ")}` : " and holidays"} not counted){bal && bal.left !== null ? ` · ${bal.left} ${LEAVE_LABELS[type].toLowerCase()} left this year` : ""}</span>
             {over && <span className="block font-semibold text-draft">That's more than you have left; the admin will see it.</span>}
           </p>
         )}

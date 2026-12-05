@@ -6,6 +6,7 @@ describe("leave dates", () => {
     expect(pyWeekday("2026-12-13")).toBe(6); // Sunday
     expect(countDays("2026-12-09", "2026-12-14", [6])).toBe(5);
     expect(countDays("2026-12-13", "2026-12-13", [6])).toBe(0);
+    expect(countDays("2026-12-21", "2026-12-26", [6], ["2026-12-25"])).toBe(5);
     expect(countDays("2026-12-14", "2026-12-09", [6])).toBe(0);
     expect(countDays("2026-12-12", "2026-12-14", [5, 6])).toBe(1);
   });

@@ -179,3 +179,55 @@ def test_leave_settings_are_editable_by_admin():
 def test_leave_module_access():
     c, _ = make_client(role="user", modules=["quotations"])
     assert c.get(f"{L}/me").status_code == 403
+
+
+# ---- company holidays -------------------------------------------------------------------------
+
+def test_holiday_dates_read_in_many_forms():
+    from app.services.holidays import to_date
+    assert to_date(datetime(2027, 1, 26)) == "2027-01-26"
+    assert to_date("26-01-2027") == to_date("26-Jan-2027") == to_date("26 January 2027") == "2027-01-26"
+    assert to_date("January 26, 2027") == to_date("Tuesday, 26th January 2027") == "2027-01-26"
+    assert to_date("26 Jan") is None and to_date("Republic Day") is None
+
+
+def test_holiday_upload_skips_leave_days_and_shows_on_calendar():
+    c, db = make_client(role="admin")
+    sheet = xlsx([["Holiday list 2026"], ["S.No", "Date", "Day", "Occasion"],
+                  [1, datetime(2026, 12, 25), "Friday", "Christmas"],
+                  [2, "15-Dec-2026", "Tue", "Company day"],
+                  [3, "1 Jan", "", "New Year"],
+                  [4, "25-12-2026", "", "Xmas again"]])
+    r = c.post(f"{L}/holidays/import", files={"file": ("hol.xlsx", sheet)}, data={"mode": "merge"}).json()
+    assert r["added"] == ["Christmas", "Company day"]
+    assert any("needs a year" in p for p in r["problems"]) and any("listed twice" in p for p in r["problems"])
+    assert [h["name"] for h in c.get(f"{L}/holidays", params={"start": "2026-12-01", "end": "2026-12-31"}).json()] == \
+        ["Company day", "Christmas"]
+    # Renamed on upload; replace removes the year's dates the new file leaves out.
+    again = xlsx([["Date", "Holiday"], ["25-12-2026", "Christmas Day"]])
+    r = c.post(f"{L}/holidays/import", files={"file": ("h.xlsx", again)}, data={"mode": "replace"}).json()
+    assert r["updated"] == ["Christmas Day"] and r["removed"] == ["Company day"]
+
+    setup_people(db)
+    # Mon 21 .. Sat 26 Dec: Christmas (Fri 25) isn't a leave day.
+    lv = ask(c, t="sick", f="2026-12-21", to="2026-12-26", person_id="other")
+    assert lv.status_code == 201 and lv.json()["days"] == 5
+    assert ask(c, t="sick", f="2026-12-25", to="2026-12-25", person_id="me").status_code == 422
+    assert any(h["name"] == "Christmas Day" for h in c.get(f"{L}/me").json()["holidays"])
+    # Back out as Excel; export reads back unchanged.
+    back = c.post(f"{L}/holidays/import", files={"file": ("h.xlsx", c.get(f"{L}/holidays/export.xlsx").content)}).json()
+    assert back["unchanged"] == 1 and back["added"] == []
+
+
+def test_holidays_typed_by_admin_only():
+    c, _ = make_client(role="admin")
+    h = c.post(f"{L}/holidays", json={"on_date": "2027-01-26", "name": " Republic  Day "}).json()
+    assert h["name"] == "Republic Day"
+    assert c.post(f"{L}/holidays", json={"on_date": "2027-01-26", "name": "Again"}).status_code == 409
+    assert c.put(f"{L}/holidays/{h['id']}", json={"on_date": "2027-01-26", "name": "R-Day"}).json()["name"] == "R-Day"
+    assert c.delete(f"{L}/holidays/{h['id']}").status_code == 204
+    member, mdb = make_client(role="user", modules=["leave"])
+    mdb.tables["holidays"].append({"id": "h", "on_date": "2027-01-26", "name": "R-Day"})
+    assert member.get(f"{L}/holidays").json()[0]["name"] == "R-Day"
+    assert member.post(f"{L}/holidays", json={"on_date": "2027-08-15", "name": "I-Day"}).status_code == 403
+    assert member.delete(f"{L}/holidays/h").status_code == 403

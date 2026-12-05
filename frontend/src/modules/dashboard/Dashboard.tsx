@@ -1,11 +1,18 @@
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { EmptyState, ErrorNote, PageHeader, Panel, RefBlock, Spinner } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { compactINR, formatDate, formatINR, formatMoney } from "../../lib/inr";
-import type { DashboardData, DashboardPeriod, DashboardQuote } from "../../lib/types";
+import type { DashboardData, DashboardLeave, DashboardPeriod, DashboardQuote } from "../../lib/types";
 import { useLoad } from "../../lib/useLoad";
+import { CPO_STATUS_LABELS, CPO_STATUS_STYLES, type CpoStatus } from "../customer-pos/cpoLogic";
+import { LEAVE_LABELS, LEAVE_STYLES, STATUS_LABELS as LEAVE_STATUS, type LeaveType } from "../people/peopleLogic";
+import { STATUS_LABELS as PO_STATUS, type PoDisplayStatus } from "../purchase-orders/poLogic";
+import { canOpen, MODULES } from "../registry";
+import { VP_STATUS_LABELS, type VpStatus } from "../vendor-projects/vpLogic";
+import { HBars, Meter, Swatch, TrendChart } from "./charts";
+import { dueText, SERIES_COLORS, share, TREND_SERIES, type TrendMode } from "./dashLogic";
 import MonthlyChart from "./MonthlyChart";
 
 const PERIODS: { value: DashboardPeriod; label: string }[] = [
@@ -15,116 +22,431 @@ const PERIODS: { value: DashboardPeriod; label: string }[] = [
 
 const istDate = (iso: string) => formatDate(new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
 
-export default function Dashboard() {
-  const { isAdmin } = useAuth();
-  const [period, setPeriod] = useState<DashboardPeriod>("30d");
-  const [open, setOpen] = useState<string | null>(null);
-  const { data, error, loading } = useLoad(() => api<DashboardData>(`/api/v1/dashboard?period=${period}`), [period]);
+type View = "summary" | "details";
 
-  if (!isAdmin) return <Navigate to="/" replace />;
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "5 Dec" from "2026-12-05". */
+const dayMonth = (iso: string) => `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1]}`;
+
+function Toggle<T extends string>({ value, options, onChange, label }:
+  { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="flex gap-1 rounded-md border border-line bg-white p-1" role="group" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} onClick={() => onChange(o.value)} aria-pressed={value === o.value}
+          className={`flex-1 whitespace-nowrap rounded px-3 py-1.5 text-sm font-medium sm:flex-none ${value === o.value
+            ? "bg-navy text-white" : "text-muted hover:text-navy"}`}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function Dashboard() {
+  const { isAdmin, modules } = useAuth();
+  const [period, setPeriod] = useState<DashboardPeriod>("30d");
+  const [view, setView] = useState<View>("summary");
+  const { data, error, loading } = useLoad(() => api<DashboardData>(`/api/v1/dashboard?period=${period}`), [period]);
+  const dash = MODULES.find((m) => m.path === "/dashboard");
+  if (dash && !canOpen(dash, isAdmin, modules)) return <Navigate to="/" replace />;
+  /** Link to a module page only if this person can open it. */
+  const can = (path: string) => {
+    const m = MODULES.find((x) => x.path === path);
+    return !m || canOpen(m, isAdmin, modules);
+  };
 
   return (
     <>
       <PageHeader title="Dashboard">{data && <p className="text-muted">{data.label}</p>}</PageHeader>
 
-      <div className="mb-5 flex flex-wrap gap-1 rounded-md border border-line bg-white p-1 sm:inline-flex" role="group"
-        aria-label="Period">
-        {PERIODS.map((p) => (
-          <button key={p.value} onClick={() => { setPeriod(p.value); setOpen(null); }} aria-pressed={period === p.value}
-            className={`flex-1 rounded px-3 py-1.5 text-sm font-medium sm:flex-none ${period === p.value
-              ? "bg-navy text-white" : "text-muted hover:text-navy"}`}>
-            {p.label}
-          </button>
-        ))}
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <Toggle label="Period" value={period} onChange={setPeriod} options={PERIODS} />
+        <Toggle label="View" value={view} onChange={setView}
+          options={[{ value: "summary", label: "Summary" }, { value: "details", label: "Details" }]} />
       </div>
 
       {error && <ErrorNote message={error} />}
       {loading && !data ? <Spinner /> : data && (
         <div className={`space-y-5 transition-opacity ${loading ? "opacity-60" : ""}`}>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Stat label="Quotations created" value={String(data.totals.quotations)} />
-            {data.totals.value === 0 && data.totals.value_usd > 0 ? (
-              <Stat label="Value quoted" value={formatMoney(data.totals.value_usd, "USD")} detail="All in USD quotations" />
-            ) : (
-              <Stat label="Value quoted" value={compactINR(data.totals.value)}
-                detail={`₹ ${formatINR(data.totals.value)}${data.totals.value_usd ? `, plus ${formatMoney(data.totals.value_usd, "USD")} in USD quotations` : ""}`} />
-            )}
-            <Stat label="Average quotation (₹)" value={compactINR(data.totals.average)} detail={`₹ ${formatINR(data.totals.average)}`} />
-          </div>
-
-          {data.totals.quotations === 0 ? (
-            <EmptyState title="No quotations in this period" body="Pick a longer period, or create a quotation to see it here." />
-          ) : (
-            <>
-              <Panel title="Quotations by team member">
-                <div className="-mx-4 -my-4 overflow-x-auto">
-                  <table className="w-full min-w-[480px] text-left">
-                    <thead className="border-b border-line bg-fixture-soft text-sm text-navy">
-                      <tr>
-                        <th className="px-4 py-2.5 font-semibold">Team member</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Quotations</th>
-                        <th className="px-4 py-2.5 text-right font-semibold">Value</th>
-                        <th className="px-4 py-2.5"><span className="sr-only">Show quotations</span></th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {data.by_person.map((p) => {
-                        const expanded = open === p.user_id;
-                        return (
-                          <Fragment key={p.user_id}>
-                            <tr className="hover:bg-paper">
-                              <td className="px-4 py-3 font-semibold">{p.name}</td>
-                              <td className="px-4 py-3 text-right font-semibold">{p.quotations}</td>
-                              <td className="px-4 py-3 text-right"><Values inr={p.value} usd={p.value_usd} /></td>
-                              <td className="px-4 py-3 text-right">
-                                <button onClick={() => setOpen(expanded ? null : p.user_id)} aria-expanded={expanded}
-                                  className="text-sm font-medium text-navy hover:underline">
-                                  {expanded ? "Hide quotations" : "Show quotations"}
-                                </button>
-                              </td>
-                            </tr>
-                            {expanded && (
-                              <tr className="bg-paper">
-                                <td colSpan={4} className="px-4 py-3"><QuoteRows quotes={p.quotes} /></td>
-                              </tr>
-                            )}
-                          </Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </Panel>
-
-              <div className="grid gap-5 lg:grid-cols-2">
-                <Panel title="Top customers">
-                  <ol className="divide-y divide-line">
-                    {data.top_customers.map((c) => (
-                      <li key={c.name} className="flex items-baseline justify-between gap-3 py-2">
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium">{c.name}</span>
-                          <span className="text-sm text-muted">{c.quotations} {c.quotations === 1 ? "quotation" : "quotations"}</span>
-                        </span>
-                        <span className="shrink-0 font-semibold"><Values inr={c.value} usd={c.value_usd} /></span>
-                      </li>
-                    ))}
-                  </ol>
-                </Panel>
-                <Panel title="Latest quotations">
-                  <QuoteRows quotes={data.recent} showCreator />
-                </Panel>
-              </div>
-
-              {data.monthly.length > 0 && (
-                <Panel title="Quotations per month">
-                  <MonthlyChart months={data.monthly} />
-                </Panel>
-              )}
-            </>
-          )}
+          <Tiles data={data} />
+          {view === "summary" ? <Summary data={data} can={can} /> : <Details data={data} can={can} />}
         </div>
       )}
     </>
+  );
+}
+
+function Tiles({ data }: { data: DashboardData }) {
+  const cp = data.customer_pos, vp = data.vendor_pos, pr = data.vendor_projects, lv = data.leave;
+  const conv = share(cp.value, data.totals.value);
+  return (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <Stat color={SERIES_COLORS.quotations} label="Quotations given" value={String(data.totals.quotations)}
+        detail={`${compactINR(data.totals.value)} quoted${data.totals.value_usd ? ` + ${formatMoney(data.totals.value_usd, "USD")}` : ""}`} />
+      <Stat color={SERIES_COLORS.customer_pos} label="Customer POs received" value={String(cp.count)}
+        detail={`${compactINR(cp.value)}${cp.value_usd ? ` + ${formatMoney(cp.value_usd, "USD")}` : ""}`} />
+      <Stat color={SERIES_COLORS.vendor_pos} label="Vendor POs raised" value={String(vp.count)}
+        detail={`${compactINR(vp.value)}, ${compactINR(vp.paid)} paid`} />
+      <Stat color={SERIES_COLORS.vendor_projects} label="Vendor projects open" value={String(pr.open)}
+        detail={pr.overdue ? `${pr.overdue} overdue, ${pr.due_this_week} due this week` : `${pr.due_this_week} due this week`}
+        alert={pr.overdue > 0} />
+      <Stat color={SERIES_COLORS.leave} label="On leave today" value={String(lv.today.length)}
+        detail={`of ${lv.people} people${lv.pending_approvals ? `, ${lv.pending_approvals} to approve` : ""}`} />
+      <Stat label="PO value vs quoted" value={conv === null ? "–" : `${conv}%`}
+        detail={conv === null ? "Nothing quoted in this period" : `${compactINR(cp.value)} of ${compactINR(data.totals.value)} (₹)`} />
+    </div>
+  );
+}
+
+function Summary({ data, can }: { data: DashboardData; can: (p: string) => boolean }) {
+  const [mode, setMode] = useState<TrendMode>("count");
+  const [asTable, setAsTable] = useState(false);
+  const cp = data.customer_pos, vp = data.vendor_pos, pr = data.vendor_projects, lv = data.leave;
+  return (
+    <>
+      <Panel title="Last 12 months" actions={
+        <div className="flex items-center gap-3">
+          <select value={mode} onChange={(e) => setMode(e.target.value as TrendMode)} aria-label="Show"
+            className="rounded border border-line bg-white px-2 py-1 text-sm">
+            <option value="count">Number per month</option>
+            <option value="value">Value per month (₹)</option>
+          </select>
+          <button onClick={() => setAsTable(!asTable)} className="text-sm font-medium text-navy hover:underline">
+            {asTable ? "View as chart" : "View as table"}
+          </button>
+        </div>}>
+        <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
+          {TREND_SERIES.map((s) => <span key={s.key} className="inline-flex items-center gap-1.5"><Swatch color={s.color} line />{s.label}</span>)}
+          {mode === "value" && <span>Rupee amounts only; USD documents are left out.</span>}
+        </div>
+        <TrendChart months={data.trend} mode={mode} asTable={asTable} />
+      </Panel>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Panel title="Customer POs received, by status">
+          <HBars color={SERIES_COLORS.customer_pos} empty="No customer POs in this period"
+            rows={cp.by_status.map((s) => ({ key: s.status, label: CPO_STATUS_LABELS[s.status as CpoStatus] ?? s.status,
+              value: s.count, detail: `${s.count} ${s.count === 1 ? "PO" : "POs"} in this period` }))} />
+          <Footnote>Open now (received, in progress, on hold): <b>{cp.open_count}</b> worth <b>{compactINR(cp.open_value)}</b></Footnote>
+        </Panel>
+        <Panel title="Vendor POs raised, by status">
+          <HBars color={SERIES_COLORS.vendor_pos} empty="No vendor POs in this period"
+            rows={vp.by_status.map((s) => ({ key: s.status, label: PO_STATUS[s.status as PoDisplayStatus] ?? s.status,
+              value: s.count, detail: `${s.count} ${s.count === 1 ? "PO" : "POs"} in this period` }))} />
+          <Footnote>
+            Waiting for approval: <b>{vp.awaiting_approval}</b> · Goods to receive: <b>{vp.to_receive}</b> ·
+            Balance to pay: <b>{compactINR(vp.balance_due)}</b>
+          </Footnote>
+        </Panel>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Panel title="Vendor projects">
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div>
+              <p className="mb-1 text-sm font-medium text-muted">All projects by status</p>
+              <HBars color={SERIES_COLORS.vendor_projects} empty="No vendor projects yet"
+                rows={pr.by_status.map((s) => ({ key: s.status, label: VP_STATUS_LABELS[s.status as VpStatus] ?? s.status,
+                  value: s.count, detail: `${s.count} ${s.count === 1 ? "project" : "projects"}` }))} />
+            </div>
+            <div className="space-y-3">
+              <Meter value={pr.average_progress} color={SERIES_COLORS.vendor_projects} label="Average delivered, open projects" />
+              <p className="text-sm text-muted">In this period: <b className="text-ink">{pr.given}</b> given,{" "}
+                <b className="text-ink">{pr.completed}</b> completed</p>
+              <p className="text-sm font-medium text-muted">Open projects per vendor</p>
+              <HBars color={SERIES_COLORS.vendor_projects} empty="No open projects"
+                rows={pr.by_vendor.map((v) => ({ key: v.name, label: v.name, value: v.count }))} />
+            </div>
+          </div>
+          <Attention items={pr.attention} can={can} />
+        </Panel>
+
+        <Panel title="Leave">
+          <div className="grid gap-5 sm:grid-cols-2">
+            <div>
+              <p className="mb-1 text-sm font-medium text-muted">Away today</p>
+              <LeaveList rows={lv.today} empty="Everyone is in today." />
+              <p className="mb-1 mt-4 text-sm font-medium text-muted">Next 14 days</p>
+              <LeaveList rows={lv.upcoming} empty="No leave coming up." />
+              {lv.holidays.length > 0 && <>
+                <p className="mb-1 mt-4 text-sm font-medium text-muted">Company holidays coming up</p>
+                <ul className="space-y-1 text-sm">
+                  {lv.holidays.map((h) => (
+                    <li key={h.id} className="flex justify-between gap-2"><span className="truncate">★ {h.name}</span>
+                      <span className="shrink-0 text-muted">{dayMonth(h.on_date)}</span></li>
+                  ))}
+                </ul>
+              </>}
+            </div>
+            <div>
+              <p className="mb-1 text-sm font-medium text-muted">Approved days in this period</p>
+              <HBars color={SERIES_COLORS.leave} empty="No leave taken in this period"
+                rows={lv.by_type.map((t) => ({ key: t.leave_type, label: t.label, value: t.days,
+                  detail: `${t.requests} ${t.requests === 1 ? "request" : "requests"}, ${t.days} days` }))} />
+              {lv.pending_approvals > 0 && (
+                <Footnote>
+                  {can("/leave") ? <Link to="/leave" className="font-medium text-navy hover:underline">
+                    {lv.pending_approvals} {lv.pending_approvals === 1 ? "request" : "requests"} waiting for approval</Link>
+                    : `${lv.pending_approvals} waiting for approval`}
+                </Footnote>
+              )}
+            </div>
+          </div>
+        </Panel>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Panel title="Top customers by value quoted">
+          <HBars color={SERIES_COLORS.quotations} empty="No quotations in this period"
+            rows={data.top_customers.map((c) => ({ key: c.name, label: c.name, value: c.value, shown: compactINR(c.value),
+              detail: `${c.quotations} ${c.quotations === 1 ? "quotation" : "quotations"}, ₹ ${formatINR(c.value)}` }))} />
+        </Panel>
+        <Panel title="Top vendors by PO value">
+          <HBars color={SERIES_COLORS.vendor_pos} empty="No vendor POs in this period"
+            rows={vp.top_vendors.map((v) => ({ key: v.name, label: v.name, value: v.value, shown: compactINR(v.value),
+              detail: `${v.count} ${v.count === 1 ? "PO" : "POs"}, ₹ ${formatINR(v.value)}` }))} />
+        </Panel>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <ComingSoon title="Daily tasks" body="Tasks planned and completed, hours logged, and who has and hasn't filled in their day will show here once Daily Tasks is built." />
+        <ComingSoon title="Inventory" body="Stock on hand, items running low and this period's movements will show here once Inventory is built." />
+      </div>
+    </>
+  );
+}
+
+function Details({ data, can }: { data: DashboardData; can: (p: string) => boolean }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const cp = data.customer_pos, vp = data.vendor_pos, pr = data.vendor_projects, lv = data.leave;
+  return (
+    <>
+      {data.totals.quotations === 0 ? (
+        <EmptyState title="No quotations in this period" body="Pick a longer period, or create a quotation to see it here." />
+      ) : (
+        <>
+          <Panel title="Quotations by team member">
+            <div className="-mx-4 -my-4 overflow-x-auto">
+              <table className="w-full min-w-[480px] text-left">
+                <thead className="border-b border-line bg-fixture-soft text-sm text-navy">
+                  <tr>
+                    <th className="px-4 py-2.5 font-semibold">Team member</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">Quotations</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">Value</th>
+                    <th className="px-4 py-2.5"><span className="sr-only">Show quotations</span></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {data.by_person.map((p) => {
+                    const expanded = open === p.user_id;
+                    return (
+                      <Fragment key={p.user_id}>
+                        <tr className="hover:bg-paper">
+                          <td className="px-4 py-3 font-semibold">{p.name}</td>
+                          <td className="px-4 py-3 text-right font-semibold">{p.quotations}</td>
+                          <td className="px-4 py-3 text-right"><Values inr={p.value} usd={p.value_usd} /></td>
+                          <td className="px-4 py-3 text-right">
+                            <button onClick={() => setOpen(expanded ? null : p.user_id)} aria-expanded={expanded}
+                              className="text-sm font-medium text-navy hover:underline">
+                              {expanded ? "Hide quotations" : "Show quotations"}
+                            </button>
+                          </td>
+                        </tr>
+                        {expanded && (
+                          <tr className="bg-paper">
+                            <td colSpan={4} className="px-4 py-3"><QuoteRows quotes={p.quotes} link={can("/quotes")} /></td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+
+          <div className="grid gap-5 lg:grid-cols-2">
+            <Panel title="Top customers (quotations)">
+              <ol className="divide-y divide-line">
+                {data.top_customers.map((c) => (
+                  <li key={c.name} className="flex items-baseline justify-between gap-3 py-2">
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{c.name}</span>
+                      <span className="text-sm text-muted">{c.quotations} {c.quotations === 1 ? "quotation" : "quotations"}</span>
+                    </span>
+                    <span className="shrink-0 font-semibold"><Values inr={c.value} usd={c.value_usd} /></span>
+                  </li>
+                ))}
+              </ol>
+            </Panel>
+            <Panel title="Latest quotations">
+              <QuoteRows quotes={data.recent} showCreator link={can("/quotes")} />
+            </Panel>
+          </div>
+
+          {data.monthly.length > 0 && (
+            <Panel title="Quotations per month">
+              <MonthlyChart months={data.monthly} />
+            </Panel>
+          )}
+        </>
+      )}
+
+      <Panel title="Customer POs received">
+        {cp.recent.length === 0 ? <p className="text-sm text-muted">No customer POs in this period.</p> : (
+          <Table head={["PO no", "Date", "Customer", "Project", "Status", "Value"]} right={[5]}>
+            {cp.recent.map((r) => (
+              <tr key={r.id} className="hover:bg-paper">
+                <td className="px-3 py-2 font-medium">
+                  {can("/customer-pos") ? <Link to={`/customer-pos/${r.id}`} className="text-navy hover:underline">{r.po_no}</Link> : r.po_no}
+                </td>
+                <td className="px-3 py-2 whitespace-nowrap">{formatDate(r.po_date)}</td>
+                <td className="px-3 py-2">{r.customer}</td>
+                <td className="px-3 py-2 text-muted">{r.project_name || "–"}</td>
+                <td className="px-3 py-2"><Chip cls={CPO_STATUS_STYLES[r.status as CpoStatus]}>{CPO_STATUS_LABELS[r.status as CpoStatus] ?? r.status}</Chip></td>
+                <td className="px-3 py-2 text-right font-semibold whitespace-nowrap">{formatMoney(r.value, r.currency)}</td>
+              </tr>
+            ))}
+          </Table>
+        )}
+        {cp.top_customers.length > 0 && (
+          <p className="mt-3 text-sm text-muted">Biggest customers by PO value (₹): {cp.top_customers.map((c) =>
+            `${c.name} ${compactINR(c.value)}`).join(" · ")}</p>
+        )}
+      </Panel>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Panel title="Vendor POs by vendor">
+          {vp.top_vendors.length === 0 ? <p className="text-sm text-muted">No vendor POs in this period.</p> : (
+            <Table head={["Vendor", "POs", "Value"]} right={[1, 2]}>
+              {vp.top_vendors.map((v) => (
+                <tr key={v.name}><td className="px-3 py-2">{v.name}</td><td className="px-3 py-2 text-right">{v.count}</td>
+                  <td className="px-3 py-2 text-right font-semibold">{formatMoney(v.value, "INR")}</td></tr>
+              ))}
+            </Table>
+          )}
+          <Footnote>Total {formatMoney(vp.value, "INR")}, paid {formatMoney(vp.paid, "INR")}. Balance on all open POs:{" "}
+            {formatMoney(vp.balance_due, "INR")}</Footnote>
+        </Panel>
+        <Panel title="Leave: today and the next 14 days">
+          {lv.today.length + lv.upcoming.length === 0 ? <p className="text-sm text-muted">No one is away.</p> : (
+            <Table head={["Name", "Type", "Dates", "Days", "Status"]} right={[3]}>
+              {[...lv.today, ...lv.upcoming].map((r) => (
+                <tr key={r.id}>
+                  <td className="px-3 py-2"><span className="font-medium">{r.person_name}</span>
+                    {r.team && <span className="block text-xs text-muted">{r.team}</span>}</td>
+                  <td className="px-3 py-2"><Chip cls={LEAVE_STYLES[r.leave_type as LeaveType]}>{LEAVE_LABELS[r.leave_type as LeaveType]}</Chip></td>
+                  <td className="px-3 py-2 whitespace-nowrap">{formatDate(r.from_date)}{r.to_date !== r.from_date && ` – ${formatDate(r.to_date)}`}</td>
+                  <td className="px-3 py-2 text-right">{r.days}</td>
+                  <td className="px-3 py-2 text-sm">{LEAVE_STATUS[r.status as keyof typeof LEAVE_STATUS] ?? r.status}</td>
+                </tr>
+              ))}
+            </Table>
+          )}
+        </Panel>
+      </div>
+
+      <Panel title="Vendor projects that need attention">
+        {pr.attention.length === 0 ? <p className="text-sm text-muted">Nothing overdue or due in the next 7 days.</p> : (
+          <Table head={["Project", "Vendor", "Due", "Delivered", "Status"]} right={[3]}>
+            {pr.attention.map((p) => (
+              <tr key={p.id} className="hover:bg-paper">
+                <td className="px-3 py-2 font-medium">
+                  {can("/subvendor-projects") ? <Link to={`/subvendor-projects/${p.id}`} className="text-navy hover:underline">{p.title}</Link> : p.title}
+                </td>
+                <td className="px-3 py-2">{p.vendor}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{p.due_on && formatDate(p.due_on)}
+                  <DueNote days={p.days_left} /></td>
+                <td className="px-3 py-2 text-right">{p.progress}%</td>
+                <td className="px-3 py-2">{VP_STATUS_LABELS[p.status as VpStatus]}</td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Panel>
+    </>
+  );
+}
+
+function Footnote({ children }: { children: ReactNode }) {
+  return <p className="mt-3 border-t border-line pt-2 text-sm text-muted [&_b]:text-ink">{children}</p>;
+}
+
+function Chip({ cls, children }: { cls?: string; children: ReactNode }) {
+  return <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${cls ?? "bg-paper text-muted"}`}>{children}</span>;
+}
+
+/** Overdue is shown in the danger colour with a warning sign and words, never colour alone. */
+function DueNote({ days }: { days: number | null }) {
+  const late = days !== null && days < 0;
+  return (
+    <span className={`block text-xs ${late ? "font-semibold text-danger" : "text-muted"}`}>
+      {late && <span aria-hidden="true">⚠ </span>}{dueText(days)}
+    </span>
+  );
+}
+
+function Table({ head, right = [], children }: { head: string[]; right?: number[]; children: ReactNode }) {
+  return (
+    <div className="-mx-4 overflow-x-auto px-4">
+      <table className="w-full min-w-[460px] text-left text-sm">
+        <thead className="border-b border-line text-muted">
+          <tr>{head.map((h, i) => <th key={h} className={`px-3 py-1.5 font-medium ${right.includes(i) ? "text-right" : ""}`}>{h}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-line">{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+function Attention({ items, can }: { items: DashboardData["vendor_projects"]["attention"]; can: (p: string) => boolean }) {
+  if (!items.length) return null;
+  return (
+    <div className="mt-4 border-t border-line pt-3">
+      <p className="mb-1 text-sm font-medium text-muted">Overdue or due within 7 days</p>
+      <ul className="divide-y divide-line">
+        {items.map((p) => (
+          <li key={p.id} className="flex items-center justify-between gap-3 py-1.5 text-sm">
+            <span className="min-w-0">
+              {can("/subvendor-projects")
+                ? <Link to={`/subvendor-projects/${p.id}`} className="font-medium text-navy hover:underline">{p.title}</Link>
+                : <span className="font-medium">{p.title}</span>}
+              <span className="text-muted"> · {p.vendor}</span>
+            </span>
+            <span className="shrink-0 text-right"><DueNote days={p.days_left} /></span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function LeaveList({ rows, empty }: { rows: DashboardLeave[]; empty: string }) {
+  if (!rows.length) return <p className="text-sm text-muted">{empty}</p>;
+  return (
+    <ul className="space-y-1.5">
+      {rows.map((r) => (
+        <li key={r.id} className="flex items-center justify-between gap-2 text-sm">
+          <span className="min-w-0 truncate"><span className="font-medium">{r.person_name}</span>
+            {r.status === "pending" && <span className="text-muted"> (to approve)</span>}</span>
+          <span className="flex shrink-0 items-center gap-2">
+            <Chip cls={LEAVE_STYLES[r.leave_type as LeaveType]}>{LEAVE_LABELS[r.leave_type as LeaveType]}</Chip>
+            <span className="whitespace-nowrap text-muted">{r.from_date === r.to_date ? dayMonth(r.from_date)
+              : `${dayMonth(r.from_date)} – ${dayMonth(r.to_date)}`}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ComingSoon({ title, body }: { title: string; body: string }) {
+  return (
+    <section className="rounded-lg border border-dashed border-line bg-white px-4 py-5">
+      <h2 className="font-semibold text-navy">{title}</h2>
+      <p className="mt-1 text-sm text-muted">{body}</p>
+    </section>
   );
 }
 
@@ -138,22 +460,24 @@ function Values({ inr, usd }: { inr: number; usd: number }) {
   );
 }
 
-function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
+function Stat({ label, value, detail, color, alert }:
+  { label: string; value: string; detail?: string; color?: string; alert?: boolean }) {
   return (
     <div className="rounded-lg border border-line bg-white px-4 py-3">
-      <p className="text-sm text-muted">{label}</p>
+      <p className="flex items-center gap-1.5 text-sm text-muted">{color && <Swatch color={color} />}{label}</p>
       <p className="text-3xl font-bold text-navy">{value}</p>
-      {detail && <p className="text-sm text-muted">{detail}</p>}
+      {detail && <p className={`text-sm ${alert ? "font-medium text-danger" : "text-muted"}`}>{alert && <span aria-hidden="true">⚠ </span>}{detail}</p>}
     </div>
   );
 }
 
-function QuoteRows({ quotes, showCreator }: { quotes: DashboardQuote[]; showCreator?: boolean }) {
+function QuoteRows({ quotes, showCreator, link = true }: { quotes: DashboardQuote[]; showCreator?: boolean; link?: boolean }) {
   return (
     <ul className="divide-y divide-line">
       {quotes.map((q) => (
         <li key={q.id}>
-          <Link to={`/quotes/${q.id}`} className="block py-2 hover:bg-white/60">
+          <Link to={link ? `/quotes/${q.id}` : "#"} onClick={(e) => { if (!link) e.preventDefault(); }}
+            className="block py-2 hover:bg-white/60">
             <span className="flex min-w-0 items-center gap-2">
               <RefBlock refNo={q.ref_no} size="sm" />
               <span className="truncate">{q.customer}</span>

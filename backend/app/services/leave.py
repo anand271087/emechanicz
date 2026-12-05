@@ -5,6 +5,7 @@ from fastapi import HTTPException
 
 from app.deps import CurrentUser
 from app.schemas.leave import LEAVE_TYPES, LeaveDecisionIn, LeaveIn, LeaveSettings
+from app.services.holidays import holiday_dates, list_holidays
 from app.services.ref_no import financial_year, today_ist
 
 SELECT = "*, people(id, name, team, user_id)"
@@ -18,9 +19,10 @@ def settings(db) -> LeaveSettings:
     return LeaveSettings(**(rows[0]["value"] if rows else {}))
 
 
-def count_days(start: date, end: date, weekly_off: list[int]) -> int:
-    """Leave days from start to end inclusive, not counting weekly offs (Sunday by default)."""
-    return sum(1 for n in range((end - start).days + 1) if (start + timedelta(n)).weekday() not in weekly_off)
+def count_days(start: date, end: date, weekly_off: list[int], holidays: set[str] | frozenset[str] = frozenset()) -> int:
+    """Leave days from start to end inclusive, not counting weekly offs (Sunday by default) or company holidays."""
+    days = (start + timedelta(n) for n in range((end - start).days + 1))
+    return sum(1 for d in days if d.weekday() not in weekly_off and d.isoformat() not in holidays)
 
 
 def fy_bounds(fy: str) -> tuple[date, date]:
@@ -131,9 +133,9 @@ def apply(db, body: LeaveIn, user: CurrentUser) -> dict:
         raise HTTPException(422, f"{LABELS[body.leave_type]} leave must be requested at least {cfg.notice_days} days "
                                  f"before it starts: the earliest start is {first.strftime('%d-%m-%Y')}. "
                                  "Family emergency and sick leave don't need notice.")
-    days = count_days(body.from_date, body.to_date, cfg.weekly_off)
+    days = count_days(body.from_date, body.to_date, cfg.weekly_off, holiday_dates(db, body.from_date, body.to_date))
     if days == 0:
-        raise HTTPException(422, "Those dates are all weekly off days.")
+        raise HTTPException(422, "Those dates are all weekly off days or company holidays.")
     clash = db.table("leave_requests").select("from_date, to_date, status").eq("person_id", person["id"]) \
         .lte("from_date", body.to_date.isoformat()).gte("to_date", body.from_date.isoformat()).execute().data
     clash = [c for c in clash if c["status"] in LIVE]
@@ -179,7 +181,9 @@ def me(db, user: CurrentUser) -> dict:
     """Who I am in the People list, my balances this year, and the leave rules for the form."""
     person = my_person(db, user)
     cfg = settings(db)
-    return {"person": person, "balances": balances(db, person["id"]) if person else [],
+    fy_start, _ = fy_bounds(financial_year(today_ist()))
+    _, next_end = fy_bounds(financial_year(date(fy_start.year + 1, 4, 1)))
+    return {"person": person, "holidays": list_holidays(db, fy_start.isoformat(), next_end.isoformat()), "balances": balances(db, person["id"]) if person else [],
             "settings": cfg.model_dump(), "today": today_ist().isoformat(),
             "fy": financial_year(today_ist()), "needs_notice": list(NEEDS_NOTICE)}
 

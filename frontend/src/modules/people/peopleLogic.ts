@@ -87,8 +87,15 @@ export interface LeaveRequest {
 
 export interface Balance { leave_type: LeaveType; label: string; allowance: number | null; taken: number; pending: number; left: number | null }
 
+export interface Holiday { id: string; on_date: string; name: string }
+
+/** Company holiday chip colour (not a leave type). */
+export const HOLIDAY_STYLE = "bg-[#ede9fe] text-[#5b21b6]";
+
 export interface LeaveMe {
   person: Person | null;
+  /** Company holidays this financial year and next. */
+  holidays: Holiday[];
   balances: Balance[];
   settings: LeaveSettings;
   today: string;
@@ -105,11 +112,11 @@ export const addDays = (iso: string, n: number) => { const d = toDate(iso); d.se
 /** Python weekday (Mon 0 … Sun 6) of an ISO date, to compare with the weekly_off setting. */
 export const pyWeekday = (iso: string) => (toDate(iso).getDay() + 6) % 7;
 
-/** Leave days from–to inclusive without weekly offs: same count as the server. */
-export function countDays(from: string, to: string, weeklyOff: number[]): number {
+/** Leave days from–to inclusive without weekly offs or company holidays: same count as the server. */
+export function countDays(from: string, to: string, weeklyOff: number[], holidays: readonly string[] = []): number {
   if (!from || !to || to < from) return 0;
   let n = 0;
-  for (let d = from; d <= to; d = addDays(d, 1)) if (!weeklyOff.includes(pyWeekday(d))) n++;
+  for (let d = from; d <= to; d = addDays(d, 1)) if (!weeklyOff.includes(pyWeekday(d)) && !holidays.includes(d)) n++;
   return n;
 }
 

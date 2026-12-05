@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 /** Module keys an admin can grant per team member. Keep in step with MODULE_KEYS in backend/app/deps.py. */
 export type ModuleKey =
   | "quotations" | "purchase_orders" | "customer_pos" | "inventory" | "delivery_challans"
-  | "documents" | "subvendor_projects" | "projects" | "leave" | "tasks";
+  | "documents" | "subvendor_projects" | "projects" | "leave" | "tasks" | "dashboard";
 
 export const MODULE_GROUPS = ["Sales", "Purchase", "Operations", "People", "Admin"] as const;
 export type ModuleGroup = (typeof MODULE_GROUPS)[number];
@@ -36,6 +36,7 @@ export const ACCESS_LABELS: Record<ModuleKey, string> = {
   documents: "Document Studio",
   leave: "Leave",
   tasks: "Daily Tasks & Time",
+  dashboard: "Dashboard (all figures)",
 };
 
 const icon = (d: string) => (
@@ -95,8 +96,8 @@ export const MODULES: CrmModule[] = [
     description: "Plan the day's tasks and log the hours spent on each job.",
     icon: icon("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2") },
 
-  { path: "/dashboard", label: "Dashboard", group: "Admin", adminOnly: true, ready: true,
-    description: "Quotation totals by person and period.",
+  { path: "/dashboard", label: "Dashboard", group: "Admin", access: ["dashboard"], ready: true,
+    description: "Quotations, customer and vendor POs, vendor projects and leave: charts, trends and details.",
     icon: icon("M4 20V10M10 20V4M16 20v-7M22 20H2") },
   { path: "/settings", label: "Settings", group: "Admin", ready: true,
     description: "Company details, defaults and team members.",
