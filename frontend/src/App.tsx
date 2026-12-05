@@ -17,6 +17,8 @@ import POList from "./modules/purchase-orders/POList";
 import POView from "./modules/purchase-orders/POView";
 import Vendors from "./modules/purchase-orders/Vendors";
 import ImportPOs from "./modules/purchase-orders/ImportPOs";
+import Leave from "./modules/people/Leave";
+import People from "./modules/people/People";
 import VPForm from "./modules/vendor-projects/VPForm";
 import VPList from "./modules/vendor-projects/VPList";
 import VPView from "./modules/vendor-projects/VPView";
@@ -56,6 +58,8 @@ export default function App() {
                 <Route path="/purchase-orders" element={<POList />} />
                 <Route path="/purchase-orders/new" element={<POBuilder />} />
                 <Route path="/purchase-orders/import" element={<ImportPOs />} />
+                <Route path="/leave" element={<Leave />} />
+                <Route path="/people" element={<People />} />
                 <Route path="/subvendor-projects" element={<VPList />} />
                 <Route path="/subvendor-projects/new" element={<VPForm />} />
                 <Route path="/subvendor-projects/:id" element={<VPView />} />

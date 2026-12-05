@@ -33,6 +33,7 @@ RELATIONS = {
     ("delivery_challans", "vendors"): ("one", "vendor_id"),
     ("customer_pos", "quotes"): ("one", "quote_id"),
     ("customer_pos", "customer_po_files"): ("many", "customer_po_id"),
+    ("leave_requests", "people"): ("one", "person_id"),
     ("vendor_projects", "vendors"): ("one", "vendor_id"),
     ("vendor_projects", "customers"): ("one", "customer_id"),
     ("vendor_projects", "customer_pos"): ("one", "customer_po_id"),
@@ -81,6 +82,10 @@ class FakeQuery:
 
     def gte(self, col, val):
         self.filters.append(lambda r: r.get(col) is not None and str(r.get(col)) >= str(val))
+        return self
+
+    def lte(self, col, val):
+        self.filters.append(lambda r: r.get(col) is not None and str(r.get(col)) <= str(val))
         return self
 
     def range(self, start, end):
@@ -281,7 +286,8 @@ class FakeDB:
                        "po_receipts": [], "po_payments": [], "po_grns": [], "customer_pos": [], "customer_po_files": [], "po_files": [],
                        "doc_folders": [], "documents": [],
                        "delivery_challans": [], "dc_items": [], "dc_files": [],
-                       "vendor_projects": [], "vp_parts": [], "vp_notes": [], "vp_files": []}
+                       "vendor_projects": [], "vp_parts": [], "vp_notes": [], "vp_files": [],
+                       "people": [], "leave_requests": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.storage = FakeStorage()
@@ -308,6 +314,8 @@ class FakeDB:
             {"key": "dc_defaults", "value": {"header_lines": ["No.190/3, Akshaya Nagar"], "vat_line": "VAT No. : 1",
                                              "outward_remarks": "Received in good condition",
                                              "inward_remarks": "Received the above material in good condition"}},
+            {"key": "leave_settings", "value": {"allowance": {"family_emergency": 3, "sick": 6, "casual": 12,
+                                                              "others": None}, "notice_days": 2, "weekly_off": [6]}},
             {"key": "po_defaults", "value": {"gst_percent": 18, "delivery_address": "ETS, Bangalore",
                                              "terms": ["Payment: Net 30 Days"]}},
         ]

@@ -9,7 +9,7 @@ eMechanicz CRM: a sales portal for Emechanicz Test Solutions. The main module is
 ```
 frontend/  React 19 + Vite + TypeScript + Tailwind v4 (Supabase Auth for sign-in only)
 backend/   FastAPI (Python 3.12+): all data access, PDF/Word generation, email, file import
-supabase/  SQL migrations, applied by hand in order (001_… upward) in the Supabase SQL editor (006 cost sheets, 007 purchase orders, 008 customer POs + PO customer links, 009 PO location/files/standard terms, 010 Document Studio, 011 delivery challans, 012 vendor specialisation/location, 013 PO goods-received entries, 014 vendor projects)
+supabase/  SQL migrations, applied by hand in order (001_… upward) in the Supabase SQL editor (006 cost sheets, 007 purchase orders, 008 customer POs + PO customer links, 009 PO location/files/standard terms, 010 Document Studio, 011 delivery challans, 012 vendor specialisation/location, 013 PO goods-received entries, 014 vendor projects, 015 people + leave)
 docs/superpowers/  design specs and plans for past features
 ```
 
@@ -67,6 +67,8 @@ Both share `services/quote_layout.table_rows` (merged "shared price" rows: `span
 
 **Vendor projects.** Work given to a vendor from the Vendor list (`/api/v1/vendor-projects`, module key `subvendor_projects`, routes `/subvendor-projects`, service `services/vendor_projects.py`): title, details, parts (`vp_parts`: qty, delivered qty ≤ qty), given/due/completed dates and status (not_started / in_progress / on_hold / completed / cancelled; `overdue` and `days_left` derived), customer + customer PO (typed number links to a saved one, as on POs), dated progress notes (`vp_notes`) and design files (`vp_files`, private bucket `vendor-project-files`, 50 MB each). `/options` gives vendors and customer POs to members without the PO module. A vendor with projects can't be deleted.
 
+**People and Leave.** `people` (`/api/v1/people`, admins only: address, DOB, emergency contact, joining date, team, designation, `active`, optional `user_id` login link; Excel template/export/import via `services/people.py`, matched by name, merge/overwrite like vendors, dates read from Excel dates or DD-MM-YYYY). Leave (`/api/v1/leave`, module key `leave`, service `services/leave.py`): members apply for themselves through their linked People record; admins apply for anyone (approved straight away) and approve/reject (reject needs a note). Types family_emergency / sick / casual / others; casual and others need `notice_days` notice (members only). Days skip `weekly_off` (Python weekday numbers); overlapping live requests are refused. Rules and yearly allowances per type are the `leave_settings` setting; balances count by the financial year of `from_date`. `/calendar` hides reasons of other people from members. `peopleLogic.ts` mirrors the day count.
+
 **Import of existing quotations.** `services/quote_reader.py` reduces PDF/Excel/Word files to `lines` + `tables` (None marks merged cells) and one parser extracts a draft; `quote_reader_detailed.py` handles the Detailed layout. `services/quote_import.py` saves reviewed drafts (skips existing ref nos, fuzzy-matches customers, owner defaults to the `import_owner` setting). BOM and item lists have their own Excel readers (`bom_reader.py`, `item_import.py`); templates are in `frontend/public/*.xlsx`.
 
 **Tests.** API tests never touch Supabase: `tests/fakes.py` provides an in-memory `FakeDB` mimicking the supabase-py query builder (including embedded selects declared in `RELATIONS`) and `make_client(role=...)` which overrides `get_db`/`get_current_user` and returns `(TestClient, db)`. If a service starts using a new query-builder method or embed, extend `FakeQuery`/`RELATIONS` too. `conftest.py` clears dependency overrides after each test.
@@ -79,4 +81,4 @@ Both share `services/quote_layout.table_rows` (merged "shared price" rows: `span
 2. `app/schemas/<module>.py`, `app/services/<module>.py`, `app/routers/<module>.py`, then `app.include_router(..., dependencies=[Depends(require_module("<key>"))])` in `app/main.py`; tests in `backend/tests/` using `tests/fakes.py` (`make_client(modules=[...])` to test access).
 3. Pages in `frontend/src/modules/<module>/`, flip its `registry.tsx` entry to `ready: true`, and add routes inside the `ModuleGate` block in `App.tsx`.
 
-The remaining planned modules (Inventory, Project Tracking, Leave, Daily Tasks) already have keys and registry entries.
+The remaining planned modules (Inventory, Project Tracking, Daily Tasks) already have keys and registry entries.
