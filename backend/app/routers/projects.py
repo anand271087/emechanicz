@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFil
 
 from app.deps import CurrentUser, get_current_user, get_db, require_admin
 from app.schemas.project import ProjectImportIn, ProjectIn, StageUpdateIn
+from app.services import inventory
 from app.services import project_import as imp
 from app.services import projects as svc
 
@@ -56,6 +57,13 @@ def import_save(body: ProjectImportIn, db=Depends(get_db), user: CurrentUser = D
 @router.get("/{pid}")
 def get_project(pid: str, db=Depends(get_db)):
     return svc.fetch(db, pid)
+
+
+@router.get("/{pid}/materials")
+def project_materials(pid: str, db=Depends(get_db)):
+    """Stock issued to the project and its material requests."""
+    svc.fetch(db, pid)
+    return inventory.project_materials(db, pid)
 
 
 @router.post("", status_code=201)

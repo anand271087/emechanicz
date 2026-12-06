@@ -219,6 +219,14 @@ class FakeQuery:
                 for po in self.db.tables["purchase_orders"]:  # on delete set null
                     if po.get("customer_po_id") in gone:
                         po["customer_po_id"] = None
+            if self.table in ("po_receipts", "po_grns", "purchase_orders", "delivery_challans"):  # stock moves cascade
+                live = {r["id"] for r in self.db.tables["po_receipts"]}
+                pos = {r["id"] for r in self.db.tables["purchase_orders"]}
+                dcs = {r["id"] for r in self.db.tables["delivery_challans"]}
+                self.db.tables["stock_moves"] = [
+                    m for m in self.db.tables["stock_moves"]
+                    if (not m.get("po_receipt_id") or m["po_receipt_id"] in live) and (not m.get("po_id") or m["po_id"] in pos)
+                    and (not m.get("dc_id") or m["dc_id"] in dcs)]
             if self.table == "po_items":
                 gone = {r["id"] for r in data}
                 self.db.tables["po_receipts"] = [i for i in self.db.tables["po_receipts"] if i["item_id"] not in gone]
@@ -317,7 +325,7 @@ class FakeDB:
                        "vendor_projects": [], "vp_parts": [], "vp_notes": [], "vp_files": [],
                        "people": [], "leave_requests": [], "holidays": [],
                        "projects": [], "project_items": [], "project_stages": [], "project_assignments": [],
-                       "tasks": [], "task_logs": [], "material_requests": []}
+                       "tasks": [], "task_logs": [], "material_requests": [], "stock_items": [], "stock_moves": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.storage = FakeStorage()

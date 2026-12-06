@@ -75,8 +75,8 @@ export const MODULES: CrmModule[] = [
     description: "Ask for parts or consumables for a project; buyers see one Items to be procured list.",
     icon: icon("M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M12 11v6M9 14h6") },
 
-  { path: "/inventory", label: "Inventory", group: "Operations", access: ["inventory"], ready: false,
-    description: "Stock on hand; goes up with PO receipts and down with delivery challans.",
+  { path: "/inventory", label: "Inventory", group: "Operations", access: ["inventory"], ready: true,
+    description: "Stock items and on hand: PO goods received add, outward DCs and issues to projects take out; low-stock flags.",
     icon: icon("M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8") },
   { path: "/delivery-challans", label: "Delivery Challans", group: "Operations", access: ["delivery_challans"],
     ready: true, description: "Outward and inward delivery notes: returnable or not, PDF with our logo, reference files on inward.",

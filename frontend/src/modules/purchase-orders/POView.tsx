@@ -9,6 +9,8 @@ import SendEmailDialog from "../quotations/SendEmailDialog";
 import { canOpen, MODULES } from "../registry";
 import { formatSize, tooBig } from "../customer-pos/cpoLogic";
 import { FileDrop } from "../customer-pos/FileDrop";
+import { guessItem, type StockOption } from "../inventory/invLogic";
+import StockPicker from "../inventory/StockPicker";
 import { num, type PoGrn, type PurchaseOrder } from "./poLogic";
 import { PoStatusBadge } from "./POList";
 
@@ -292,8 +294,18 @@ function ReceiveDialog({ po, onClose, onSaved }: { po: PurchaseOrder; onClose: (
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Stock items to add the goods to (empty if there are none yet). A line remembers its item for the next delivery.
+  const [stockOptions, setStockOptions] = useState<StockOption[]>([]);
+  const [stock, setStock] = useState<Record<string, string>>({});
+  useEffect(() => {
+    api<StockOption[]>("/api/v1/stock-options").then((opts) => {
+      setStockOptions(opts);
+      setStock(Object.fromEntries(po.items.map((it) => [it.id, it.stock_item_id ?? guessItem(opts, it.description, it.part_no)?.id ?? ""])));
+    }).catch(() => setStockOptions([]));
+  }, [po.items]);
   const open = po.items.map((it) => ({ ...it, pending: Math.round((it.qty - it.received_qty) * 100) / 100 })).filter((it) => it.pending > 0);
-  const lines = Object.entries(qty).map(([item_id, q]) => ({ item_id, qty: num(q) })).filter((l) => l.qty !== null && l.qty > 0);
+  const lines = Object.entries(qty).map(([item_id, q]) => ({ item_id, qty: num(q), stock_item_id: stock[item_id] || null }))
+    .filter((l) => l.qty !== null && l.qty > 0);
 
   async function save() {
     setBusy(true);
@@ -339,6 +351,7 @@ function ReceiveDialog({ po, onClose, onSaved }: { po: PurchaseOrder; onClose: (
             <th className="py-1.5 font-semibold">Item</th>
             <th className="py-1.5 text-right font-semibold">Pending</th>
             <th className="w-28 py-1.5 pl-3 font-semibold">Received now</th>
+            {stockOptions.length > 0 && <th className="w-56 py-1.5 pl-3 font-semibold">Add to stock as</th>}
           </tr>
         </thead>
         <tbody>
@@ -350,6 +363,12 @@ function ReceiveDialog({ po, onClose, onSaved }: { po: PurchaseOrder; onClose: (
                 <Input aria-label={`Received now, line ${it.sl_no}`} inputMode="decimal" placeholder="0" className="!py-1 text-right"
                   value={qty[it.id] ?? ""} onChange={(e) => setQty({ ...qty, [it.id]: e.target.value })} />
               </td>
+              {stockOptions.length > 0 && (
+                <td className="py-1 pl-3">
+                  <StockPicker options={stockOptions} label={`Stock item, line ${it.sl_no}`} value={stock[it.id] ?? ""}
+                    onChange={(v) => setStock({ ...stock, [it.id]: v })} />
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from app.deps import CurrentUser
 from app.schemas.delivery_challan import DeliveryChallanIn
 from app.services.app_settings import get_setting, set_setting
+from app.services.inventory import check_items, sync_dc
 from app.services.customer_pos import MAX_FILE_BYTES, content_type_for, safe_name
 from app.services.ref_no import financial_year, today_ist
 
@@ -136,7 +137,8 @@ def _row(db, body: DeliveryChallanIn) -> dict:
 
 def _items(body: DeliveryChallanIn) -> list[dict]:
     return [{"sl_no": n, "description": it.description, "part_no": it.part_no.strip(), "qty": it.qty,
-             "unit": it.unit.strip() or "Nos", "remarks": it.remarks.strip()} for n, it in enumerate(body.items, start=1)]
+             "unit": it.unit.strip() or "Nos", "remarks": it.remarks.strip(), "stock_item_id": it.stock_item_id or None}
+            for n, it in enumerate(body.items, start=1)]
 
 
 def _conflict(db, body: DeliveryChallanIn) -> HTTPException:
@@ -146,6 +148,7 @@ def _conflict(db, body: DeliveryChallanIn) -> HTTPException:
 
 def create_dc(db, body: DeliveryChallanIn, user_id: str) -> dict:
     row = _row(db, body)
+    check_items(db, [it.stock_item_id for it in body.items])
     if _taken(db, body.dc_no):
         raise _conflict(db, body)
     try:
@@ -156,6 +159,7 @@ def create_dc(db, body: DeliveryChallanIn, user_id: str) -> dict:
         raise
     db.table("dc_items").insert([{**it, "dc_id": dc["id"]} for it in _items(body)]).execute()
     _advance(db, body.direction, body.dc_no, body.dc_date)
+    sync_dc(db, dc["id"])
     return fetch_dc(db, dc["id"])
 
 
@@ -164,6 +168,7 @@ def update_dc(db, did: str, body: DeliveryChallanIn) -> dict:
     if body.direction != old["direction"]:
         raise HTTPException(422, "An outward challan can't become inward (or the other way). Make a new one.")
     row = _row(db, body)
+    check_items(db, [it.stock_item_id for it in body.items])
     if _taken(db, body.dc_no, exclude_id=did):
         raise _conflict(db, body)
     if body.dc_type != "returnable":
@@ -172,6 +177,7 @@ def update_dc(db, did: str, body: DeliveryChallanIn) -> dict:
     db.table("dc_items").delete().eq("dc_id", did).execute()
     db.table("dc_items").insert([{**it, "dc_id": did} for it in _items(body)]).execute()
     _advance(db, body.direction, body.dc_no, body.dc_date)
+    sync_dc(db, did)
     return fetch_dc(db, did)
 
 
@@ -181,6 +187,7 @@ def set_returned(db, did: str, returned_on: date | None) -> dict:
         raise HTTPException(409, "Only a returnable challan can be marked as returned.")
     db.table("delivery_challans").update({"returned_on": returned_on.isoformat() if returned_on else None,
                                           "updated_at": _now()}).eq("id", did).execute()
+    sync_dc(db, did)
     return fetch_dc(db, did)
 
 
@@ -197,7 +204,7 @@ def duplicate_dc(db, did: str, user_id: str) -> dict:
     today = today_ist()
     body = DeliveryChallanIn(**{k: src.get(k) for k in DeliveryChallanIn.model_fields if k not in ("items", "dc_no", "dc_date")},
                              dc_no=suggest_dc_no(db, src["direction"], today), dc_date=today,
-                             items=[{k: it[k] for k in ("description", "part_no", "qty", "unit", "remarks")} for it in src["items"]])
+                             items=[{k: it.get(k) for k in ("description", "part_no", "qty", "unit", "remarks", "stock_item_id")} for it in src["items"]])
     return create_dc(db, body, user_id)
 
 

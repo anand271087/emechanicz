@@ -4,7 +4,7 @@ export type DcType = "returnable" | "non_returnable";
 export type PartyType = "customer" | "vendor" | "other";
 export type ReturnStatus = "" | "pending" | "overdue" | "returned";
 
-export interface DcItem { id: string; sl_no: number; description: string; part_no: string; qty: number; unit: string; remarks: string }
+export interface DcItem { id: string; sl_no: number; description: string; part_no: string; qty: number; unit: string; remarks: string; stock_item_id?: string | null }
 export interface DcFile { id: string; idx: number; name: string; size: number; content_type: string; caption: string; created_at: string }
 
 export interface DeliveryChallan {
@@ -46,15 +46,17 @@ export const RETURN_STYLES: Record<Exclude<ReturnStatus, "">, string> = {
   pending: "bg-draft-soft text-draft", overdue: "bg-danger-soft text-danger", returned: "bg-sent-soft text-sent",
 };
 
-export interface EditLine { key: string; description: string; part_no: string; qty: string; unit: string; remarks: string }
+/** stock_item_id: on an outward challan, the stock item the line takes out of stock ("" = none). */
+export interface EditLine { key: string; description: string; part_no: string; qty: string; unit: string; remarks: string; stock_item_id: string }
 let next = 0;
-export const newLine = (p: Partial<EditLine> = {}): EditLine => ({ key: `l${next++}`, description: "", part_no: "", qty: "", unit: "Nos", remarks: "", ...p });
+export const newLine = (p: Partial<EditLine> = {}): EditLine => ({ key: `l${next++}`, description: "", part_no: "", qty: "", unit: "Nos", remarks: "", stock_item_id: "", ...p });
 
 const blank = (l: EditLine) => ![l.description, l.part_no, l.qty, l.remarks].some((v) => v.trim());
 
 export function linesForApi(lines: EditLine[]) {
   return lines.filter((l) => !blank(l)).map((l) => ({
     description: l.description.trim(), part_no: l.part_no.trim(), qty: Number(l.qty), unit: l.unit.trim() || "Nos", remarks: l.remarks.trim(),
+    stock_item_id: l.stock_item_id || null,
   }));
 }
 

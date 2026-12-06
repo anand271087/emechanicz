@@ -12,6 +12,7 @@ class DcItemIn(BaseModel):
     qty: float = Field(gt=0)
     unit: str = "Nos"
     remarks: str = ""
+    stock_item_id: str | None = None  # outward: taken out of stock as this item
 
     @field_validator("description")
     @classmethod

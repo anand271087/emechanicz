@@ -38,7 +38,8 @@ def me(db, user: CurrentUser) -> dict:
             .order("created_at", desc=True).limit(300).execute().data
         pos = [{"id": p["id"], "po_no": p["po_no"], "vendor": (p.get("vendors") or {}).get("name", "")}
                for p in rows if p["status"] != "cancelled"]
-    return {"can_procure": buyer, "today": today_ist().isoformat(), "projects": _open_projects(db), "pos": pos}
+    return {"can_procure": buyer, "can_issue": user.role == "admin" or "inventory" in user.modules,
+            "today": today_ist().isoformat(), "projects": _open_projects(db), "pos": pos}
 
 
 def _shape(r: dict, names: dict) -> dict:

@@ -17,7 +17,7 @@ export interface MaterialRequest {
 }
 
 export interface MrMe {
-  can_procure: boolean; today: string;
+  can_procure: boolean; can_issue: boolean; today: string;
   projects: { id: string; title: string; customer: string }[];
   pos: { id: string; po_no: string; vendor: string }[];
 }

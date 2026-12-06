@@ -13,6 +13,8 @@ import ProjectView from "./modules/projects/ProjectView";
 import Tasks from "./modules/tasks/Tasks";
 import MaterialRequests from "./modules/materials/MaterialRequests";
 import MyWork from "./modules/mywork/MyWork";
+import Inventory from "./modules/inventory/Inventory";
+import StockItemPage from "./modules/inventory/StockItemPage";
 import Items from "./modules/items/Items";
 import CostSheet from "./modules/quotations/CostSheet";
 import ImportQuotes from "./modules/quotations/ImportQuotes";
@@ -69,6 +71,8 @@ export default function App() {
                 <Route path="/tasks" element={<Tasks />} />
                 <Route path="/material-requests" element={<MaterialRequests />} />
                 <Route path="/my-work" element={<MyWork />} />
+                <Route path="/inventory" element={<Inventory />} />
+                <Route path="/inventory/:id" element={<StockItemPage />} />
                 <Route path="/projects" element={<ProjectList />} />
                 <Route path="/projects/new" element={<ProjectForm />} />
                 <Route path="/projects/import" element={<ImportProjects />} />

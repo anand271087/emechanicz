@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Button, EmptyState, ErrorNote, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, useToast } from "../../components/ui";
 import { api, del, post, put } from "../../lib/api";
 import { useLoad } from "../../lib/useLoad";
+import { guessItem, optionLabel, qtyText as stockQty, type StockOption } from "../inventory/invLogic";
 import { dmy } from "../people/peopleLogic";
 import {
   counts, lineProblems, matches, MR_LABELS, MR_STYLES, qtyText, type Line, type MaterialRequest, type MrMe, type MrStatus,
@@ -57,6 +58,7 @@ function RequestList({ me, scope, version, onEdit, onChanged }:
   const [projectId, setProjectId] = useState("");
   const [search, setSearch] = useState("");
   const [moving, setMoving] = useState<MaterialRequest | null>(null);
+  const [issuing, setIssuing] = useState<MaterialRequest | null>(null);
   const { data, error } = useLoad(
     () => api<MaterialRequest[]>(`${BASE}?scope=${scope}&status=${status}&project_id=${projectId}`), [scope, status, projectId, version]);
   if (error) return <ErrorNote message={error} />;
@@ -126,6 +128,8 @@ function RequestList({ me, scope, version, onEdit, onChanged }:
                       {r.handled_by_name && r.status_on && <div className="text-xs text-muted">{r.handled_by_name}, {dmy(r.status_on)}</div>}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">
+                      {me.can_issue && buyer && (r.status === "to_procure" || r.status === "ordered") && (
+                        <><Button variant="secondary" onClick={() => setIssuing(r)}>From stock</Button>{" "}</>)}
                       {me.can_procure && <Button variant="secondary" onClick={() => setMoving(r)}>Update</Button>}{" "}
                       {mayEdit && <Button variant="secondary" onClick={() => onEdit(r)}>Edit</Button>}
                     </td>
@@ -137,6 +141,7 @@ function RequestList({ me, scope, version, onEdit, onChanged }:
         </div>
       )}
       {moving && <StatusDialog me={me} row={moving} onClose={() => setMoving(null)} onSaved={() => { setMoving(null); onChanged(); }} />}
+      {issuing && <IssueDialog me={me} row={issuing} onClose={() => setIssuing(null)} onSaved={() => { setIssuing(null); onChanged(); }} />}
     </>
   );
 }
@@ -327,6 +332,62 @@ function StatusDialog({ me, row, onClose, onSaved }: { me: MrMe; row: MaterialRe
           <Button busy={busy} disabled={status === "cancelled" && !note.trim()} onClick={save}>Save</Button>
         </div>
       </div>
+    </Modal>
+  );
+}
+
+/** Fill a request from stores: issue the stock to the request's project and person, and close the request. */
+function IssueDialog({ me, row, onClose, onSaved }: { me: MrMe; row: MaterialRequest; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const { data: options, error: loadError } = useLoad(() => api<StockOption[]>("/api/v1/stock-options"), []);
+  const [itemId, setItemId] = useState<string | null>(null);
+  const [qty, setQty] = useState(qtyText(Number(row.qty)));
+  const [on, setOn] = useState(me.today);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (loadError) return null;
+  const picked = itemId ?? (options ? guessItem(options, row.item, row.specification)?.id ?? "" : "");
+  const item = options?.find((o) => o.id === picked);
+  const q = Number(qty);
+
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      await post(`/api/v1/inventory/requests/${row.id}/issue`, { item_id: picked, qty: q, on_date: on });
+      toast(`Issued ${qtyText(q)} ${item?.unit ?? ""} from stock`);
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={`From stock: ${row.item}`}>
+      {!options ? <Spinner /> : (
+        <div className="space-y-3">
+          <p className="text-sm text-muted">Asked by {row.requester_name}{row.project_title ? ` for ${row.project_title}` : ""}: {qtyText(Number(row.qty))} {row.unit}.
+            Issuing closes the request as received.</p>
+          <Field label="Stock item">
+            {(fid) => <Select id={fid} value={picked} onChange={(e) => setItemId(e.target.value)}>
+              <option value="">Pick the item…</option>
+              {options.map((o) => <option key={o.id} value={o.id}>{optionLabel(o)}</option>)}
+            </Select>}
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={`Quantity${item ? ` (${item.unit})` : ""}`}>{(fid) => <Input id={fid} inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} />}</Field>
+            <Field label="Date">{(fid) => <Input id={fid} type="date" value={on} max={me.today} onChange={(e) => setOn(e.target.value)} />}</Field>
+          </div>
+          {item && q > item.on_hand && <p className="text-sm text-danger">Only {stockQty(item.on_hand)} {item.unit} in stock.</p>}
+          {error && <ErrorNote message={error} />}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button busy={busy} disabled={!item || !(q > 0) || q > item.on_hand} onClick={save}>Issue from stock</Button>
+          </div>
+        </div>
+      )}
     </Modal>
   );
 }

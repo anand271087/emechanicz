@@ -35,7 +35,7 @@ def test_member_requests_and_buyer_procures():
     client, db = make_client(role="user", modules=["leave"], user_id="u1")
     seed(db)
     me = client.get(f"{M}/me").json()
-    assert not me["can_procure"] and [p["title"] for p in me["projects"]] == ["EOL tester"] and me["pos"] == []
+    assert not me["can_procure"] and not me["can_issue"] and [p["title"] for p in me["projects"]] == ["EOL tester"] and me["pos"] == []
 
     r = client.post(M, json={"project_id": "pr1", "needed_by": "2026-12-08", "urgent": True, "notes": "for the jig",
                              "lines": [{"item": " M6  bolts ", "qty": 50}, {"item": "Aluminium plate", "specification": "6061, 10 mm",

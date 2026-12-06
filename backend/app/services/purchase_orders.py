@@ -10,6 +10,7 @@ from app.deps import CurrentUser
 from app.schemas.purchase_order import PaymentIn, PurchaseOrderIn, ReceiptIn, VendorIn
 from app.services.amount_words import amount_in_words
 from app.services.app_settings import get_setting, set_setting
+from app.services.inventory import check_items, link_po_receipts
 from app.services.ref_no import financial_year, today_ist
 
 PAISA = Decimal("0.01")
@@ -387,10 +388,12 @@ def add_receipt(db, pid: str, body: ReceiptIn, user_id: str) -> dict:
                      "received_on": body.received_on.isoformat(), "note": body.note.strip(), "created_by": user_id})
     if len({r["item_id"] for r in rows}) != len(rows):
         raise HTTPException(422, "Each line can appear only once in a receipt.")
+    check_items(db, [line.stock_item_id for line in body.lines])
     grn = db.table("po_grns").insert({"po_id": pid, "received_on": body.received_on.isoformat(),
                                       "dc_no": body.dc_no.strip(), "note": body.note.strip(), "created_by": user_id,
                                       "dc_date": body.dc_date.isoformat() if body.dc_date else None}).execute().data[0]
-    db.table("po_receipts").insert([{**r, "grn_id": grn["id"]} for r in rows]).execute()
+    saved = db.table("po_receipts").insert([{**r, "grn_id": grn["id"]} for r in rows]).execute().data
+    link_po_receipts(db, po, saved, {line.item_id: line.stock_item_id for line in body.lines}, user_id)
     return {**fetch_po(db, pid), "grn_id": grn["id"]}
 
 

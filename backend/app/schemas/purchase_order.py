@@ -87,6 +87,7 @@ class PurchaseOrderIn(BaseModel):
 class ReceiptLineIn(BaseModel):
     item_id: str
     qty: float = Field(gt=0)
+    stock_item_id: str | None = None  # add to stock as this item (remembered on the PO line)
 
 
 class ReceiptIn(BaseModel):

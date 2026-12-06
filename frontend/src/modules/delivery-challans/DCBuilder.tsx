@@ -5,6 +5,8 @@ import { api, ApiError, apiFetch, downloadFile, post, put } from "../../lib/api"
 import type { Customer } from "../../lib/types";
 import { fileKind, formatSize, KIND_STYLES, tooBig } from "../customer-pos/cpoLogic";
 import { DOWNLOAD_ICON, FileDrop } from "../customer-pos/FileDrop";
+import type { StockOption } from "../inventory/invLogic";
+import StockPicker from "../inventory/StockPicker";
 import type { Vendor } from "../purchase-orders/poLogic";
 import {
   lineProblems, linesForApi, newLine, totalQty,
@@ -50,6 +52,7 @@ export default function DCBuilder() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [existingFiles, setExistingFiles] = useState(0);
+  const [stockOptions, setStockOptions] = useState<StockOption[]>([]);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -58,13 +61,15 @@ export default function DCBuilder() {
   useEffect(() => {
     (async () => {
       try {
-        const [cs, vs, settings] = await Promise.all([
+        const [cs, vs, settings, stock] = await Promise.all([
           api<Customer[]>("/api/v1/customers"),
           api<Vendor[]>("/api/v1/vendors").catch(() => [] as Vendor[]),  // members without Purchase Orders
           api<Record<string, unknown>>("/api/v1/settings"),
+          api<StockOption[]>("/api/v1/stock-options").catch(() => [] as StockOption[]),
         ]);
         setCustomers(cs);
         setVendors(vs);
+        setStockOptions(stock);
         const d = (settings.dc_defaults as DcDefaults | undefined) ?? { header_lines: [], vat_line: "", outward_remarks: "", inward_remarks: "" };
         if (id) {
           const dc = await api<DeliveryChallan>(`/api/v1/delivery-challans/${id}`);
@@ -75,7 +80,8 @@ export default function DCBuilder() {
             vendor_id: dc.vendor_id ?? "", party_name: dc.party_name, party_address: dc.party_address, kind_attn: dc.kind_attn,
             party_phone: dc.party_phone, party_gstin: dc.party_gstin, po_no: dc.po_no, party_dc_no: dc.party_dc_no,
             party_dc_date: dc.party_dc_date ?? "", reference: dc.reference, vehicle_no: dc.vehicle_no, remarks: dc.remarks,
-            notes: dc.notes, lines: dc.items.map((i) => newLine({ description: i.description, part_no: i.part_no, qty: String(i.qty), unit: i.unit, remarks: i.remarks })),
+            notes: dc.notes, lines: dc.items.map((i) => newLine({ description: i.description, part_no: i.part_no, qty: String(i.qty), unit: i.unit, remarks: i.remarks,
+              stock_item_id: i.stock_item_id ?? "" })),
           });
         } else {
           const { dc_no } = await api<{ dc_no: string }>(`/api/v1/delivery-challans/next-no?direction=${dirParam}`);
@@ -286,6 +292,15 @@ export default function DCBuilder() {
               <Input aria-label={`Item ${i + 1} remarks`} placeholder="Remarks" value={l.remarks} onChange={(e) => setLine(i, { remarks: e.target.value })} />
               <button type="button" aria-label={`Remove item ${i + 1}`} onClick={() => set("lines", form.lines.filter((_, j) => j !== i))}
                 className="grid size-9 place-items-center justify-self-end rounded-md border border-line text-danger hover:bg-danger-soft">✕</button>
+              {!inward && stockOptions.length > 0 && (
+                <div className="col-span-2 flex items-center gap-2 lg:col-span-5 lg:col-start-2">
+                  <span className="shrink-0 text-xs text-muted">Take out of stock:</span>
+                  <div className="w-full max-w-sm">
+                    <StockPicker options={stockOptions} label={`Item ${i + 1} stock item`} value={l.stock_item_id}
+                      emptyLabel="No (not a stock item)" onChange={(v) => setLine(i, { stock_item_id: v })} />
+                  </div>
+                </div>
+              )}
             </li>
           ))}
         </ol>

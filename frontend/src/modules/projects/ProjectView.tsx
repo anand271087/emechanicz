@@ -153,9 +153,49 @@ export default function ProjectView() {
         </ol>
       </Panel>
 
+      <Materials pid={id!} />
+
       {editing && options && <StageDialog stage={editing} people={options.people} onClose={() => setEditing(null)}
         onSave={async (body) => { if (await patch(editing, body, "Stage saved")) setEditing(null); }} />}
     </>
+  );
+}
+
+interface ProjectMaterials {
+  issued: { item_id: string; code: string; name: string; unit: string; qty: number }[];
+  requests: { id: string; item: string; qty: number; unit: string; status: string; requester_name: string; needed_by: string | null }[];
+}
+const REQ_LABELS: Record<string, string> = { to_procure: "To procure", ordered: "Ordered", received: "Received", cancelled: "Cancelled" };
+
+/** Stock issued to this project (net of returns) and the material requested for it. */
+function Materials({ pid }: { pid: string }) {
+  const { isAdmin, modules } = useAuth();
+  const { data } = useLoad(() => api<ProjectMaterials>(`/api/v1/projects/${pid}/materials`), [pid]);
+  if (!data || (!data.issued.length && !data.requests.length)) return null;
+  const stock = isAdmin || modules.includes("inventory");
+  const qty = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ""));
+  return (
+    <div className="mt-5 grid gap-5 lg:grid-cols-2">
+      <Panel title="Material issued from stock">
+        {data.issued.length === 0 ? <p className="text-sm text-muted">Nothing issued from stores yet.</p> : (
+          <ul className="divide-y divide-line text-sm">{data.issued.map((r) => (
+            <li key={r.item_id} className="flex justify-between gap-2 py-1.5">
+              <span>{stock ? <Link className="text-navy hover:underline" to={`/inventory/${r.item_id}`}>{r.name}</Link> : r.name}
+                {r.code && <span className="text-muted"> · {r.code}</span>}</span>
+              <span className="tabular-nums">{qty(r.qty)} {r.unit}</span>
+            </li>))}</ul>
+        )}
+      </Panel>
+      <Panel title="Material requests" actions={<Link to="/material-requests?view=mine" className="text-sm font-medium text-navy hover:underline">Request material →</Link>}>
+        {data.requests.length === 0 ? <p className="text-sm text-muted">None yet.</p> : (
+          <ul className="divide-y divide-line text-sm">{data.requests.map((r) => (
+            <li key={r.id} className="flex justify-between gap-2 py-1.5">
+              <span>{r.item} · {qty(Number(r.qty))} {r.unit}<span className="block text-xs text-muted">{r.requester_name}</span></span>
+              <span className="text-muted">{REQ_LABELS[r.status] ?? r.status}</span>
+            </li>))}</ul>
+        )}
+      </Panel>
+    </div>
   );
 }
 

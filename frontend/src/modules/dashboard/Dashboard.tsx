@@ -212,7 +212,7 @@ function Summary({ data, can }: { data: DashboardData; can: (p: string) => boole
       <div className="grid gap-5 lg:grid-cols-2">
         <TasksPanel data={data} can={can} />
         <MaterialsPanel data={data} can={can} />
-        <ComingSoon title="Inventory" body="Stock on hand, items running low and this period's movements will show here once Inventory is built." />
+        <InventoryPanel data={data} can={can} />
       </div>
     </>
   );
@@ -487,12 +487,40 @@ function MaterialsPanel({ data, can }: { data: DashboardData; can: (p: string) =
   );
 }
 
-function ComingSoon({ title, body }: { title: string; body: string }) {
+function InventoryPanel({ data, can }: { data: DashboardData; can: (p: string) => boolean }) {
+  const inv = data.inventory;
+  const q = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ""));
   return (
-    <section className="rounded-lg border border-dashed border-line bg-white px-4 py-5">
-      <h2 className="font-semibold text-navy">{title}</h2>
-      <p className="mt-1 text-sm text-muted">{body}</p>
-    </section>
+    <Panel title="Inventory" actions={can("/inventory") ? <Link to="/inventory" className="text-sm font-medium text-navy hover:underline">Stock list →</Link> : undefined}>
+      {inv.items === 0 ? <p className="text-sm text-muted">No stock items yet. Add them or upload your stock list in Inventory.</p> : (
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div>
+            <p className="text-sm"><b className="text-2xl text-navy">{inv.items}</b> items · <b className={inv.low ? "text-draft" : ""}>{inv.low}</b> running low ·{" "}
+              <b className={inv.out ? "text-danger" : ""}>{inv.out}</b> out of stock</p>
+            <p className="text-sm text-muted">This period: {inv.moves_in} movements in, {inv.moves_out} out</p>
+            {inv.attention.length > 0 && (
+              <>
+                <p className="mb-1 mt-3 text-sm font-medium text-muted">Needs buying</p>
+                <ul className="space-y-1 text-sm">{inv.attention.map((a) => (
+                  <li key={a.id} className="flex justify-between gap-2">
+                    <span className="truncate">{can("/inventory") ? <Link to={`/inventory/${a.id}`} className="hover:underline">{a.name}</Link> : a.name}</span>
+                    <span className={`whitespace-nowrap tabular-nums ${a.state === "out" ? "font-semibold text-danger" : "text-draft"}`}>
+                      {a.state === "out" ? "⚠ " : ""}{q(a.on_hand)}{a.min_qty ? ` / min ${q(a.min_qty)}` : ""} {a.unit}</span>
+                  </li>))}</ul>
+              </>
+            )}
+          </div>
+          <div>
+            <p className="mb-1 text-sm font-medium text-muted">Issues to projects this period</p>
+            {inv.issues_by_project.length === 0 ? <p className="text-sm text-muted">None</p> : (
+              <ol className="space-y-1 text-sm">{inv.issues_by_project.map((p) => (
+                <li key={p.name} className="flex justify-between gap-2"><span className="truncate">{p.name}</span>
+                  <span className="tabular-nums text-muted">{p.count} {p.count === 1 ? "issue" : "issues"}</span></li>))}</ol>
+            )}
+          </div>
+        </div>
+      )}
+    </Panel>
   );
 }
 

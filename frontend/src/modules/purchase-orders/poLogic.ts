@@ -71,6 +71,7 @@ export interface PoItem {
   unit_price: number;
   total: number;
   received_qty: number;
+  stock_item_id?: string | null;
 }
 
 export interface PoReceipt {

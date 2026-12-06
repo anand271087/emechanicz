@@ -233,6 +233,11 @@ export interface DashboardData {
       people: { person_id: string; name: string; team: string; hours: number; tasks: number; done: number; entered: boolean; on_leave: boolean }[] };
   };
   materials: { to_procure: number; ordered: number; late: number; urgent: number; by_project: { name: string; count: number }[] };
+  inventory: {
+    items: number; low: number; out: number; moves_in: number; moves_out: number;
+    attention: { id: string; code: string; name: string; unit: string; on_hand: number; min_qty: number; state: "low" | "out" }[];
+    issues_by_project: { name: string; count: number }[];
+  };
 }
 
 export interface DashboardTop { name: string; count: number; value: number }
