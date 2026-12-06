@@ -210,7 +210,7 @@ function Summary({ data, can }: { data: DashboardData; can: (p: string) => boole
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <ComingSoon title="Daily tasks" body="Tasks planned and completed, hours logged, and who has and hasn't filled in their day will show here once Daily Tasks is built." />
+        <TasksPanel data={data} can={can} />
         <ComingSoon title="Inventory" body="Stock on hand, items running low and this period's movements will show here once Inventory is built." />
       </div>
     </>
@@ -438,6 +438,35 @@ function LeaveList({ rows, empty }: { rows: DashboardLeave[]; empty: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+function TasksPanel({ data, can }: { data: DashboardData; can: (p: string) => boolean }) {
+  const t = data.tasks, d = t.today;
+  const missing = d.people.filter((p) => !p.entered && !p.on_leave);
+  const done = share(t.period_done, t.period_tasks);
+  return (
+    <Panel title="Daily tasks" actions={can("/tasks") ? <Link to="/tasks?view=entries" className="text-sm font-medium text-navy hover:underline">Who's filled in →</Link> : undefined}>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <div>
+          <p className="mb-1 text-sm font-medium text-muted">Today</p>
+          <p className="text-sm"><b className="text-2xl text-navy">{d.entered}</b> filled in · <b className={missing.length ? "text-danger" : ""}>{missing.length}</b> not yet
+            {d.on_leave ? ` · ${d.on_leave} on leave` : ""}</p>
+          <p className="text-sm text-muted">{d.done} of {d.tasks} tasks done · {d.hours} h logged</p>
+          {missing.length > 0 && (
+            <>
+              <p className="mb-1 mt-3 text-sm font-medium text-danger">⚠ Not filled in yet</p>
+              <p className="text-sm">{missing.map((p) => p.name).join(", ")}</p>
+            </>
+          )}
+        </div>
+        <div className="space-y-3">
+          <Meter value={done ?? 0} color={SERIES_COLORS.tasks} label="Tasks done in this period" />
+          <p className="text-sm text-muted"><b className="text-ink">{t.period_done}</b> of <b className="text-ink">{t.period_tasks}</b> tasks ·{" "}
+            <b className="text-ink">{t.period_hours}</b> hours logged</p>
+        </div>
+      </div>
+    </Panel>
   );
 }
 

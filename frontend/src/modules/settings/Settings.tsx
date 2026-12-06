@@ -380,6 +380,7 @@ function Users() {
 
 function ModulesForm({ user, onSaved, onCancel }: { user: AppUser; onSaved: () => void; onCancel: () => void }) {
   const [picked, setPicked] = useState<string[]>(user.modules);
+  const [assigns, setAssigns] = useState(!!user.can_assign_tasks);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const keys = Object.keys(ACCESS_LABELS) as ModuleKey[];
@@ -388,7 +389,7 @@ function ModulesForm({ user, onSaved, onCancel }: { user: AppUser; onSaved: () =
     setBusy(true);
     setError("");
     try {
-      await put<AppUser>(`/api/v1/users/${user.id}/modules`, { modules: picked });
+      await put<AppUser>(`/api/v1/users/${user.id}/modules`, { modules: picked, can_assign_tasks: assigns });
       onSaved();
     } catch (e) {
       setError((e as Error).message);
@@ -409,6 +410,11 @@ function ModulesForm({ user, onSaved, onCancel }: { user: AppUser; onSaved: () =
           </label>
         ))}
       </fieldset>
+      <label className="flex items-start gap-2 rounded-md border border-line bg-paper px-3 py-2">
+        <input type="checkbox" className="mt-1 size-4 accent-navy" checked={assigns} onChange={(e) => setAssigns(e.target.checked)} />
+        <span><span className="font-medium">Can assign tasks</span>
+          <span className="block text-sm text-muted">Gives daily and weekly tasks to others and sees who has filled in their day.</span></span>
+      </label>
       <p className="text-sm text-muted">Changes apply the next time they sign in, or within an hour.</p>
       {error && <ErrorNote message={error} />}
       <div className="flex justify-end gap-2">

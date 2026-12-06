@@ -35,6 +35,8 @@ class CurrentUser(BaseModel):
     email: str = ""
     role: str = "user"
     modules: list[str] = DEFAULT_MODULES
+    # Admins, and members an admin ticked "Can assign tasks" for (app_metadata.can_assign_tasks).
+    can_assign_tasks: bool = False
 
 
 @lru_cache
@@ -61,8 +63,9 @@ def decode_user(token: str) -> CurrentUser:
     role = (claims.get("app_metadata") or {}).get("role")
     if role not in ROLES:
         raise HTTPException(403, "This account hasn't been given access. Ask your admin to add you.")
-    return CurrentUser(id=claims["sub"], email=claims.get("email", ""), role=role,
-                       modules=granted_modules(claims.get("app_metadata")))
+    meta = claims.get("app_metadata") or {}
+    return CurrentUser(id=claims["sub"], email=claims.get("email", ""), role=role, modules=granted_modules(meta),
+                       can_assign_tasks=role == "admin" or bool(meta.get("can_assign_tasks")))
 
 
 def get_current_user(authorization: str = Header("")) -> CurrentUser:

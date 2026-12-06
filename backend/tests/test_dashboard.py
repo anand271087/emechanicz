@@ -200,6 +200,13 @@ def test_operations_sections(monkeypatch):
     assert [(r["person_name"], r["status"]) for r in lv["upcoming"]] == [("Asha", "pending")]
     assert {t["leave_type"]: t["days"] for t in lv["by_type"]} == {"family_emergency": 0, "sick": 2, "casual": 1, "others": 0}
 
+    db.tables["tasks"].append({"id": "t1", "person_id": "a", "title": "x", "start_on": "2026-09-27", "end_on": "2026-09-27",
+                               "status": "done", "kind": "daily"})
+    db.tables["task_logs"].append({"id": "tl", "task_id": "t1", "person_id": "a", "on_date": "2026-09-27", "hours": 6})
+    tk = dash(c, "30d")["tasks"]
+    assert (tk["period_tasks"], tk["period_done"], tk["period_hours"]) == (1, 1, 6)
+    assert (tk["today"]["entered"], tk["today"]["not_entered"]) == (1, 1)  # Ravi logged 6 h; Asha has not
+
     tr = d["trend"]
     assert len(tr) == 12 and tr[0]["month"] == "2025-10" and tr[-1]["month"] == "2026-09"
     sep = tr[-1]

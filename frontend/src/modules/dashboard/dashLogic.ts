@@ -2,7 +2,7 @@ import type { DashboardMonth } from "../../lib/types";
 
 /**
  * One colour per kind of record, the same everywhere on the dashboard (validated categorical palette,
- * slots 1–5 in order). These colours are only ever used for marks and swatches; text stays in text colours.
+ * slots 1–6 in order). These colours are only ever used for marks and swatches; text stays in text colours.
  */
 export const SERIES_COLORS = {
   quotations: "#257de0",
@@ -10,6 +10,7 @@ export const SERIES_COLORS = {
   vendor_pos: "#00b894",
   vendor_projects: "#f2a600",
   leave: "#ee7fac",
+  tasks: "#008a17",
 } as const;
 
 export type TrendKey = "quotations" | "customer_pos" | "vendor_pos";

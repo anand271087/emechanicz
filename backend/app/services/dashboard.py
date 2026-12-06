@@ -10,6 +10,7 @@ from app.services.leave import LABELS
 from app.services.purchase_orders import list_pos
 from app.services.ref_no import IST, financial_year, today_ist
 from app.services.users import creator_name, directory
+from app.services.tasks import entries
 from app.services.vendor_projects import list_projects
 
 Period = Literal["today", "30d", "quarter", "year"]
@@ -269,6 +270,16 @@ def _leave(db, start: str, end: str, today: date) -> dict:
     }
 
 
+def _tasks(db, start: str, end: str, today: date) -> dict:
+    """Today: who has and hasn't logged their day. The period: tasks given and done, hours logged."""
+    day = entries(db, today)
+    tasks = [t for t in db.table("tasks").select("id, status, start_on, end_on").lte("start_on", end)
+             .gte("end_on", start).execute().data if t["status"] != "cancelled"]
+    logs = db.table("task_logs").select("hours, on_date").gte("on_date", start).lte("on_date", end).execute().data
+    return {"today": day, "period_tasks": len(tasks), "period_done": sum(1 for t in tasks if t["status"] == "done"),
+            "period_hours": round(sum(float(l["hours"]) for l in logs), 2)}
+
+
 def _trend(today: date, quotes: list[dict], cpos: list[dict], vpos: list[dict]) -> list[dict]:
     """The last 12 months to date: how many quotations, customer POs and vendor POs, and their rupee value."""
     out = []
@@ -297,5 +308,6 @@ def operations(db, start: date, end: date, today: date, quotes: list[dict]) -> d
         "vendor_pos": _vendor_pos(vpos, s, e),
         "vendor_projects": _vendor_projects(list_projects(db), s, e),
         "leave": _leave(db, s, e, today),
+        "tasks": _tasks(db, s, e, today),
         "trend": _trend(today, quotes, cpos, vpos),
     }

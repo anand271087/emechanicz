@@ -38,6 +38,8 @@ def _user_out(u) -> dict:
     return {"id": u.id, "email": u.email, "name": member_name(u),
             "role": (u.app_metadata or {}).get("role", "user"),
             "modules": granted_modules(u.app_metadata),
+            "can_assign_tasks": (u.app_metadata or {}).get("role") == "admin"
+            or bool((u.app_metadata or {}).get("can_assign_tasks")),
             "created_at": str(u.created_at) if u.created_at else None,
             "last_sign_in_at": str(u.last_sign_in_at) if u.last_sign_in_at else None}
 
@@ -77,5 +79,7 @@ def set_user_modules(uid: str, body: UserModulesIn, db=Depends(get_db),
     if user is None:
         raise HTTPException(404, "Team member not found")
     meta = {**(user.app_metadata or {}), "modules": [k for k in MODULE_KEYS if k in body.modules]}
+    if body.can_assign_tasks is not None:
+        meta["can_assign_tasks"] = body.can_assign_tasks
     res = db.auth.admin.update_user_by_id(uid, {"app_metadata": meta})
     return _user_out(res.user)

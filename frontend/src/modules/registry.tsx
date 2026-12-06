@@ -92,8 +92,8 @@ export const MODULES: CrmModule[] = [
     description: "Everyone who works here: team, contact, birthday, emergency contact, joining date; upload from Excel.",
     icon: icon("M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75") },
 
-  { path: "/tasks", label: "Daily Tasks", group: "People", access: ["tasks"], ready: false,
-    description: "Plan the day's tasks and log the hours spent on each job.",
+  { path: "/tasks", label: "Daily Tasks", group: "People", access: ["tasks"], ready: true,
+    description: "Tasks for the day or week, ticked off with hours logged; managers see who has filled in their day.",
     icon: icon("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2") },
 
   { path: "/dashboard", label: "Dashboard", group: "Admin", access: ["dashboard"], ready: true,

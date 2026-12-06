@@ -186,6 +186,9 @@ class FakeQuery:
                 gone = {r["id"] for r in data}
                 for child in ("project_items", "project_stages", "project_assignments"):
                     self.db.tables[child] = [i for i in self.db.tables[child] if i["project_id"] not in gone]
+            if self.table == "tasks":
+                gone = {r["id"] for r in data}
+                self.db.tables["task_logs"] = [x for x in self.db.tables["task_logs"] if x["task_id"] not in gone]
             if self.table == "project_stages":
                 gone = {r["id"] for r in data}
                 self.db.tables["project_assignments"] = [a for a in self.db.tables["project_assignments"]
@@ -306,7 +309,8 @@ class FakeDB:
                        "delivery_challans": [], "dc_items": [], "dc_files": [],
                        "vendor_projects": [], "vp_parts": [], "vp_notes": [], "vp_files": [],
                        "people": [], "leave_requests": [], "holidays": [],
-                       "projects": [], "project_items": [], "project_stages": [], "project_assignments": []}
+                       "projects": [], "project_items": [], "project_stages": [], "project_assignments": [],
+                       "tasks": [], "task_logs": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.storage = FakeStorage()
@@ -344,10 +348,11 @@ class FakeDB:
         ]
 
 
-def make_client(role="user", modules=None):
+def make_client(role="user", modules=None, can_assign_tasks=False, user_id="u1"):
     db = FakeDB()
     app.dependency_overrides[deps.get_db] = lambda: db
     app.dependency_overrides[deps.get_current_user] = lambda: deps.CurrentUser(
-        id="u1", email="u@x.com", role=role,
-        modules=deps.DEFAULT_MODULES if modules is None else modules)
+        id=user_id, email="u@x.com", role=role,
+        modules=deps.DEFAULT_MODULES if modules is None else modules,
+        can_assign_tasks=role == "admin" or can_assign_tasks)
     return TestClient(app), db

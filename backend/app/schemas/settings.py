@@ -59,6 +59,7 @@ class UserIn(BaseModel):
 
 class UserModulesIn(BaseModel):
     modules: list[str]
+    can_assign_tasks: bool | None = None  # None: leave as it is
 
 
 class UserNameIn(BaseModel):

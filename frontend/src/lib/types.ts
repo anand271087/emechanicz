@@ -155,6 +155,7 @@ export interface AppUser {
   name: string;
   role: "admin" | "user";
   modules: string[];
+  can_assign_tasks?: boolean;
   created_at: string | null;
   last_sign_in_at: string | null;
 }
@@ -221,6 +222,11 @@ export interface DashboardData {
     by_type: { leave_type: string; label: string; days: number; requests: number }[];
   };
   trend: DashboardMonth[];
+  tasks: {
+    period_tasks: number; period_done: number; period_hours: number;
+    today: { date: string; entered: number; not_entered: number; on_leave: number; tasks: number; done: number; hours: number;
+      people: { person_id: string; name: string; team: string; hours: number; tasks: number; done: number; entered: boolean; on_leave: boolean }[] };
+  };
 }
 
 export interface DashboardTop { name: string; count: number; value: number }
