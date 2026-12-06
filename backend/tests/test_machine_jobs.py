@@ -93,5 +93,63 @@ def test_member_raises_and_shop_handles():
     assert client.delete(f"{M}/jobs/{lathe['id']}").status_code == 204
     assert all(f["job_id"] != lathe["id"] for f in db.tables["mj_files"])
 
-    summ = svc.summary(db)
-    assert summ["cnc"]["requested"] == 1 and summ["cnc"]["late"] == 1 and summ["lathe"]["requested"] == 0
+    summ = svc.summary(db, "2026-12-01", "2026-12-31")
+    m = summ["machines"]
+    assert m["cnc"]["requested"] == 1 and m["cnc"]["late"] == 1 and m["lathe"]["requested"] == 0
+    assert m["cnc"]["open"] == len([a for a in summ["attention"] if a["machine"] == "cnc"])
+
+
+def test_dashboard_machine_shop():
+    client, db = make_client(role="admin")
+    db.tables["projects"].append({"id": "pr1", "title": "EOL tester", "status": "in_progress", "customer_id": None})
+    db.tables["people"].append({"id": "p1", "name": "Murugan", "team": "", "active": True})
+    def job(i, machine, status, **kw):
+        db.tables["machine_jobs"].append({"id": f"j{i}", "machine": machine, "job_no": f"{machine.upper()}-{i:03d}/26-27",
+            "part_name": f"Part {i}", "qty": 2, "unit": "Nos", "status": status, "urgent": False, "needed_by": None,
+            "project_id": None, "project_name": "", "customer_id": None, "assigned_person_id": None,
+            "completed_on": None, "stored_on": None, **kw})
+    job(1, "cnc", "requested", needed_by="2026-12-20")
+    job(2, "cnc", "accepted", needed_by="2026-12-01", project_id="pr1", assigned_person_id="p1")  # late
+    job(3, "cnc", "on_hold", urgent=True, project_name="Spare jig")
+    job(4, "cnc", "given_to_store", completed_on="2026-12-03", stored_on="2026-12-04")
+    job(5, "lathe", "completed", completed_on="2026-11-20")  # before the period
+    job(6, "lathe", "requested")
+    s = svc.summary(db, "2026-12-01", "2026-12-31", TODAY)
+    assert s["machines"]["cnc"] == {"open": 3, "requested": 1, "accepted": 1, "on_hold": 1, "late": 1, "urgent": 1,
+                                    "completed": 1, "stored": 1}
+    assert s["machines"]["lathe"]["open"] == 1 and s["machines"]["lathe"]["completed"] == 0
+    first = s["attention"][0]
+    assert [a["job_no"] for a in s["attention"]] == ["CNC-002/26-27", "CNC-003/26-27", "CNC-001/26-27", "LATHE-006/26-27"]
+    assert first["late"] and first["project"] == "EOL tester" and first["machinist"] == "Murugan"
+    assert s["attention"][1]["project"] == "Spare jig"
+    d = client.get("/api/v1/dashboard", params={"period": "30d"}).json()
+    assert d["manufacturing"]["machines"]["cnc"]["open"] == 3
+
+
+def test_material_size_in_mm_list_and_requester():
+    client, db = make_client(role="user", modules=["leave"], user_id="u1")
+    seed(db)
+    me = client.get(f"{M}/me").json()
+    assert me["my_name"] == "Ravi" and me["requesters"] == ["Murugan", "Ravi"] and me["materials"] == []
+
+    plate = client.post(f"{M}/jobs", json={**JOB, "material": "Bakelite board", "shape": "plate", "length_mm": 300,
+                                           "width_mm": 200.5, "thickness_mm": 12, "dia_mm": 9, "size": "ignored"}).json()
+    assert plate["size"] == "300 × 200.5 × 12 mm" and plate["dia_mm"] is None and plate["requester_name"] == "Ravi"
+    rod = client.post(f"{M}/jobs", json={**JOB, "machine": "lathe", "material": "EN8 rod", "shape": "rod", "dia_mm": 50,
+                                         "length_mm": 120, "width_mm": 5, "requester_name": " Asha  K "}).json()
+    assert rod["size"] == "Ø50 × 120 mm" and rod["width_mm"] is None and rod["requester_name"] == "Asha K"
+    typed = client.post(f"{M}/jobs", json={**JOB, "shape": ""}).json()
+    assert typed["size"] == "Ø20 × 60" and typed["length_mm"] is None
+    assert client.post(f"{M}/jobs", json={**JOB, "shape": "plate", "length_mm": 0}).status_code == 422
+    # Editing keeps the requester unless a new name is given.
+    e = client.put(f"{M}/jobs/{rod['id']}", json={**JOB, "machine": "lathe", "shape": "rod", "dia_mm": 40}).json()
+    assert e["requester_name"] == "Asha K" and e["size"] == "Ø40 mm"
+
+    # Only the manufacturing team keeps the materials list.
+    lst = {"materials": [{"name": " FR4  board ", "shape": "plate"}, {"name": "Delrin rod", "shape": "rod"}]}
+    assert client.put(f"{M}/materials", json=lst).status_code == 403
+    as_user("u9", ["manufacturing"])
+    assert client.put(f"{M}/materials", json=lst).json() == [{"name": "FR4 board", "shape": "plate"}, {"name": "Delrin rod", "shape": "rod"}]
+    assert client.get(f"{M}/me").json()["materials"][0]["name"] == "FR4 board"
+    dup = {"materials": [{"name": "Nylon rod", "shape": "rod"}, {"name": "nylon ROD", "shape": "rod"}]}
+    assert client.put(f"{M}/materials", json=dup).status_code == 422

@@ -24,6 +24,7 @@ export interface Job {
   id: string; machine: Machine; job_no: string; requested_by: string; requester_name: string; team: Team;
   customer_id: string | null; customer: string; project_id: string | null; project_name: string; project_title: string;
   part_name: string; drawing_no: string; material: string; size: string; qty: number; unit: string;
+  shape: Shape; length_mm: number | null; width_mm: number | null; thickness_mm: number | null; dia_mm: number | null;
   needed_by: string | null; urgent: boolean; notes: string;
   status: JobStatus; status_note: string; assigned_person_id: string | null; assigned_name: string;
   accepted_on: string | null; completed_on: string | null; stored_on: string | null; store_received_by: string;
@@ -35,6 +36,20 @@ export interface MfgMe {
   customers: { id: string; name: string }[];
   projects: { id: string; title: string; customer: string; customer_id: string | null }[];
   people: { id: string; name: string }[];
+  my_name: string; requesters: string[]; materials: MfgMaterial[];
+}
+
+export type Shape = "" | "plate" | "rod";
+export interface MfgMaterial { name: string; shape: "plate" | "rod" }
+export const SHAPES: Record<"plate" | "rod", string> = { plate: "Plate / board (L × W × T)", rod: "Rod / bar (Ø × L)" };
+
+const mm = (v: number | null | undefined) => (v == null ? "" : String(Number(v.toFixed(2))));
+
+/** "300 × 200 × 12 mm" for a plate, "Ø50 × 120 mm" for a rod, "" with no mm size (same as the server). */
+export function sizeText(shape: Shape, d: { length_mm?: number | null; width_mm?: number | null; thickness_mm?: number | null; dia_mm?: number | null }): string {
+  const parts = shape === "plate" ? [d.length_mm, d.width_mm, d.thickness_mm].filter((v) => v != null).map(mm)
+    : shape === "rod" ? [...(d.dia_mm != null ? [`Ø${mm(d.dia_mm)}`] : []), ...(d.length_mm != null ? [mm(d.length_mm)] : [])] : [];
+  return parts.length ? `${parts.join(" × ")} mm` : "";
 }
 
 export const isMachine = (m: string | undefined): m is Machine => m === "cnc" || m === "lathe";

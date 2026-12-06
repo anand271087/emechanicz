@@ -7,6 +7,7 @@ import { compactINR, formatDate, formatINR, formatMoney } from "../../lib/inr";
 import type { DashboardData, DashboardLeave, DashboardPeriod, DashboardQuote } from "../../lib/types";
 import { useLoad } from "../../lib/useLoad";
 import { CPO_STATUS_LABELS, CPO_STATUS_STYLES, type CpoStatus } from "../customer-pos/cpoLogic";
+import { JOB_LABELS, JOB_STYLES, MACHINES } from "../manufacturing/mfgLogic";
 import { LEAVE_LABELS, LEAVE_STYLES, STATUS_LABELS as LEAVE_STATUS, type LeaveType } from "../people/peopleLogic";
 import { STATUS_LABELS as PO_STATUS, type PoDisplayStatus } from "../purchase-orders/poLogic";
 import { canOpen, MODULES } from "../registry";
@@ -213,6 +214,7 @@ function Summary({ data, can }: { data: DashboardData; can: (p: string) => boole
         <TasksPanel data={data} can={can} />
         <MaterialsPanel data={data} can={can} />
         <InventoryPanel data={data} can={can} />
+        <ManufacturingPanel data={data} can={can} />
       </div>
     </>
   );
@@ -519,6 +521,52 @@ function InventoryPanel({ data, can }: { data: DashboardData; can: (p: string) =
             )}
           </div>
         </div>
+      )}
+    </Panel>
+  );
+}
+
+function ManufacturingPanel({ data, can }: { data: DashboardData; can: (p: string) => boolean }) {
+  const mf = data.manufacturing;
+  const q = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ""));
+  const link = can("/manufacturing/cnc");
+  return (
+    <Panel title="Manufacturing: open jobs">
+      <div className="grid gap-4 sm:grid-cols-2">
+        {(["cnc", "lathe"] as const).map((m) => {
+          const x = mf.machines[m];
+          return (
+            <div key={m} className="rounded-md border border-line px-3 py-2.5">
+              <p className="flex items-baseline justify-between gap-2">
+                <span className="font-semibold text-navy">{MACHINES[m]}</span>
+                {link && <Link to={`/manufacturing/${m}`} className="text-xs font-medium text-navy hover:underline">Open →</Link>}
+              </p>
+              <p className="text-sm"><b className="text-2xl text-navy">{x.open}</b> open
+                {x.late > 0 && <> · <b className="text-danger">⚠ {x.late} late</b></>}
+                {x.urgent > 0 && <> · <b>{x.urgent}</b> urgent</>}</p>
+              <p className="text-sm text-muted">{x.requested} waiting to be accepted · {x.accepted} in work{x.on_hold ? ` · ${x.on_hold} on hold` : ""}</p>
+              <p className="mt-1 text-xs text-muted">This period: <b className="text-ink">{x.completed}</b> completed · <b className="text-ink">{x.stored}</b> given to store</p>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mb-1 mt-4 text-sm font-medium text-muted">Needs attention</p>
+      {mf.attention.length === 0 ? <p className="text-sm text-muted">No open jobs.</p> : (
+        <ul className="divide-y divide-line text-sm">
+          {mf.attention.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1.5">
+              {link ? <Link to={`/manufacturing/${a.machine}/${a.id}`} className="font-semibold text-navy hover:underline">{a.job_no}</Link>
+                : <span className="font-semibold">{a.job_no}</span>}
+              <span className="min-w-0 flex-1 truncate">{a.part_name} × {q(a.qty)} {a.unit}
+                {(a.project || a.customer) && <span className="text-muted"> · {a.project || a.customer}</span>}</span>
+              <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${JOB_STYLES[a.status]}`}>{JOB_LABELS[a.status]}</span>
+              {a.urgent && <span className="text-xs font-semibold text-danger">Urgent</span>}
+              <span className={`w-full text-xs sm:w-auto ${a.late ? "font-semibold text-danger" : "text-muted"}`}>
+                {a.needed_by ? `${a.late ? "⚠ was needed" : "needed"} by ${formatDate(a.needed_by)}` : "no date"}
+                {a.machinist && <span className="font-normal text-muted"> · {a.machinist}</span>}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </Panel>
   );

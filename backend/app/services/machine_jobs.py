@@ -41,13 +41,16 @@ def _guess_team(person: dict | None) -> str:
 def me(db, user: CurrentUser) -> dict:
     manage = can_manage(user)
     projects = db.table("projects").select("id, title, status, customer_id, customers(company_name)").execute().data
-    people = []
-    if manage:
-        people = sorted(({"id": p["id"], "name": p["name"]} for p in
-                         db.table("people").select("id, name, active").execute().data if p.get("active", True)),
-                        key=lambda p: p["name"].lower())
+    active = sorted(({"id": p["id"], "name": p["name"]} for p in
+                     db.table("people").select("id, name, active").execute().data if p.get("active", True)),
+                    key=lambda p: p["name"].lower())
+    people = active if manage else []
+    mine = my_person(db, user)
     return {"can_manage": manage, "today": today_ist().isoformat(),
-            "team": _guess_team(my_person(db, user)),
+            "team": _guess_team(mine),
+            "my_name": mine["name"] if mine else creator_name(directory(db), user.id),
+            "requesters": [p["name"] for p in active],
+            "materials": materials(db),
             "customers": sorted(({"id": c["id"], "name": c["company_name"]}
                                  for c in db.table("customers").select("id, company_name").execute().data),
                                 key=lambda c: c["name"].lower()),
@@ -143,13 +146,61 @@ def _fields(db, body: JobIn, user: CurrentUser) -> dict:
         customer_id = customer_id or rows[0].get("customer_id")
     if customer_id and not db.table("customers").select("id").eq("id", customer_id).execute().data:
         raise HTTPException(422, "Customer not found")
+    dims = mm_fields(body)
     out = {"team": body.team, "customer_id": customer_id, "project_id": project_id,
            "project_name": "" if project_id else body.project_name, "part_name": body.part_name,
-           "drawing_no": body.drawing_no, "material": body.material, "size": body.size, "qty": body.qty,
+           "drawing_no": body.drawing_no, "material": body.material, **dims,
+           "size": size_text(dims) or body.size, "qty": body.qty,
            "unit": body.unit, "needed_by": body.needed_by.isoformat() if body.needed_by else None,
            "urgent": body.urgent, "notes": body.notes.strip()}
     if can_manage(user):
         out["assigned_person_id"] = _check_person(db, body.assigned_person_id)
+    return out
+
+
+def _mm(v: float | None) -> str:
+    return f"{v:g}" if v is not None else ""
+
+
+def mm_fields(body: JobIn) -> dict:
+    """The size in mm for the shape: plate = length x width x thickness, rod = diameter x length."""
+    if body.shape == "plate":
+        return {"shape": "plate", "length_mm": body.length_mm, "width_mm": body.width_mm, "thickness_mm": body.thickness_mm,
+                "dia_mm": None}
+    if body.shape == "rod":
+        return {"shape": "rod", "length_mm": body.length_mm, "width_mm": None, "thickness_mm": None, "dia_mm": body.dia_mm}
+    return {"shape": "", "length_mm": None, "width_mm": None, "thickness_mm": None, "dia_mm": None}
+
+
+def size_text(d: dict) -> str:
+    """"300 × 200 × 12 mm" for a plate, "Ø50 × 120 mm" for a rod; blank when no mm size is given."""
+    if d["shape"] == "plate":
+        parts = [_mm(d[k]) for k in ("length_mm", "width_mm", "thickness_mm") if d[k] is not None]
+    elif d["shape"] == "rod":
+        parts = ([f"Ø{_mm(d['dia_mm'])}"] if d["dia_mm"] is not None else []) + ([_mm(d["length_mm"])] if d["length_mm"] is not None else [])
+    else:
+        parts = []
+    return f"{' × '.join(parts)} mm" if parts else ""
+
+
+def materials(db) -> list[dict]:
+    rows = db.table("app_settings").select("value").eq("key", "mfg_materials").execute().data
+    return rows[0]["value"] if rows else []
+
+
+def save_materials(db, items: list, user: CurrentUser) -> list[dict]:
+    if not can_manage(user):
+        raise HTTPException(403, "Only the manufacturing team can change the materials list.")
+    out, seen = [], set()
+    for m in items:
+        if m.name.lower() in seen:
+            raise HTTPException(422, f"{m.name} is in the list twice.")
+        seen.add(m.name.lower())
+        out.append({"name": m.name, "shape": m.shape})
+    if db.table("app_settings").select("key").eq("key", "mfg_materials").execute().data:
+        db.table("app_settings").update({"value": out}).eq("key", "mfg_materials").execute()
+    else:
+        db.table("app_settings").insert({"key": "mfg_materials", "value": out}).execute()
     return out
 
 
@@ -162,7 +213,7 @@ def _check_person(db, pid: str | None) -> str | None:
 def create(db, body: JobIn, user: CurrentUser) -> dict:
     fields = _fields(db, body, user)
     person = my_person(db, user)
-    name = person["name"] if person else creator_name(directory(db), user.id)
+    name = body.requester_name or (person["name"] if person else creator_name(directory(db), user.id))
     row = {"assigned_person_id": None, "accepted_on": None, "completed_on": None, "stored_on": None,
            "store_received_by": "", "status_note": "", **fields, "machine": body.machine, "job_no": _next_no(db, body.machine, today_ist()),
            "requested_by": user.id, "requester_name": name, "status": "requested"}
@@ -184,7 +235,10 @@ def update(db, jid: str, body: JobIn, user: CurrentUser) -> dict:
     _may_edit(r, user)
     if body.machine != r["machine"]:
         raise HTTPException(422, "A job can't move to another machine; raise a new one.")
-    db.table(T).update({**_fields(db, body, user), "updated_at": _now()}).eq("id", jid).execute()
+    change = _fields(db, body, user)
+    if body.requester_name:
+        change["requester_name"] = body.requester_name
+    db.table(T).update({**change, "updated_at": _now()}).eq("id", jid).execute()
     return fetch(db, jid, user)
 
 
@@ -304,16 +358,34 @@ def delete_file(db, jid: str, fid: str, user: CurrentUser) -> dict:
     return fetch(db, jid, user)
 
 
-def summary(db, on=None) -> dict:
-    """Open jobs per machine for the dashboard."""
+def summary(db, start: str, end: str, on=None) -> dict:
+    """The dashboard's machine shop: open jobs per machine, what was finished between start and end, and the
+    open jobs most in need of attention (late or urgent first, then the nearest needed-by date)."""
     today = (on or today_ist()).isoformat()
-    rows = db.table(T).select("machine, status, urgent, needed_by").execute().data
-    out = {}
+    rows = db.table(T).select("id, machine, job_no, part_name, qty, unit, status, urgent, needed_by, project_name, "
+                              "completed_on, stored_on, projects(title), customers(company_name), people(name)").execute().data
+    machines = {}
     for m in PREFIX:
-        open_ = [r for r in rows if r["machine"] == m and r["status"] in OPEN]
-        out[m] = {"requested": sum(r["status"] == "requested" for r in open_),
-                  "accepted": sum(r["status"] == "accepted" for r in open_),
-                  "on_hold": sum(r["status"] == "on_hold" for r in open_),
-                  "late": sum(bool(r.get("needed_by") and r["needed_by"] < today) for r in open_),
-                  "urgent": sum(bool(r.get("urgent")) for r in open_)}
-    return out
+        mine = [r for r in rows if r["machine"] == m]
+        open_ = [r for r in mine if r["status"] in OPEN]
+        machines[m] = {
+            "open": len(open_),
+            "requested": sum(r["status"] == "requested" for r in open_),
+            "accepted": sum(r["status"] == "accepted" for r in open_),
+            "on_hold": sum(r["status"] == "on_hold" for r in open_),
+            "late": sum(bool(r.get("needed_by") and r["needed_by"] < today) for r in open_),
+            "urgent": sum(bool(r.get("urgent")) for r in open_),
+            "completed": sum(bool(r.get("completed_on") and start <= r["completed_on"] <= end) for r in mine),
+            "stored": sum(bool(r.get("stored_on") and start <= r["stored_on"] <= end) for r in mine),
+        }
+    open_rows = [r for r in rows if r["status"] in OPEN]
+    for r in open_rows:
+        r["late"] = bool(r.get("needed_by") and r["needed_by"] < today)
+    open_rows.sort(key=lambda r: (not r["late"], not r.get("urgent"), r.get("needed_by") or "9999", r["job_no"]))
+    attention = [{"id": r["id"], "machine": r["machine"], "job_no": r["job_no"], "part_name": r["part_name"],
+                  "qty": float(r["qty"]), "unit": r.get("unit") or "Nos", "status": r["status"], "urgent": bool(r.get("urgent")),
+                  "late": r["late"], "needed_by": r.get("needed_by"),
+                  "project": (r.get("projects") or {}).get("title") or r.get("project_name") or "",
+                  "customer": (r.get("customers") or {}).get("company_name", ""),
+                  "machinist": (r.get("people") or {}).get("name", "")} for r in open_rows[:6]]
+    return {"machines": machines, "attention": attention}

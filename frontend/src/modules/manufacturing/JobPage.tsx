@@ -5,7 +5,7 @@ import { api, del, post, uploadFiles } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useLoad } from "../../lib/useLoad";
 import { dmy } from "../people/peopleLogic";
-import { JobDialog, MFG } from "./Jobs";
+import { JobDialog, MaterialChip, MFG } from "./Jobs";
 import {
   FLOW, isMachine, JOB_LABELS, JOB_STYLES, MACHINES, MAX_FILE_MB, nextStatus, openJobFile, qtyText, TEAMS, tooBig,
   type Job, type JobStatus, type MfgMe,
@@ -90,11 +90,10 @@ export default function JobPage() {
   };
   const reached = FLOW.indexOf(job.status);
   const facts: [string, ReactNode][] = [
-    ["Request from", `${TEAMS[job.team]} · ${job.requester_name}`],
+    ["Requested by", `${job.requester_name} · ${TEAMS[job.team]}`],
     ["Customer", job.customer || "—"],
     ["Project", job.project_id && (isAdmin || modules.includes("projects")) ? <Link key="p" className="text-navy hover:underline" to={`/projects/${job.project_id}`}>{job.project_title}</Link> : job.project_title || "—"],
-    ["Material to be used", job.material || "—"],
-    ["Size", job.size || "—"],
+    ["Material and size", <MaterialChip key="m" job={job} big />],
     ["Quantity", `${qtyText(Number(job.qty))} ${job.unit}`],
     ["Drawing no", job.drawing_no || "—"],
     ["Needed by", job.needed_by ? `${dmy(job.needed_by)}${job.late ? " (past the date)" : ""}` : "—"],
@@ -113,6 +112,8 @@ export default function JobPage() {
         <p className="flex flex-wrap items-center gap-2 text-muted">
           <span className={`rounded px-2 py-0.5 text-xs font-semibold ${JOB_STYLES[job.status]}`}>{JOB_LABELS[job.status]}</span>
           {job.urgent && <span className="rounded bg-danger-soft px-1.5 py-0.5 text-xs font-semibold text-danger">Urgent</span>}
+          <MaterialChip job={job} />
+          <span>asked by <b className="text-ink">{job.requester_name}</b></span>
           {job.status_note && <span>{job.status_note}</span>}
         </p>
       </PageHeader>

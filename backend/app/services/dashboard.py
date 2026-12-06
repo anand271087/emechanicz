@@ -8,6 +8,7 @@ from app.schemas.leave import LEAVE_TYPES
 from app.services.holidays import list_holidays
 from app.services.leave import LABELS
 from app.services.inventory import summary as inventory_summary
+from app.services.machine_jobs import summary as machine_summary
 from app.services.material_requests import summary as material_summary
 from app.services.purchase_orders import list_pos
 from app.services.ref_no import IST, financial_year, today_ist
@@ -313,5 +314,6 @@ def operations(db, start: date, end: date, today: date, quotes: list[dict]) -> d
         "tasks": _tasks(db, s, e, today),
         "materials": material_summary(db, today),
         "inventory": inventory_summary(db, s, e),
+        "manufacturing": machine_summary(db, s, e, today),
         "trend": _trend(today, quotes, cpos, vpos),
     }

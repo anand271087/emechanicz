@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, File, Response, UploadFile
 
 from app.deps import CurrentUser, get_current_user, get_db
-from app.schemas.machine_job import JobIn, JobNoteIn, JobStatusIn
+from app.schemas.machine_job import JobIn, JobNoteIn, JobStatusIn, MaterialsIn
 from app.services import machine_jobs as svc
 
 # Open to every signed-in member: anyone can raise a CNC or lathe job. Every job, and changing where it
@@ -12,6 +12,12 @@ router = APIRouter(prefix="/api/v1/manufacturing", tags=["manufacturing"])
 @router.get("/me")
 def me(db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     return svc.me(db, user)
+
+
+@router.put("/materials")
+def save_materials(body: MaterialsIn, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """The boards and raw materials to pick from (manufacturing team and admins)."""
+    return svc.save_materials(db, body.materials, user)
 
 
 @router.get("/jobs")

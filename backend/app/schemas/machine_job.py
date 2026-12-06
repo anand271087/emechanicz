@@ -6,6 +6,25 @@ from pydantic import BaseModel, Field, field_validator
 Machine = Literal["cnc", "lathe"]
 Team = Literal["design", "assembly", "other"]
 JobStatus = Literal["requested", "accepted", "completed", "given_to_store", "on_hold", "cancelled"]
+Shape = Literal["", "plate", "rod"]
+MM = Field(None, gt=0, le=100_000)
+
+
+class MaterialIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    shape: Literal["plate", "rod"] = "plate"
+
+    @field_validator("name")
+    @classmethod
+    def tidy(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if not v:
+            raise ValueError("A material needs a name")
+        return v
+
+
+class MaterialsIn(BaseModel):
+    materials: list[MaterialIn] = Field(max_length=300)
 
 
 class JobIn(BaseModel):
@@ -18,7 +37,13 @@ class JobIn(BaseModel):
     part_name: str
     drawing_no: str = ""
     material: str = ""
-    size: str = ""
+    size: str = ""  # any extra size note; with mm sizes it is written from them
+    shape: Shape = ""
+    length_mm: float | None = MM
+    width_mm: float | None = MM
+    thickness_mm: float | None = MM
+    dia_mm: float | None = MM
+    requester_name: str = Field("", max_length=120)  # who asked for it; blank = the person raising the job
     qty: float = Field(gt=0, le=10_000_000)
     unit: str = "Nos"
     needed_by: date | None = None
@@ -35,7 +60,7 @@ class JobIn(BaseModel):
             raise ValueError("Say what part is to be made")
         return v[:300]
 
-    @field_validator("project_name", "drawing_no", "material", "size")
+    @field_validator("project_name", "drawing_no", "material", "size", "requester_name")
     @classmethod
     def one_line(cls, v: str) -> str:
         return " ".join(v.split())[:300]

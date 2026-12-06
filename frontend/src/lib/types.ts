@@ -238,6 +238,13 @@ export interface DashboardData {
     attention: { id: string; code: string; name: string; unit: string; on_hand: number; min_qty: number; state: "low" | "out" }[];
     issues_by_project: { name: string; count: number }[];
   };
+  manufacturing: {
+    machines: Record<"cnc" | "lathe", { open: number; requested: number; accepted: number; on_hold: number; late: number; urgent: number;
+      completed: number; stored: number }>;
+    attention: { id: string; machine: "cnc" | "lathe"; job_no: string; part_name: string; qty: number; unit: string;
+      status: "requested" | "accepted" | "on_hold"; urgent: boolean; late: boolean; needed_by: string | null;
+      project: string; customer: string; machinist: string }[];
+  };
 }
 
 export interface DashboardTop { name: string; count: number; value: number }
