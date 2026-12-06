@@ -140,7 +140,11 @@ export interface AppSettings {
   dc_defaults?: { header_lines: string[]; vat_line: string; outward_remarks: string; inward_remarks: string };
   po_defaults?: { gst_percent: number; billing_address?: string; billing_contact?: string; tin_line?: string; location?: string;
     delivery_address: string; terms: string[] };
+  roles?: RolePreset[];
 }
+
+/** A preset of modules (and "can assign tasks") an admin gives a member in one pick. */
+export interface RolePreset { name: string; modules: string[]; can_assign_tasks: boolean }
 
 export interface EmailDraft {
   to: string[];
@@ -156,6 +160,7 @@ export interface AppUser {
   role: "admin" | "user";
   modules: string[];
   can_assign_tasks?: boolean;
+  job_role?: string;
   created_at: string | null;
   last_sign_in_at: string | null;
 }
@@ -227,6 +232,7 @@ export interface DashboardData {
     today: { date: string; entered: number; not_entered: number; on_leave: number; tasks: number; done: number; hours: number;
       people: { person_id: string; name: string; team: string; hours: number; tasks: number; done: number; entered: boolean; on_leave: boolean }[] };
   };
+  materials: { to_procure: number; ordered: number; late: number; urgent: number; by_project: { name: string; count: number }[] };
 }
 
 export interface DashboardTop { name: string; count: number; value: number }

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import TypeAdapter, ValidationError
 
 from app.deps import MODULE_KEYS, CurrentUser, get_current_user, get_db, granted_modules, require_admin
-from app.schemas.settings import SETTING_MODELS, SettingIn, UserIn, UserModulesIn, UserNameIn
+from app.schemas.settings import SETTING_MODELS, RoleApplyIn, SettingIn, UserIn, UserModulesIn, UserNameIn
 from app.services.users import member_name
 from app.services.app_settings import set_setting
 
@@ -40,6 +40,7 @@ def _user_out(u) -> dict:
             "modules": granted_modules(u.app_metadata),
             "can_assign_tasks": (u.app_metadata or {}).get("role") == "admin"
             or bool((u.app_metadata or {}).get("can_assign_tasks")),
+            "job_role": (u.app_metadata or {}).get("job_role", ""),
             "created_at": str(u.created_at) if u.created_at else None,
             "last_sign_in_at": str(u.last_sign_in_at) if u.last_sign_in_at else None}
 
@@ -81,5 +82,37 @@ def set_user_modules(uid: str, body: UserModulesIn, db=Depends(get_db),
     meta = {**(user.app_metadata or {}), "modules": [k for k in MODULE_KEYS if k in body.modules]}
     if body.can_assign_tasks is not None:
         meta["can_assign_tasks"] = body.can_assign_tasks
+    if body.job_role is not None:
+        name = body.job_role.strip()
+        if name and not _preset(db, name):
+            raise HTTPException(422, f"No role called '{name}'")
+        meta["job_role"] = name
     res = db.auth.admin.update_user_by_id(uid, {"app_metadata": meta})
     return _user_out(res.user)
+
+
+def _roles(db) -> list[dict]:
+    rows = db.table("app_settings").select("value").eq("key", "roles").execute().data
+    return rows[0]["value"] if rows else []
+
+
+def _preset(db, name: str) -> dict | None:
+    return next((r for r in _roles(db) if r["name"].lower() == name.strip().lower()), None)
+
+
+@router.post("/roles/apply")
+def apply_role(body: RoleApplyIn, db=Depends(get_db), admin: CurrentUser = Depends(require_admin)):
+    """Give everyone who has this role exactly the role's modules again (undoes their personal tweaks)."""
+    preset = _preset(db, body.name)
+    if preset is None:
+        raise HTTPException(404, f"No role called '{body.name}'")
+    changed = 0
+    for u in db.auth.admin.list_users():
+        meta = u.app_metadata or {}
+        if meta.get("role") == "admin" or (meta.get("job_role") or "").lower() != preset["name"].lower():
+            continue
+        db.auth.admin.update_user_by_id(u.id, {"app_metadata": {
+            **meta, "modules": [k for k in MODULE_KEYS if k in preset["modules"]],
+            "can_assign_tasks": bool(preset.get("can_assign_tasks"))}})
+        changed += 1
+    return {"updated": changed}

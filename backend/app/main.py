@@ -9,7 +9,7 @@ from app.config import settings
 from app.deps import require_module
 from app.routers import (admin, projects, tasks, customer_pos, customers, dashboard, delivery_challans, document_studio, documents,
                          email, item_descriptions, parts, pricing, purchase_orders, quote_import, quotes,
-                         leave, people, vendor_projects)
+                         leave, material_requests, my_work, people, vendor_projects)
 from app.services.pdf import STATIC_DIR
 
 log = logging.getLogger("emechanicz")
@@ -51,6 +51,8 @@ app.include_router(document_studio.router, dependencies=[Depends(require_module(
 app.include_router(delivery_challans.router, dependencies=[Depends(require_module("delivery_challans"))])
 app.include_router(leave.router, dependencies=[Depends(require_module("leave"))])
 app.include_router(people.router)
+app.include_router(material_requests.router)
+app.include_router(my_work.router)
 app.include_router(tasks.router, dependencies=[Depends(require_module("tasks"))])
 app.include_router(projects.router, dependencies=[Depends(require_module("projects"))])
 app.include_router(vendor_projects.router, dependencies=[Depends(require_module("subvendor_projects"))])

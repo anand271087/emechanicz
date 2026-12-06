@@ -11,6 +11,8 @@ import ProjectForm from "./modules/projects/ProjectForm";
 import ProjectList from "./modules/projects/ProjectList";
 import ProjectView from "./modules/projects/ProjectView";
 import Tasks from "./modules/tasks/Tasks";
+import MaterialRequests from "./modules/materials/MaterialRequests";
+import MyWork from "./modules/mywork/MyWork";
 import Items from "./modules/items/Items";
 import CostSheet from "./modules/quotations/CostSheet";
 import ImportQuotes from "./modules/quotations/ImportQuotes";
@@ -65,6 +67,8 @@ export default function App() {
                 <Route path="/purchase-orders/import" element={<ImportPOs />} />
                 <Route path="/leave" element={<Leave />} />
                 <Route path="/tasks" element={<Tasks />} />
+                <Route path="/material-requests" element={<MaterialRequests />} />
+                <Route path="/my-work" element={<MyWork />} />
                 <Route path="/projects" element={<ProjectList />} />
                 <Route path="/projects/new" element={<ProjectForm />} />
                 <Route path="/projects/import" element={<ImportProjects />} />

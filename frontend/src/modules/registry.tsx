@@ -71,6 +71,10 @@ export const MODULES: CrmModule[] = [
     ready: true, description: "Work given to vendors: designs, parts and quantities, due dates and progress.",
     icon: icon("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8") },
 
+  { path: "/material-requests", label: "Material Requests", group: "Purchase", ready: true,
+    description: "Ask for parts or consumables for a project; buyers see one Items to be procured list.",
+    icon: icon("M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M12 11v6M9 14h6") },
+
   { path: "/inventory", label: "Inventory", group: "Operations", access: ["inventory"], ready: false,
     description: "Stock on hand; goes up with PO receipts and down with delivery challans.",
     icon: icon("M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8") },
@@ -84,6 +88,9 @@ export const MODULES: CrmModule[] = [
     description: "Reference documents: Standard Documents (Word/PDF) and Program Files in a folder per customer.",
     icon: icon("M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z") },
 
+  { path: "/my-work", label: "My work", group: "People", ready: true,
+    description: "Your project stages, today's tasks and hours, projects you completed, your leave and material requests.",
+    icon: icon("M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z") },
   { path: "/leave", label: "Leave", group: "People", access: ["leave"], ready: true,
     description: "Apply for leave on a calendar, see balances and who's away; admins approve.",
     icon: icon("M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 15l2 2 4-4") },

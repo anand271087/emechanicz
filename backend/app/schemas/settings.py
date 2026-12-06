@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, RootModel, field_validator, model_validator
 
 from app.schemas.delivery_challan import DcDefaults, DcSeqSettings
 from app.schemas.leave import LeaveSettings
@@ -31,6 +31,38 @@ class DetailedDefaults(DetailedFields):
     terms: list[str] = []
 
 
+class RolePreset(BaseModel):
+    name: str = Field(max_length=60)
+    modules: list[str] = []
+    can_assign_tasks: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def name_required(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if not v:
+            raise ValueError("Give each role a name")
+        return v
+
+    @field_validator("modules")
+    @classmethod
+    def known_modules(cls, v: list[str]) -> list[str]:
+        from app.deps import MODULE_KEYS
+        unknown = sorted(set(v) - set(MODULE_KEYS))
+        if unknown:
+            raise ValueError(f"Unknown module: {', '.join(unknown)}")
+        return [k for k in MODULE_KEYS if k in v]
+
+
+class RolesSetting(RootModel[list[RolePreset]]):
+    @model_validator(mode="after")
+    def unique(self):
+        names = [r.name.lower() for r in self.root]
+        if len(set(names)) != len(names):
+            raise ValueError("Two roles have the same name")
+        return self
+
+
 SETTING_MODELS = {
     "detailed_defaults": DetailedDefaults,
     "company": CompanySettings,
@@ -43,6 +75,7 @@ SETTING_MODELS = {
     "dc_defaults": DcDefaults,
     "leave_settings": LeaveSettings,
     "project_stages": ProjectStagesSetting,
+    "roles": RolesSetting,
 }
 
 
@@ -60,6 +93,11 @@ class UserIn(BaseModel):
 class UserModulesIn(BaseModel):
     modules: list[str]
     can_assign_tasks: bool | None = None  # None: leave as it is
+    job_role: str | None = None  # a preset's name from the roles setting; "" clears, None leaves it
+
+
+class RoleApplyIn(BaseModel):
+    name: str
 
 
 class UserNameIn(BaseModel):

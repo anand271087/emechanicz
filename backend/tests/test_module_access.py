@@ -77,3 +77,35 @@ def test_non_admin_cannot_set_modules():
     c, db = make_client()
     db.auth.users = [FakeUser("u7", "stores@x.com")]
     assert c.put("/api/v1/users/u7/modules", json={"modules": ["inventory"]}).status_code == 403
+
+
+def test_roles_preset_pick_tweak_and_reapply():
+    c, db = make_client(role="admin")
+    db.auth.users = [FakeUser("u7", "eng@x.com", "Ravi"), FakeUser("u8", "eng2@x.com", "Asha"),
+                     FakeUser("u9", "boss@x.com", "Boss", role="admin")]
+    # Admin edits the presets in Settings.
+    roles = [{"name": "Engineer", "modules": ["tasks", "projects", "leave"]},
+             {"name": " Project  manager ", "modules": ["projects", "dashboard"], "can_assign_tasks": True}]
+    r = c.put("/api/v1/settings/roles", json={"value": roles})
+    assert r.status_code == 200
+    assert r.json()["value"][0]["modules"] == ["projects", "leave", "tasks"]  # MODULE_KEYS order
+    assert r.json()["value"][1]["name"] == "Project manager"
+    dup = [{"name": "Engineer"}, {"name": "engineer"}]
+    assert c.put("/api/v1/settings/roles", json={"value": dup}).status_code == 422
+    assert c.put("/api/v1/settings/roles", json={"value": [{"name": "X", "modules": ["payroll"]}]}).status_code == 422
+
+    # Picking a role stores it; the modules sent are the (possibly tweaked) preset.
+    r = c.put("/api/v1/users/u7/modules", json={"modules": ["projects", "leave", "tasks", "documents"], "job_role": "engineer"})
+    assert r.json()["job_role"] == "engineer" and "documents" in r.json()["modules"]
+    c.put("/api/v1/users/u8/modules", json={"modules": ["leave"], "job_role": "Engineer"})
+    assert c.put("/api/v1/users/u8/modules", json={"modules": [], "job_role": "Pilot"}).status_code == 422
+
+    # Re-applying the role resets both members to the preset; admins are untouched.
+    db.auth.users[2].app_metadata["job_role"] = "Engineer"
+    assert c.post("/api/v1/roles/apply", json={"name": "Engineer"}).json() == {"updated": 2}
+    listed = {u["id"]: u for u in c.get("/api/v1/users").json()}
+    assert listed["u7"]["modules"] == ["projects", "leave", "tasks"] and listed["u8"]["modules"] == ["projects", "leave", "tasks"]
+    assert listed["u7"]["can_assign_tasks"] is False and listed["u9"]["role"] == "admin"
+    assert c.post("/api/v1/roles/apply", json={"name": "Nobody"}).status_code == 404
+    # Clearing the role keeps the modules.
+    assert c.put("/api/v1/users/u7/modules", json={"modules": ["leave"], "job_role": ""}).json()["job_role"] == ""

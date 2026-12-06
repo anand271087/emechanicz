@@ -51,7 +51,7 @@ def test_admin_lists_users():
     _auth_admin(db)
     assert c.get("/api/v1/users").json()[0] == {
         "id": "u1", "email": "admin@emechanicz.com", "name": "", "role": "admin",
-        "modules": list(MODULE_KEYS), "can_assign_tasks": True, "created_at": "2026-09-25", "last_sign_in_at": None}
+        "modules": list(MODULE_KEYS), "can_assign_tasks": True, "job_role": "", "created_at": "2026-09-25", "last_sign_in_at": None}
 
 
 def test_admin_creates_user_with_role():

@@ -44,6 +44,8 @@ RELATIONS = {
     ("vendor_projects", "vp_parts"): ("many", "project_id"),
     ("vendor_projects", "vp_notes"): ("many", "project_id"),
     ("vendor_projects", "vp_files"): ("many", "project_id"),
+    ("material_requests", "projects"): ("one", "project_id"),
+    ("material_requests", "purchase_orders"): ("one", "po_id"),
 }
 
 _ids = itertools.count(1)
@@ -127,6 +129,11 @@ class FakeQuery:
             if kind == "one":
                 row[name] = next((copy.deepcopy(r) for r in self.db.tables[name]
                                   if r["id"] == row.get(fk)), None)
+                for inner in re.findall(r"(\w+)\(", _cols):  # one level of nesting, e.g. projects(customers(...))
+                    if row[name] is not None and RELATIONS.get((name, inner), ("", ""))[0] == "one":
+                        ifk = RELATIONS[(name, inner)][1]
+                        row[name][inner] = next((copy.deepcopy(r) for r in self.db.tables[inner]
+                                                 if r["id"] == row[name].get(ifk)), None)
             else:
                 row[name] = [copy.deepcopy(r) for r in self.db.tables[name] if r[fk] == row["id"]]
         return row
@@ -310,7 +317,7 @@ class FakeDB:
                        "vendor_projects": [], "vp_parts": [], "vp_notes": [], "vp_files": [],
                        "people": [], "leave_requests": [], "holidays": [],
                        "projects": [], "project_items": [], "project_stages": [], "project_assignments": [],
-                       "tasks": [], "task_logs": []}
+                       "tasks": [], "task_logs": [], "material_requests": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.storage = FakeStorage()
@@ -345,6 +352,7 @@ class FakeDB:
                                                 {"name": "CNC activity", "steps": ["Main board", "Top plate"]},
                                                 {"name": "Assembly", "steps": []},
                                                 {"name": "Shipment", "steps": ["Packing"]}]},
+            {"key": "roles", "value": [{"name": "Engineer", "modules": ["projects", "leave", "tasks"], "can_assign_tasks": False}]},
         ]
 
 

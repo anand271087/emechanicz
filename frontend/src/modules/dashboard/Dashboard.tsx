@@ -211,6 +211,7 @@ function Summary({ data, can }: { data: DashboardData; can: (p: string) => boole
 
       <div className="grid gap-5 lg:grid-cols-2">
         <TasksPanel data={data} can={can} />
+        <MaterialsPanel data={data} can={can} />
         <ComingSoon title="Inventory" body="Stock on hand, items running low and this period's movements will show here once Inventory is built." />
       </div>
     </>
@@ -466,6 +467,22 @@ function TasksPanel({ data, can }: { data: DashboardData; can: (p: string) => bo
             <b className="text-ink">{t.period_hours}</b> hours logged</p>
         </div>
       </div>
+    </Panel>
+  );
+}
+
+function MaterialsPanel({ data, can }: { data: DashboardData; can: (p: string) => boolean }) {
+  const m = data.materials;
+  return (
+    <Panel title="Items to be procured" actions={can("/material-requests") ? <Link to="/material-requests" className="text-sm font-medium text-navy hover:underline">Open the list →</Link> : undefined}>
+      <p className="mb-3 text-sm"><b className="text-2xl text-navy">{m.to_procure}</b> to procure · <b>{m.ordered}</b> ordered, not received
+        {m.late > 0 && <> · <b className="text-danger">{m.late}</b> past the date needed</>}
+        {m.urgent > 0 && <> · <b>{m.urgent}</b> urgent</>}</p>
+      <p className="mb-1 text-sm font-medium text-muted">Open lines by project</p>
+      {/* Material requests are purchases, so they share the vendor PO colour. */}
+      <HBars color={SERIES_COLORS.vendor_pos} empty="Nothing waiting to be bought"
+        rows={m.by_project.map((p) => ({ key: p.name, label: p.name, value: p.count, shown: String(p.count),
+          detail: `${p.count} open ${p.count === 1 ? "line" : "lines"}` }))} />
     </Panel>
   );
 }

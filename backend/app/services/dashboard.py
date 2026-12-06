@@ -7,6 +7,7 @@ from typing import Literal
 from app.schemas.leave import LEAVE_TYPES
 from app.services.holidays import list_holidays
 from app.services.leave import LABELS
+from app.services.material_requests import summary as material_summary
 from app.services.purchase_orders import list_pos
 from app.services.ref_no import IST, financial_year, today_ist
 from app.services.users import creator_name, directory
@@ -309,5 +310,6 @@ def operations(db, start: date, end: date, today: date, quotes: list[dict]) -> d
         "vendor_projects": _vendor_projects(list_projects(db), s, e),
         "leave": _leave(db, s, e, today),
         "tasks": _tasks(db, s, e, today),
+        "materials": material_summary(db, today),
         "trend": _trend(today, quotes, cpos, vpos),
     }

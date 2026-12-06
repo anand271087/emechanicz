@@ -41,7 +41,7 @@ const CARDS: Card[] = [
 ];
 
 /** Small round icons at the top right. */
-const ICONS = ["/customer-pos", "/documents", "/leave", "/people", "/tasks", "/dashboard", "/settings"];
+const ICONS = ["/my-work", "/material-requests", "/customer-pos", "/documents", "/leave", "/people", "/tasks", "/dashboard", "/settings"];
 
 const EXTRA_LINKS: Record<string, string> = { "/projects?view=resources": "Who's on what", "/projects?view=day": "Day view", "/delivery-challans/new?direction=inward": "New inward DC", "/purchase-orders/new?step=quote": "Upload vendor quote",
   "/purchase-orders/import": "Upload old POs" };

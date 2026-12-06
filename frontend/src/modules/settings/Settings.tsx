@@ -3,7 +3,7 @@ import { Button, ErrorNote, Field, Input, Modal, PageHeader, Panel, Select, Spin
 import { api, post, put } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { supabase } from "../../lib/supabase";
-import type { AppSettings, AppUser, CompanySettings, DetailedDefaults, QuoteSeq } from "../../lib/types";
+import type { AppSettings, AppUser, CompanySettings, DetailedDefaults, QuoteSeq, RolePreset } from "../../lib/types";
 import { useLoad } from "../../lib/useLoad";
 import { PaymentSection, ProposalSections } from "../quotations/DetailedSections";
 import { emptyDetails } from "../quotations/formatLogic";
@@ -27,7 +27,8 @@ export default function Settings() {
             <DetailedDefaultsForm initial={data.detailed_defaults} onSaved={reload} />
             {data.po_seq && data.po_defaults && <PoDefaultsForm seq={data.po_seq} defaults={data.po_defaults} onSaved={reload} />}
             {data.dc_seq && data.dc_defaults && <DcSettingsForm seq={data.dc_seq} defaults={data.dc_defaults} onSaved={reload} />}
-            <Users />
+            <RolesForm initial={data.roles ?? []} onSaved={reload} />
+            <Users roles={data.roles ?? []} />
           </>
         ))}
       </div>
@@ -293,7 +294,91 @@ function DetailedDefaultsForm({ initial, onSaved }: { initial?: DetailedDefaults
   );
 }
 
-function Users() {
+const MODULE_KEYS = Object.keys(ACCESS_LABELS) as ModuleKey[];
+
+/** Module checkboxes plus the "Can assign tasks" tick, shared by roles and by each member. */
+function AccessPicker({ picked, setPicked, assigns, setAssigns, idPrefix }:
+  { picked: string[]; setPicked: (v: string[]) => void; assigns: boolean; setAssigns: (v: boolean) => void; idPrefix: string }) {
+  return (
+    <>
+      <fieldset className="grid gap-2 sm:grid-cols-2">
+        <legend className="sr-only">Modules</legend>
+        {MODULE_KEYS.map((k) => (
+          <label key={k} htmlFor={`${idPrefix}-${k}`} className="flex items-center gap-2 rounded-md border border-line px-3 py-2">
+            <input id={`${idPrefix}-${k}`} type="checkbox" className="size-4 accent-navy" checked={picked.includes(k)}
+              onChange={(e) => setPicked(e.target.checked ? [...picked, k] : picked.filter((p) => p !== k))} />
+            {ACCESS_LABELS[k]}
+          </label>
+        ))}
+      </fieldset>
+      <label className="flex items-start gap-2 rounded-md border border-line bg-paper px-3 py-2">
+        <input type="checkbox" className="mt-1 size-4 accent-navy" checked={assigns} onChange={(e) => setAssigns(e.target.checked)} />
+        <span><span className="font-medium">Can assign tasks</span>
+          <span className="block text-sm text-muted">Gives daily and weekly tasks to others and sees who has filled in their day.</span></span>
+      </label>
+    </>
+  );
+}
+
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+/** Roles: named presets of modules. Picking one for a member ticks its modules; it can then be tweaked per person. */
+function RolesForm({ initial, onSaved }: { initial: RolePreset[]; onSaved: () => void }) {
+  const toast = useToast();
+  const [roles, setRoles] = useState<RolePreset[]>(initial);
+  const [open, setOpen] = useState<number | null>(null);
+  const { busy, error, save } = useSave("Roles", onSaved);
+  const set = (i: number, patch: Partial<RolePreset>) => setRoles(roles.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const dirty = JSON.stringify(roles) !== JSON.stringify(initial);
+
+  async function apply(name: string) {
+    if (!window.confirm(`Give everyone with the role "${name}" exactly its modules again? Personal changes for them are undone.`)) return;
+    try {
+      const r = await post<{ updated: number }>("/api/v1/roles/apply", { name });
+      toast(r.updated === 1 ? "1 member updated" : `${r.updated} members updated`);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  }
+
+  return (
+    <FormPanel title="Roles" submitLabel="Save roles" busy={busy} error={error}
+      onSubmit={() => save(() => put("/api/v1/settings/roles", { value: roles.filter((r) => r.name.trim()) }))}>
+      <p className="text-sm text-muted">A role is a set of modules. Pick a role for a team member under Team members → Access,
+        then add or remove modules for that person if needed.</p>
+      <ul className="divide-y divide-line rounded-md border border-line">
+        {roles.map((r, i) => (
+          <li key={i} className="px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-56"><Input aria-label={`Role ${i + 1} name`} value={r.name} placeholder="e.g. Engineer"
+                onChange={(e) => set(i, { name: e.target.value })} /></div>
+              <span className="flex-1 text-sm text-muted">
+                {r.modules.length ? MODULE_KEYS.filter((k) => r.modules.includes(k)).map((k) => ACCESS_LABELS[k]).join(", ") : "No modules"}
+                {r.can_assign_tasks ? " · assigns tasks" : ""}
+              </span>
+              <button type="button" className="text-sm font-medium text-navy hover:underline" onClick={() => setOpen(open === i ? null : i)}>
+                {open === i ? "Done" : "Modules"}</button>
+              {initial.some((x) => x.name === r.name) && !dirty && (
+                <button type="button" className="text-sm font-medium text-navy hover:underline" onClick={() => apply(r.name)}>Re-apply to members</button>)}
+              <button type="button" aria-label={`Remove role ${r.name || i + 1}`} className="px-1 text-lg text-muted hover:text-danger"
+                onClick={() => { setRoles(roles.filter((_, j) => j !== i)); setOpen(null); }}>×</button>
+            </div>
+            {open === i && (
+              <div className="mt-3 space-y-3">
+                <AccessPicker idPrefix={`role${i}`} picked={r.modules} setPicked={(m) => set(i, { modules: m })}
+                  assigns={r.can_assign_tasks} setAssigns={(v) => set(i, { can_assign_tasks: v })} />
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <Button type="button" variant="secondary" onClick={() => { setRoles([...roles, { name: "", modules: ["leave", "tasks"], can_assign_tasks: false }]); setOpen(roles.length); }}>
+        Add a role</Button>
+    </FormPanel>
+  );
+}
+
+function Users({ roles }: { roles: RolePreset[] }) {
   const toast = useToast();
   const { data, error, reload } = useLoad(() => api<AppUser[]>("/api/v1/users"), []);
   const empty = { name: "", email: "", password: "", role: "user" };
@@ -319,13 +404,13 @@ function Users() {
               <span className="flex items-center gap-4 text-sm text-muted">
                 <span>
                   {u.role === "admin" ? "Admin, all modules"
-                    : `${u.modules.length} module${u.modules.length === 1 ? "" : "s"}`}
+                    : `${u.job_role ? `${u.job_role}, ` : ""}${u.modules.length} module${u.modules.length === 1 ? "" : "s"}`}
                   {u.last_sign_in_at ? `, last signed in ${new Date(u.last_sign_in_at).toLocaleDateString("en-IN")}`
                     : ", hasn't signed in yet"}
                 </span>
                 {u.role !== "admin" && (
                   <button onClick={() => setGranting(u)} className="font-medium text-navy hover:underline">
-                    Modules
+                    Access
                   </button>
                 )}
                 <button onClick={() => setRenaming(u)} className="font-medium text-navy hover:underline">
@@ -362,7 +447,7 @@ function Users() {
       </form>
       {saveError && <div className="mt-3"><ErrorNote message={saveError} /></div>}
       <p className="mt-2 text-sm text-muted">Share the starting password with them; they can change it here after signing in.
-        New members get Quotations, Leave and Daily Tasks; use Modules to change that.</p>
+        New members get Quotations, Leave and Daily Tasks; use Access to give them a role or other modules.</p>
 
       <Modal open={renaming !== null} onClose={() => setRenaming(null)} title={`Name for ${renaming?.email ?? ""}`}>
         {renaming && <RenameForm key={renaming.id} user={renaming} onCancel={() => setRenaming(null)}
@@ -370,26 +455,34 @@ function Users() {
       </Modal>
 
       <Modal open={granting !== null} onClose={() => setGranting(null)}
-        title={`Modules for ${granting?.name || granting?.email || ""}`}>
-        {granting && <ModulesForm key={granting.id} user={granting} onCancel={() => setGranting(null)}
+        title={`Access for ${granting?.name || granting?.email || ""}`}>
+        {granting && <ModulesForm key={granting.id} user={granting} roles={roles} onCancel={() => setGranting(null)}
           onSaved={() => { toast("Saved module access"); setGranting(null); reload(); }} />}
       </Modal>
     </Panel>
   );
 }
 
-function ModulesForm({ user, onSaved, onCancel }: { user: AppUser; onSaved: () => void; onCancel: () => void }) {
+function ModulesForm({ user, roles, onSaved, onCancel }: { user: AppUser; roles: RolePreset[]; onSaved: () => void; onCancel: () => void }) {
   const [picked, setPicked] = useState<string[]>(user.modules);
   const [assigns, setAssigns] = useState(!!user.can_assign_tasks);
+  const [role, setRole] = useState(user.job_role ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const keys = Object.keys(ACCESS_LABELS) as ModuleKey[];
+  const preset = roles.find((r) => r.name.toLowerCase() === role.toLowerCase());
+  const tweaked = preset && (!sameSet(preset.modules, picked) || preset.can_assign_tasks !== assigns);
+
+  function pickRole(name: string) {
+    setRole(name);
+    const r = roles.find((x) => x.name === name);
+    if (r) { setPicked(r.modules); setAssigns(r.can_assign_tasks); }
+  }
 
   async function submit() {
     setBusy(true);
     setError("");
     try {
-      await put<AppUser>(`/api/v1/users/${user.id}/modules`, { modules: picked, can_assign_tasks: assigns });
+      await put<AppUser>(`/api/v1/users/${user.id}/modules`, { modules: picked, can_assign_tasks: assigns, job_role: preset ? preset.name : "" });
       onSaved();
     } catch (e) {
       setError((e as Error).message);
@@ -400,21 +493,13 @@ function ModulesForm({ user, onSaved, onCancel }: { user: AppUser; onSaved: () =
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="space-y-3">
-      <fieldset className="grid gap-2 sm:grid-cols-2">
-        <legend className="sr-only">Modules this member can open</legend>
-        {keys.map((k) => (
-          <label key={k} className="flex items-center gap-2 rounded-md border border-line px-3 py-2">
-            <input type="checkbox" className="size-4 accent-navy" checked={picked.includes(k)}
-              onChange={(e) => setPicked(e.target.checked ? [...picked, k] : picked.filter((p) => p !== k))} />
-            {ACCESS_LABELS[k]}
-          </label>
-        ))}
-      </fieldset>
-      <label className="flex items-start gap-2 rounded-md border border-line bg-paper px-3 py-2">
-        <input type="checkbox" className="mt-1 size-4 accent-navy" checked={assigns} onChange={(e) => setAssigns(e.target.checked)} />
-        <span><span className="font-medium">Can assign tasks</span>
-          <span className="block text-sm text-muted">Gives daily and weekly tasks to others and sees who has filled in their day.</span></span>
-      </label>
+      <Field label="Role" hint={tweaked ? "Changed for this person from the role's modules" : undefined}>
+        {(fid) => <Select id={fid} value={preset?.name ?? ""} onChange={(e) => pickRole(e.target.value)}>
+          <option value="">No role (pick modules below)</option>
+          {roles.map((r) => <option key={r.name} value={r.name}>{r.name}</option>)}
+        </Select>}
+      </Field>
+      <AccessPicker idPrefix={`u-${user.id}`} picked={picked} setPicked={setPicked} assigns={assigns} setAssigns={setAssigns} />
       <p className="text-sm text-muted">Changes apply the next time they sign in, or within an hour.</p>
       {error && <ErrorNote message={error} />}
       <div className="flex justify-end gap-2">
