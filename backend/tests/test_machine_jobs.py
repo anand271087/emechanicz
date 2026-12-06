@@ -42,13 +42,29 @@ def test_member_raises_and_shop_handles():
     j = client.post(f"{M}/jobs", json={**JOB, "team": "assembly", "assigned_person_id": "p2"})
     assert j.status_code == 201
     j = j.json()
-    assert j["job_no"] == "CNC-001/26-27" and j["part_name"] == "Locating pin" and j["customer"] == "Acme Motors"
+    assert j["job_no"] == "ETS-CNC-0001-Dec 26/27" and j["part_name"] == "Locating pin" and j["customer"] == "Acme Motors"
     assert j["customer_id"] == "c1" and j["requester_name"] == "Ravi" and j["late"] and j["team"] == "assembly"
+    assert j["requester_team"] == "Assembly"
+    me2 = client.get(f"{M}/me").json()
+    assert me2["departments"] == {"Ravi": "Assembly", "Murugan": "Machine shop"}
+    # A member always asks in their own name, whatever is sent.
+    own = client.post(f"{M}/jobs", json={**JOB, "requester_name": "murugan"}).json()
+    assert own["requester_name"] == "Ravi" and own["requester_team"] == "Assembly"
+    assert client.put(f"{M}/jobs/{own['id']}", json={**JOB, "requester_name": "Visitor"}).json()["requester_name"] == "Ravi"
+    client.delete(f"{M}/jobs/{own['id']}")
+    # The manufacturing team may raise one for someone else; the department follows the name.
+    as_user("u9", ["manufacturing"])
+    other = client.post(f"{M}/jobs", json={**JOB, "team": "design", "requester_name": "murugan"}).json()
+    assert other["requester_team"] == "Machine shop" and other["team"] == "other"
+    typed = client.put(f"{M}/jobs/{other['id']}", json={**JOB, "requester_name": "Visitor"}).json()
+    assert typed["requester_name"] == "Visitor" and typed["requester_team"] == "" and typed["team"] == "other"
+    client.delete(f"{M}/jobs/{other['id']}")
+    as_user("u1", ["leave"])
     assert j["assigned_person_id"] is None  # members can't assign
     lathe = client.post(f"{M}/jobs", json={**JOB, "machine": "lathe", "project_id": None, "customer_id": "c2",
                                           "project_name": "Gearbox rig"}).json()
-    assert lathe["job_no"] == "LTH-001/26-27" and lathe["project_title"] == "Gearbox rig" and lathe["customer"] == "Zen Drives"
-    assert client.post(f"{M}/jobs", json=JOB).json()["job_no"] == "CNC-002/26-27"
+    assert lathe["job_no"] == "ETS-LATHE-0001-Dec 26/27" and lathe["project_title"] == "Gearbox rig" and lathe["customer"] == "Zen Drives"
+    assert client.post(f"{M}/jobs", json=JOB).json()["job_no"] == "ETS-CNC-0002-Dec 26/27"
     assert client.post(f"{M}/jobs", json={**JOB, "part_name": " "}).status_code == 422
     assert client.post(f"{M}/jobs", json={**JOB, "machine": "mill"}).status_code == 422
 
@@ -56,6 +72,12 @@ def test_member_raises_and_shop_handles():
     up = client.post(f"{M}/jobs/{j['id']}/files", files=[("files", ("pin.nc", b"G0 X0", "text/plain"))]).json()
     fid = up["files"][0]["id"]
     assert client.get(f"{M}/jobs/{j['id']}/files/{fid}").content == b"G0 X0"
+    assert up["files"][0]["kind"] == "other"
+    prog = client.post(f"{M}/jobs/{j['id']}/files?kind=program", files=[("files", ("pin2.nc", b"G1", "text/plain"))]).json()
+    assert [f["kind"] for f in prog["files"]] == ["other", "program"]
+    assert client.post(f"{M}/jobs/{j['id']}/files?kind=photo", files=[("files", ("x.nc", b"G1", "text/plain"))]).status_code == 422
+    inline = client.get(f"{M}/jobs/{j['id']}/files/{prog['files'][1]['id']}?inline=true")
+    assert inline.headers["content-disposition"].startswith("inline")
     assert client.post(f"{M}/jobs/{j['id']}/notes", json={"text": "Drawing rev B attached"}).status_code == 201
     assert client.get(f"{M}/jobs", params={"machine": "cnc", "scope": "all"}).status_code == 403
     assert client.post(f"{M}/jobs/{j['id']}/status", json={"status": "accepted"}).status_code == 403
@@ -68,7 +90,7 @@ def test_member_raises_and_shop_handles():
     me = client.get(f"{M}/me").json()
     assert me["can_manage"] and [p["name"] for p in me["people"]] == ["Murugan", "Ravi"]
     jobs = client.get(f"{M}/jobs", params={"machine": "cnc", "scope": "all", "status": "open"}).json()
-    assert sorted(x["job_no"] for x in jobs) == ["CNC-001/26-27", "CNC-002/26-27"]
+    assert sorted(x["job_no"] for x in jobs) == ["ETS-CNC-0001-Dec 26/27", "ETS-CNC-0002-Dec 26/27"]
     a = client.post(f"{M}/jobs/{j['id']}/status", json={"status": "accepted", "assigned_person_id": "p2"}).json()
     assert a["status"] == "accepted" and a["accepted_on"] == "2026-12-09" and a["assigned_name"] == "Murugan"
     assert client.post(f"{M}/jobs/{j['id']}/status", json={"status": "on_hold"}).status_code == 422
@@ -140,13 +162,13 @@ def test_material_size_in_mm_list_and_requester():
     assert plate["size"] == "300 × 200.5 × 12 mm" and plate["dia_mm"] is None and plate["requester_name"] == "Ravi"
     rod = client.post(f"{M}/jobs", json={**JOB, "machine": "lathe", "material": "EN8 rod", "shape": "rod", "dia_mm": 50,
                                          "length_mm": 120, "width_mm": 5, "requester_name": " Asha  K "}).json()
-    assert rod["size"] == "Ø50 × 120 mm" and rod["width_mm"] is None and rod["requester_name"] == "Asha K"
+    assert rod["size"] == "Ø50 × 120 mm" and rod["width_mm"] is None and rod["requester_name"] == "Ravi"  # members ask as themselves
     typed = client.post(f"{M}/jobs", json={**JOB, "shape": ""}).json()
     assert typed["size"] == "Ø20 × 60" and typed["length_mm"] is None
     assert client.post(f"{M}/jobs", json={**JOB, "shape": "plate", "length_mm": 0}).status_code == 422
     # Editing keeps the requester unless a new name is given.
     e = client.put(f"{M}/jobs/{rod['id']}", json={**JOB, "machine": "lathe", "shape": "rod", "dia_mm": 40}).json()
-    assert e["requester_name"] == "Asha K" and e["size"] == "Ø40 mm"
+    assert e["requester_name"] == "Ravi" and e["size"] == "Ø40 mm"
 
     # Only the manufacturing team keeps the materials list.
     lst = {"materials": [{"name": " FR4  board ", "grade": " FR4  1.6 ", "size": "1220 × 2440 mm", "shape": "plate"},
@@ -184,3 +206,69 @@ def test_workload_counts_completed_in_period_only():
     assert set(w) == {"Selvam", "Murugan"}  # Anbu finished only before the period
     assert w["Selvam"]["open"] == 1 and w["Selvam"]["on_hold"] == 1 and w["Selvam"]["urgent"] == 1 and w["Selvam"]["completed"] == 1
     assert w["Murugan"]["open"] == 0 and w["Murugan"]["completed"] == 1
+
+
+def test_dashboard_lists_materials_with_their_jobs():
+    _, db = make_client(role="admin")
+    db.tables["app_settings"].append({"key": "mfg_materials", "value": [
+        {"name": "Aluminium plate", "grade": "6061-T6", "size": "1220 × 2440 × 12 mm", "shape": "plate"},
+        {"name": "Aluminium plate", "grade": "7075", "size": "", "shape": "plate"},
+        {"name": "EN8 rod", "grade": "", "size": "Ø50 × 3000 mm", "shape": "rod"},
+        {"name": "Delrin rod", "shape": "rod"}]})  # an older entry without grade / size
+    base = {"part_name": "Pin", "qty": 1, "unit": "Nos", "urgent": False, "needed_by": None, "project_id": None, "project_name": "",
+            "customer_id": None, "completed_on": None, "stored_on": None, "assigned_person_id": None, "grade": "", "shape": ""}
+    db.tables["machine_jobs"] += [
+        {**base, "id": "a", "machine": "cnc", "job_no": "CNC-001/26-27", "status": "requested", "material": "aluminium plate", "grade": "7075"},
+        {**base, "id": "b", "machine": "cnc", "job_no": "CNC-002/26-27", "status": "completed", "material": "Aluminium plate",
+         "grade": "6061-t6", "completed_on": "2026-12-03"},
+        {**base, "id": "c", "machine": "lathe", "job_no": "LTH-001/26-27", "status": "accepted", "material": "EN8 rod", "grade": "EN8"},
+        {**base, "id": "d", "machine": "lathe", "job_no": "LTH-002/26-27", "status": "on_hold", "material": "Brass  rod", "shape": "rod"},
+        {**base, "id": "e", "machine": "cnc", "job_no": "CNC-003/26-27", "status": "requested", "material": "Aluminium plate"},  # which grade?
+        {**base, "id": "f", "machine": "cnc", "job_no": "CNC-004/26-27", "status": "cancelled", "material": "Copper"},
+    ]
+    mats = svc.summary(db, "2026-12-01", "2026-12-31", TODAY)["materials"]
+    got = [(m["name"], m["grade"], m["listed"], m["open"], m["cnc"], m["lathe"], m["completed"]) for m in mats]
+    assert got == [("Aluminium plate", "6061-T6", True, 0, 0, 0, 1), ("Aluminium plate", "7075", True, 1, 1, 0, 0),
+                   ("EN8 rod", "", True, 1, 0, 1, 0), ("Delrin rod", "", True, 0, 0, 0, 0),
+                   ("Aluminium plate", "", False, 1, 1, 0, 0), ("Brass rod", "", False, 1, 0, 1, 0)]
+    assert mats[0]["size"] == "1220 × 2440 × 12 mm" and mats[3]["shape"] == "rod"
+
+
+def test_machinist_sets_work_status():
+    client, db = make_client(role="user", modules=["leave"], user_id="u1")
+    seed(db)
+    j = client.post(f"{M}/jobs", json=JOB).json()
+    assert j["work_status"] == "not_started" and j["can_set_work"] is False
+    # The requester isn't the machinist.
+    assert client.put(f"{M}/jobs/{j['id']}/work-status", json={"work_status": "in_progress"}).status_code == 403
+    as_user("admin", [], role="admin")
+    client.post(f"{M}/jobs/{j['id']}/status", json={"status": "accepted", "assigned_person_id": "p2"})
+    as_user("u9", ["leave"])  # Murugan, linked to p2
+    got = client.get(f"{M}/jobs/{j['id']}").json()
+    assert got["can_set_work"] is True
+    w = client.put(f"{M}/jobs/{j['id']}/work-status", json={"work_status": "in_progress"}).json()
+    assert w["work_status"] == "in_progress" and w["status"] == "accepted"
+    w = client.put(f"{M}/jobs/{j['id']}/work-status", json={"work_status": "completed"}).json()
+    assert w["status"] == "completed" and w["completed_on"] == TODAY.isoformat()
+    w = client.put(f"{M}/jobs/{j['id']}/work-status", json={"work_status": "not_started"}).json()
+    assert w["status"] == "accepted" and w["completed_on"] is None and w["work_status"] == "not_started"
+    assert client.put(f"{M}/jobs/{j['id']}/work-status", json={"work_status": "done"}).status_code == 422
+    # The manager's moves keep it in step; a job on hold must be reopened first.
+    as_user("admin", [], role="admin")
+    assert client.post(f"{M}/jobs/{j['id']}/status", json={"status": "completed"}).json()["work_status"] == "completed"
+    client.post(f"{M}/jobs/{j['id']}/status", json={"status": "on_hold", "note": "Waiting for material"})
+    as_user("u9", ["leave"])
+    assert client.put(f"{M}/jobs/{j['id']}/work-status", json={"work_status": "in_progress"}).status_code == 409
+
+
+def test_job_numbers_per_machine_and_year():
+    _, db = make_client(role="admin")
+    assert svc.format_job_no("cnc", 1, date(2028, 1, 15)) == "ETS-CNC-0001-Jan 27/28"
+    assert svc.format_job_no("lathe", 12, date(2027, 4, 1)) == "ETS-LATHE-0012-Apr 27/28"
+    db.tables["machine_jobs"] += [{"id": "a", "machine": "cnc", "job_no": "CNC-007/26-27"},  # older style counts
+                                  {"id": "b", "machine": "cnc", "job_no": "ETS-CNC-0004-Nov 26/27"},
+                                  {"id": "c", "machine": "lathe", "job_no": "ETS-LATHE-0020-Dec 26/27"},
+                                  {"id": "d", "machine": "cnc", "job_no": "ETS-CNC-0099-Mar 25/26"}]  # last year
+    assert svc._next_no(db, "cnc", date(2027, 3, 31)) == "ETS-CNC-0008-Mar 26/27"
+    assert svc._next_no(db, "lathe", date(2027, 1, 2)) == "ETS-LATHE-0021-Jan 26/27"
+    assert svc._next_no(db, "cnc", date(2027, 4, 1)) == "ETS-CNC-0001-Apr 27/28"  # a new financial year starts again

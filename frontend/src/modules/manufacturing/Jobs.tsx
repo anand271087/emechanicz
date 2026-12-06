@@ -5,7 +5,7 @@ import { api, post, put, uploadFiles } from "../../lib/api";
 import { useLoad } from "../../lib/useLoad";
 import { dmy } from "../people/peopleLogic";
 import {
-  counts, findMaterial, isMachine, JOB_LABELS, JOB_STYLES, MACHINES, matches, MAX_FILE_MB, qtyText, SHAPES, sizeText, TEAMS, tooBig,
+  counts, deptOf, deptText, findMaterial, isMachine, JOB_LABELS, MAIN_FILE, mainFiles, WORK_LABELS, WORK_STYLES, JOB_STYLES, MACHINES, matches, MAX_FILE_MB, qtyText, SHAPES, sizeText, tooBig,
   type Job, type Machine, type MfgMe, type Shape, type Team,
 } from "./mfgLogic";
 
@@ -28,7 +28,7 @@ export default function Jobs() {
   return (
     <>
       <PageHeader title={`${name} jobs`} actions={<Button onClick={() => setRaising(true)}>New {name} job</Button>}>
-        <p className="text-muted">Parts to be made on the {machine === "cnc" ? "CNC" : "lathe"} for the design or assembly team: customer, project,
+        <p className="text-muted">Parts to be made on the {machine === "cnc" ? "CNC" : "lathe"} for any team: customer, project,
           material, size, quantity and the program or drawing. The machine shop accepts, completes and hands them to the store.</p>
       </PageHeader>
       {me.can_manage && (
@@ -101,7 +101,9 @@ function JobList({ me, machine, scope }: { me: MfgMe; machine: Machine; scope: S
                 <tr key={j.id} className="border-b border-line last:border-0 align-top hover:bg-paper/60">
                   <td className="whitespace-nowrap px-3 py-2">
                     <Link className="font-semibold text-navy hover:underline" to={`/manufacturing/${machine}/${j.id}`}>{j.job_no}</Link>
-                    {j.files.length > 0 && <div className="text-xs text-muted">📄 {j.files.length} file{j.files.length > 1 ? "s" : ""}</div>}
+                    {mainFiles(j).length > 0 && <div className="text-xs font-medium text-navy">📄 {MAIN_FILE[j.machine].label}</div>}
+                    {j.files.length > mainFiles(j).length &&
+                      <div className="text-xs text-muted">+ {j.files.length - mainFiles(j).length} other file{j.files.length - mainFiles(j).length > 1 ? "s" : ""}</div>}
                   </td>
                   <td className="px-3 py-2"><div className="font-medium text-ink">{j.part_name}</div>
                     {j.drawing_no && <div className="text-xs text-muted">Drg {j.drawing_no}</div>}</td>
@@ -109,7 +111,7 @@ function JobList({ me, machine, scope }: { me: MfgMe; machine: Machine; scope: S
                   <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{qtyText(Number(j.qty))} {j.unit}</td>
                   <td className="px-3 py-2">{j.customer || <span className="text-muted">No customer</span>}
                     <div className="text-xs text-muted">{j.project_title || "No project"}</div></td>
-                  <td className="px-3 py-2">{j.requester_name}<div className="text-xs text-muted">{TEAMS[j.team]}</div></td>
+                  <td className="px-3 py-2">{j.requester_name}{deptText(j) && <div className="text-xs text-muted">{deptText(j)}</div>}</td>
                   <td className="whitespace-nowrap px-3 py-2">
                     {j.needed_by ? dmy(j.needed_by) : <span className="text-muted">—</span>}
                     {j.urgent && <span className="ml-1.5 rounded bg-danger-soft px-1.5 py-0.5 text-xs font-semibold text-danger">Urgent</span>}
@@ -118,6 +120,10 @@ function JobList({ me, machine, scope }: { me: MfgMe; machine: Machine; scope: S
                   <td className="px-3 py-2">
                     <span className={`rounded px-2 py-0.5 text-xs font-semibold ${JOB_STYLES[j.status]}`}>{JOB_LABELS[j.status]}</span>
                     {j.assigned_name && <div className="mt-1 text-xs text-muted">{j.assigned_name}</div>}
+                    {j.status === "accepted" && (
+                      <span className={`mt-1 inline-block rounded border px-1.5 text-[11px] font-semibold ${WORK_STYLES[j.work_status ?? "not_started"]}`}>
+                        {WORK_LABELS[j.work_status ?? "not_started"]}</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -164,11 +170,14 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
     qty: "1", unit: "Nos", needed_by: "", urgent: false, notes: "", assigned_person_id: "",
     requester_name: me.my_name, shape: machine === "lathe" ? "rod" : "plate", length_mm: "", width_mm: "", thickness_mm: "", dia_mm: "" });
   const [files, setFiles] = useState<File[]>([]);
+  const [mainUp, setMainUp] = useState<File[]>([]);
+  const main = MAIN_FILE[machine];
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<Form>) => setF({ ...f, ...patch });
   const q = Number(f.qty);
   const stock = findMaterial(me.materials, f.material, f.grade);
+  const dept = deptOf(me.departments ?? {}, f.requester_name);
 
   function pickProject(id: string) {
     const p = me.projects.find((x) => x.id === id);
@@ -180,7 +189,7 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
     if (!(q > 0)) { setError("The quantity must be more than 0."); return; }
     const dims = (["length_mm", "width_mm", "thickness_mm", "dia_mm"] as const).map((k) => numOrNull(f[k]));
     if (dims.some((v) => v != null && !(v > 0))) { setError("Sizes in mm must be numbers above 0."); return; }
-    const big = tooBig(files);
+    const big = tooBig([...mainUp, ...files]);
     if (big) { setError(big); return; }
     setBusy(true);
     setError("");
@@ -189,12 +198,11 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
         needed_by: f.needed_by || null, assigned_person_id: f.assigned_person_id || null, length_mm: numOrNull(f.length_mm),
         width_mm: numOrNull(f.width_mm), thickness_mm: numOrNull(f.thickness_mm), dia_mm: numOrNull(f.dia_mm) };
       let saved = job ? await put<Job>(`${MFG}/jobs/${job.id}`, body) : await post<Job>(`${MFG}/jobs`, body);
-      if (files.length) {
-        try {
-          saved = await uploadFiles<Job>(`${MFG}/jobs/${saved.id}/files`, files);
-        } catch (e) {
-          toast(`Job saved, but the files didn't upload: ${(e as Error).message}`, "error");
-        }
+      try {
+        if (mainUp.length) saved = await uploadFiles<Job>(`${MFG}/jobs/${saved.id}/files?kind=${main.kind}`, mainUp);
+        if (files.length) saved = await uploadFiles<Job>(`${MFG}/jobs/${saved.id}/files`, files);
+      } catch (e) {
+        toast(`Job saved, but the files didn't upload: ${(e as Error).message}`, "error");
       }
       toast(job ? "Job saved" : `${saved.job_no} sent to the machine shop`);
       onSaved(saved);
@@ -208,20 +216,26 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
   return (
     <Modal open onClose={onClose} title={job ? `Edit ${job.job_no}` : `New ${MACHINES[machine]} job`}>
       <div className="space-y-3">
-        <div>
-          <p className="mb-1 text-sm font-medium text-muted">Request from</p>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Request from">
-              {(Object.keys(TEAMS) as Team[]).map((t) => (
-                <button key={t} type="button" aria-pressed={f.team === t} onClick={() => set({ team: t })}
-                  className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${f.team === t ? "border-navy bg-navy text-white" : "border-line"}`}>
-                  {TEAMS[t]}</button>
-              ))}
+        <div className="grid items-start gap-3 sm:grid-cols-[3fr_2fr]">
+          {me.can_manage ? (
+            <Field label="Requested by (name)" hint={job ? undefined : "You, unless you're raising it for someone else"}>
+              {(fid) => <Input id={fid} value={f.requester_name} list="mfg-requesters" placeholder="Name of the person asking"
+                onChange={(e) => set({ requester_name: e.target.value })} />}
+            </Field>
+          ) : (
+            <div>
+              <p className="mb-1 text-sm font-medium text-muted">Requested by</p>
+              <p className="rounded-md border border-line bg-paper px-3 py-2 text-sm font-semibold text-ink">{f.requester_name}</p>
+              <p className="mt-1 text-xs text-muted">From your sign-in</p>
+            </div>
+          )}
+          <div>
+            <p className="mb-1 text-sm font-medium text-muted">Department</p>
+            <p className="rounded-md border border-line bg-paper px-3 py-2 text-sm" aria-live="polite">{dept === undefined
+              ? <span className="text-muted">{f.requester_name.trim() ? "Not in People" : "Pick a name"}</span>
+              : dept ? <b className="text-ink">{dept}</b> : <span className="text-muted">No department in People</span>}</p>
           </div>
         </div>
-        <Field label="Requested by (name)" hint={job ? undefined : "You, unless you're raising it for someone else"}>
-          {(fid) => <Input id={fid} value={f.requester_name} list="mfg-requesters" placeholder="Name of the person asking"
-            onChange={(e) => set({ requester_name: e.target.value })} />}
-        </Field>
         <datalist id="mfg-requesters">{me.requesters.map((n) => <option key={n} value={n} />)}</datalist>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Customer">
@@ -297,6 +311,27 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
             <p className="mt-2 text-sm">Shows as <MaterialChip job={{ material: f.material.trim(), grade: f.grade.trim(), size: sizeText(f.shape, { length_mm: numOrNull(f.length_mm),
               width_mm: numOrNull(f.width_mm), thickness_mm: numOrNull(f.thickness_mm), dia_mm: numOrNull(f.dia_mm) }) }} /></p>
           )}
+          <div className="mt-3 rounded-md border border-fixture bg-white px-3 py-2">
+            <label className="inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-navy hover:underline">
+              <input type="file" multiple className="sr-only" aria-label={`Upload ${main.inText}`}
+                onChange={(e) => { setMainUp([...mainUp, ...(e.target.files ?? [])]); e.target.value = ""; }} />
+              + Upload {main.inText}
+            </label>
+            <span className="ml-2 text-xs text-muted">{machine === "cnc" ? "The program the CNC runs" : "The drawing the lathe works from"};
+              any type, up to {MAX_FILE_MB} MB each.</span>
+            {(job ? mainFiles(job).length > 0 : false) && (
+              <p className="mt-1 text-xs text-muted">Already attached: {mainFiles(job!).map((x) => x.name).join(", ")}</p>
+            )}
+            {mainUp.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-2">
+                {mainUp.map((x, k) => (
+                  <span key={`${x.name}${k}`} className="rounded bg-fixture-soft px-2 py-0.5 text-xs font-medium">📄 {x.name}
+                    <button type="button" aria-label={`Remove ${x.name}`} className="ml-1 text-muted hover:text-danger"
+                      onClick={() => setMainUp(mainUp.filter((_, j) => j !== k))}>×</button></span>
+                ))}
+              </div>
+            )}
+          </div>
         </fieldset>
         <div className="grid items-end gap-3 grid-cols-2 sm:grid-cols-4">
           <Field label="Quantity">{(fid) => <Input id={fid} inputMode="decimal" value={f.qty} onChange={(e) => set({ qty: e.target.value })} />}</Field>
@@ -320,11 +355,11 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
         {!job && (
           <div>
             <label className="inline-flex cursor-pointer items-center gap-1 text-sm font-medium text-navy hover:underline">
-              <input type="file" multiple className="sr-only" aria-label="Upload program or design files"
+              <input type="file" multiple className="sr-only" aria-label="Upload other design files"
                 onChange={(e) => { setFiles([...files, ...(e.target.files ?? [])]); e.target.value = ""; }} />
-              + Upload program / design files
+              + Upload other design files
             </label>
-            <span className="ml-2 text-xs text-muted">CNC programs, drawings, CAD; any type, up to {MAX_FILE_MB} MB each.</span>
+            <span className="ml-2 text-xs text-muted">CAD, photos, references; any type, up to {MAX_FILE_MB} MB each.</span>
             {files.length > 0 && (
               <div className="mt-1 flex flex-wrap gap-2">
                 {files.map((x, k) => (

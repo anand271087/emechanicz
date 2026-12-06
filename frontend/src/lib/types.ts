@@ -247,6 +247,9 @@ export interface DashboardData {
     by_machinist: { person_id: string; name: string; open: number; cnc: number; lathe: number; accepted: number; on_hold: number;
       late: number; urgent: number; completed: number }[];
     unassigned: number;
+    /** The materials list in its order, then materials jobs use that aren't listed (listed false). */
+    materials: { name: string; grade: string; size: string; shape: "plate" | "rod" | ""; listed: boolean; open: number; cnc: number;
+      lathe: number; completed: number }[];
   };
 }
 

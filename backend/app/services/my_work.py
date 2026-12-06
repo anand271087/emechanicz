@@ -109,7 +109,7 @@ def _machine_jobs(db, pid: str, today: date) -> dict | None:
     the dashboard, and jobs completed per week / month / year. None when they have never been given a job."""
     from app.services.machine_jobs import OPEN
     t = today.isoformat()
-    rows = db.table("machine_jobs").select("id, machine, job_no, part_name, material, grade, size, qty, unit, status, urgent, "
+    rows = db.table("machine_jobs").select("id, machine, job_no, part_name, material, grade, size, qty, unit, status, work_status, urgent, "
                                            "needed_by, project_name, completed_on, projects(title), customers(company_name)") \
         .eq("assigned_person_id", pid).execute().data
     if not rows:
@@ -125,7 +125,8 @@ def _machine_jobs(db, pid: str, today: date) -> dict | None:
         "completed": _series([r["completed_on"] for r in rows if r.get("completed_on")], today),
         "jobs": [{"id": r["id"], "machine": r["machine"], "job_no": r["job_no"], "part_name": r["part_name"],
                   "material": r.get("material") or "", "grade": r.get("grade") or "", "size": r.get("size") or "", "qty": float(r["qty"]),
-                  "unit": r.get("unit") or "Nos", "status": r["status"], "urgent": bool(r.get("urgent")), "late": r["late"],
+                  "unit": r.get("unit") or "Nos", "status": r["status"],
+                  "work_status": r.get("work_status") or "not_started", "urgent": bool(r.get("urgent")), "late": r["late"],
                   "needed_by": r.get("needed_by"),
                   "project": (r.get("projects") or {}).get("title") or r.get("project_name") or "",
                   "customer": (r.get("customers") or {}).get("company_name", "")} for r in open_],

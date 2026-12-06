@@ -526,6 +526,48 @@ function InventoryPanel({ data, can }: { data: DashboardData; can: (p: string) =
   );
 }
 
+/** The machine shop's materials list with how many open CNC / lathe jobs use each and how many were completed this period. */
+function MaterialUse({ list, canEdit }: { list: DashboardData["manufacturing"]["materials"]; canEdit: boolean }) {
+  const listedNames = new Set(list.filter((m) => m.listed).map((m) => m.name.toLowerCase()));
+  return (
+    <>
+      <p className="mb-1 mt-4 flex items-baseline justify-between gap-2 text-sm font-medium text-muted">
+        <span>Materials <span className="text-xs font-normal">(open jobs, and done this period)</span></span>
+        {canEdit && <Link to="/manufacturing/materials" className="text-xs font-medium text-navy hover:underline">Edit list →</Link>}
+      </p>
+      {list.length === 0 ? <p className="text-sm text-muted">No materials listed yet.</p> : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-xs text-muted"><tr>
+              <th className="py-1 pr-2 font-medium">Material · grade / part no</th>
+              <th className="px-2 py-1 font-medium">Size</th>
+              <th className="px-2 py-1 text-right font-medium">Open</th>
+              <th className="whitespace-nowrap px-2 py-1 text-right font-medium">CNC · Lathe</th>
+              <th className="py-1 pl-2 text-right font-medium">Done</th>
+            </tr></thead>
+            <tbody className="divide-y divide-line tabular-nums">
+              {list.map((m) => (
+                <tr key={`${m.listed}|${m.name}|${m.grade}`} className={m.listed ? "" : "text-muted"}>
+                  <td className="py-1.5 pr-2">
+                    <span className={m.listed ? "font-medium text-ink" : "italic"}>{m.name}</span>
+                    {!m.listed && <span className="ml-1.5 rounded bg-draft-soft px-1 text-[11px] font-semibold not-italic text-draft">
+                      {listedNames.has(m.name.toLowerCase()) && !m.grade ? "grade not given" : "not in the list"}</span>}
+                    {m.grade && <span className="block text-xs text-muted">{m.grade}</span>}
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-1.5">{m.size || <span className="text-muted">—</span>}</td>
+                  <td className={`px-2 py-1.5 text-right ${m.open ? "font-semibold text-navy" : "text-muted"}`}>{m.open}</td>
+                  <td className="px-2 py-1.5 text-right text-muted">{m.cnc} · {m.lathe}</td>
+                  <td className="py-1.5 pl-2 text-right">{m.completed}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
 function ManufacturingPanel({ data, can }: { data: DashboardData; can: (p: string) => boolean }) {
   const mf = data.manufacturing;
   const q = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ""));
@@ -585,6 +627,7 @@ function ManufacturingPanel({ data, can }: { data: DashboardData; can: (p: strin
           </table>
         </div>
       )}
+      <MaterialUse list={mf.materials ?? []} canEdit={can("/manufacturing/materials")} />
       <p className="mb-1 mt-4 text-sm font-medium text-muted">Needs attention</p>
       {mf.attention.length === 0 ? <p className="text-sm text-muted">No open jobs.</p> : (
         <ul className="divide-y divide-line text-sm">

@@ -37,7 +37,7 @@ class MaterialsIn(BaseModel):
 class JobIn(BaseModel):
     """A CNC or lathe job: what to make, for which customer and project, from what material, how many."""
     machine: Machine
-    team: Team = "design"
+    team: Team = "other"  # ignored: set from the requester's People team (department)
     customer_id: str | None = None
     project_id: str | None = None
     project_name: str = ""
@@ -85,6 +85,11 @@ class JobStatusIn(BaseModel):
     on_date: date | None = None  # defaults to today
     store_received_by: str = ""  # for given_to_store
     assigned_person_id: str | None = None  # kept when not sent with accepted
+
+
+class WorkStatusIn(BaseModel):
+    """The machinist's own status for a job."""
+    work_status: Literal["not_started", "in_progress", "completed"]
 
 
 class JobNoteIn(BaseModel):

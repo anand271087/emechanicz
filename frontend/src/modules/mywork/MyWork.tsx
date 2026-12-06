@@ -7,7 +7,8 @@ import { useLoad } from "../../lib/useLoad";
 import { canOpen, MODULES } from "../registry";
 import { dmy, LEAVE_LABELS, type LeaveType } from "../people/peopleLogic";
 import { MaterialChip } from "../manufacturing/Jobs";
-import { JOB_LABELS, JOB_STYLES, MACHINES, qtyText, type JobStatus, type Machine } from "../manufacturing/mfgLogic";
+import { JOB_LABELS, JOB_STYLES, MACHINES, qtyText, workOpen, type JobStatus, type Machine, type WorkStatus } from "../manufacturing/mfgLogic";
+import { WorkStatusPicker } from "../manufacturing/WorkBits";
 import { STAGE_LABELS, STAGE_STYLES, type StageStatus } from "../projects/projLogic";
 import { hoursText, type Task } from "../tasks/taskLogic";
 import { periodLabel, type Series } from "./myWorkLogic";
@@ -28,7 +29,7 @@ interface MyWorkData {
   machine_jobs: {
     open: number; cnc: number; lathe: number; accepted: number; on_hold: number; late: number; urgent: number; completed: Series;
     jobs: { id: string; machine: Machine; job_no: string; part_name: string; material: string; grade: string; size: string; qty: number; unit: string;
-      status: JobStatus; urgent: boolean; late: boolean; needed_by: string | null; project: string; customer: string }[];
+      status: JobStatus; work_status: WorkStatus; urgent: boolean; late: boolean; needed_by: string | null; project: string; customer: string }[];
   } | null;
 }
 
@@ -37,7 +38,7 @@ const BAR = "#257de0";
 
 export default function MyWork() {
   const { isAdmin, modules } = useAuth();
-  const { data, error } = useLoad(() => api<MyWorkData>("/api/v1/my-work"), []);
+  const { data, error, reload } = useLoad(() => api<MyWorkData>("/api/v1/my-work"), []);
   const can = (path: string) => { const m = MODULES.find((x) => x.path === path); return !!m && canOpen(m, isAdmin, modules); };
   if (error) return <ErrorNote message={error} />;
   if (!data) return <Spinner />;
@@ -109,7 +110,7 @@ export default function MyWork() {
         </Panel>
       </div>
 
-      {data.machine_jobs && <MachineJobs m={data.machine_jobs} fy={data.fy} />}
+      {data.machine_jobs && <MachineJobs m={data.machine_jobs} fy={data.fy} onChanged={reload} />}
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[3fr_2fr]">
         <Completed c={c} />
@@ -143,7 +144,7 @@ export default function MyWork() {
 }
 
 /** CNC / lathe jobs assigned to me as machinist. */
-function MachineJobs({ m, fy }: { m: NonNullable<MyWorkData["machine_jobs"]>; fy: string }) {
+function MachineJobs({ m, fy, onChanged }: { m: NonNullable<MyWorkData["machine_jobs"]>; fy: string; onChanged: () => void }) {
   return (
     <Panel title="My machine jobs" className="mt-5" actions={<Link to="/manufacturing/cnc" className="text-sm font-medium text-navy hover:underline">CNC &amp; Lathe →</Link>}>
       <p className="text-sm"><b className="text-2xl text-navy">{m.open}</b> open
@@ -156,7 +157,7 @@ function MachineJobs({ m, fy }: { m: NonNullable<MyWorkData["machine_jobs"]>; fy
         <ul className="divide-y divide-line">
           {m.jobs.map((j) => (
             <li key={j.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-              <Link to={`/manufacturing/${j.machine}/${j.id}`} className="w-32 shrink-0 font-semibold text-navy hover:underline">{j.job_no}</Link>
+              <Link to={`/manufacturing/${j.machine}/${j.id}`} className="w-52 shrink-0 whitespace-nowrap font-semibold text-navy hover:underline">{j.job_no}</Link>
               <span className="min-w-40 flex-1">
                 <span className="font-medium text-ink">{j.part_name}</span> × {qtyText(j.qty)} {j.unit}
                 <span className="block text-xs text-muted">{MACHINES[j.machine]} · {j.project || j.customer || "No project"}</span>
@@ -166,6 +167,11 @@ function MachineJobs({ m, fy }: { m: NonNullable<MyWorkData["machine_jobs"]>; fy
               {j.urgent && <span className="rounded bg-danger-soft px-1.5 py-0.5 text-xs font-semibold text-danger">Urgent</span>}
               <span className={`w-36 text-right text-sm ${j.late ? "font-semibold text-danger" : "text-muted"}`}>
                 {j.needed_by ? `${j.late ? "⚠ was due" : "Needed by"} ${dmy(j.needed_by)}` : "No date"}</span>
+              <div className="flex w-full items-center justify-end gap-2">
+                <span className="text-xs text-muted">My status:</span>
+                {workOpen(j.status) ? <WorkStatusPicker compact jobId={j.id} value={j.work_status} onSaved={onChanged} />
+                  : <span className="text-xs text-muted">{JOB_LABELS[j.status]}: the manufacturing team has to reopen it</span>}
+              </div>
             </li>
           ))}
         </ul>

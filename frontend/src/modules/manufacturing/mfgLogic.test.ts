@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { counts, findMaterial, isMachine, matches, nextStatus, qtyText, sizeText, type Job } from "./mfgLogic";
+import { counts, deptOf, deptText, findMaterial, isMachine, mainFiles, otherFiles, workOpen, matches, nextStatus, qtyText, sizeText, type Job } from "./mfgLogic";
 
 const job = (p: Partial<Job>): Job => ({
   id: "1", machine: "cnc", job_no: "CNC-001/26-27", requested_by: "u1", requester_name: "Ravi", team: "design",
@@ -7,7 +7,7 @@ const job = (p: Partial<Job>): Job => ({
   part_name: "Locating pin", drawing_no: "EOL-012", material: "EN8", grade: "", size: "Ø20", qty: 4, unit: "Nos",
   shape: "", length_mm: null, width_mm: null, thickness_mm: null, dia_mm: null,
   needed_by: null, urgent: false, notes: "", status: "requested", status_note: "", assigned_person_id: null, assigned_name: "",
-  accepted_on: null, completed_on: null, stored_on: null, store_received_by: "", late: false, created_at: "", notes_log: [], files: [], ...p,
+  accepted_on: null, completed_on: null, stored_on: null, store_received_by: "", late: false, created_at: "", notes_log: [], files: [], work_status: "not_started", requester_team: "", ...p,
 });
 
 describe("manufacturing jobs", () => {
@@ -51,5 +51,31 @@ describe("materials list", () => {
     expect(findMaterial(list, "Aluminium plate")).toBeUndefined();
     expect(findMaterial(list, "aluminium plate", "7075")?.grade).toBe("7075");
     expect(findMaterial(list, "Brass")).toBeUndefined();
+  });
+});
+
+describe("program and drawing files", () => {
+  const f = (id: string, kind: "program" | "drawing" | "other") => ({ id, name: id, size: 1, content_type: "", created_at: "", uploaded_by: null, kind });
+  it("splits the machine's own file from the rest", () => {
+    const files = [f("a", "program"), f("b", "drawing"), f("c", "other")];
+    expect(mainFiles(job({ files })).map((x) => x.id)).toEqual(["a"]);
+    expect(mainFiles(job({ machine: "lathe", files })).map((x) => x.id)).toEqual(["b"]);
+    expect(otherFiles(job({ machine: "lathe", files })).map((x) => x.id)).toEqual(["a", "c"]);
+  });
+  it("lets the machinist set open and completed jobs only", () => {
+    expect(workOpen("accepted")).toBe(true);
+    expect(workOpen("on_hold")).toBe(false);
+    expect(workOpen("given_to_store")).toBe(false);
+  });
+});
+
+describe("requester department", () => {
+  it("comes from People, else the older team pick", () => {
+    expect(deptText(job({ requester_team: "Machine shop", team: "design" }))).toBe("Machine shop");
+    expect(deptText(job({ team: "assembly" }))).toBe("Assembly team");
+    expect(deptText(job({ team: "other" }))).toBe("");
+    expect(deptOf({ "Ravi Kumar": "Assembly", Asha: "" }, " ravi  KUMAR ")).toBe("Assembly");
+    expect(deptOf({ Asha: "" }, "Asha")).toBe("");
+    expect(deptOf({ Asha: "" }, "Visitor")).toBeUndefined();
   });
 });

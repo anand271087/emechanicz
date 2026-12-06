@@ -1,7 +1,9 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, File, Response, UploadFile
 
 from app.deps import CurrentUser, get_current_user, get_db
-from app.schemas.machine_job import JobIn, JobNoteIn, JobStatusIn, MaterialsIn
+from app.schemas.machine_job import JobIn, JobNoteIn, JobStatusIn, MaterialsIn, WorkStatusIn
 from app.services import machine_jobs as svc
 
 # Open to every signed-in member: anyone can raise a CNC or lathe job. Every job, and changing where it
@@ -46,6 +48,12 @@ def delete(jid: str, db=Depends(get_db), user: CurrentUser = Depends(get_current
     svc.delete(db, jid, user)
 
 
+@router.put("/jobs/{jid}/work-status")
+def set_work_status(jid: str, body: WorkStatusIn, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """The machinist's own status: not_started / in_progress / completed."""
+    return svc.set_work_status(db, jid, body.work_status, user)
+
+
 @router.post("/jobs/{jid}/status")
 def set_status(jid: str, body: JobStatusIn, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     return svc.set_status(db, jid, body, user)
@@ -62,11 +70,11 @@ def delete_note(jid: str, nid: str, db=Depends(get_db), user: CurrentUser = Depe
 
 
 @router.post("/jobs/{jid}/files", status_code=201)
-async def upload(jid: str, files: list[UploadFile] = File(...), db=Depends(get_db),
-                 user: CurrentUser = Depends(get_current_user)):
-    """CNC programs, drawings, CAD files of any type, up to 50 MB each."""
+async def upload(jid: str, files: list[UploadFile] = File(...), kind: Literal["program", "drawing", "other"] = "other",
+                 db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """CNC programs, drawings, CAD files of any type, up to 50 MB each. kind: program (CNC), drawing (lathe) or other."""
     for f in files:
-        svc.add_file(db, jid, f.filename or "file", await f.read(svc.MAX_FILE_BYTES + 1), f.content_type, user)
+        svc.add_file(db, jid, f.filename or "file", await f.read(svc.MAX_FILE_BYTES + 1), f.content_type, user, kind)
     return svc.fetch(db, jid, user)
 
 

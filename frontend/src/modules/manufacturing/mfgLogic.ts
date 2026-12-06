@@ -17,7 +17,24 @@ export const JOB_STYLES: Record<JobStatus, string> = {
 /** The usual order a job moves through; on hold and cancelled sit beside it. */
 export const FLOW: JobStatus[] = ["requested", "accepted", "completed", "given_to_store"];
 
-export interface JobFile { id: string; name: string; size: number; content_type: string; created_at: string; uploaded_by: string | null }
+export type FileKind = "program" | "drawing" | "other";
+export interface JobFile { id: string; name: string; size: number; content_type: string; created_at: string; uploaded_by: string | null; kind: FileKind }
+
+/** The file each machine works from, uploaded in the job's material box: the CNC runs a program, the lathe follows a drawing. */
+export const MAIN_FILE: Record<Machine, { kind: Exclude<FileKind, "other">; label: string; inText: string }> = {
+  cnc: { kind: "program", label: "CNC program", inText: "CNC program" }, lathe: { kind: "drawing", label: "Drawing", inText: "drawing" },
+};
+export const mainFiles = (job: Pick<Job, "machine" | "files">) => job.files.filter((f) => f.kind === MAIN_FILE[job.machine].kind);
+export const otherFiles = (job: Pick<Job, "machine" | "files">) => job.files.filter((f) => f.kind !== MAIN_FILE[job.machine].kind);
+
+/** The machinist's own word on a job. */
+export type WorkStatus = "not_started" | "in_progress" | "completed";
+export const WORK_LABELS: Record<WorkStatus, string> = { not_started: "Yet to start", in_progress: "In progress", completed: "Completed" };
+export const WORK_STYLES: Record<WorkStatus, string> = {
+  not_started: "border-line bg-white text-muted", in_progress: "border-draft bg-draft-soft text-draft", completed: "border-sent bg-sent-soft text-sent",
+};
+/** A job the machinist can still set: not on hold, cancelled or already with the store. */
+export const workOpen = (status: JobStatus) => status === "requested" || status === "accepted" || status === "completed";
 export interface JobNote { id: string; on_date: string; text: string; created_by: string | null; by_name: string }
 
 export interface Job {
@@ -29,6 +46,11 @@ export interface Job {
   status: JobStatus; status_note: string; assigned_person_id: string | null; assigned_name: string;
   accepted_on: string | null; completed_on: string | null; stored_on: string | null; store_received_by: string;
   late: boolean; created_at: string; notes_log: JobNote[]; files: JobFile[];
+  work_status: WorkStatus;
+  /** The requester's department from People (empty when the name isn't a People record). */
+  requester_team: string;
+  /** Only on a single job: the caller is its machinist or on the manufacturing team. */
+  can_set_work?: boolean;
 }
 
 export interface MfgMe {
@@ -37,6 +59,8 @@ export interface MfgMe {
   projects: { id: string; title: string; customer: string; customer_id: string | null }[];
   people: { id: string; name: string }[];
   my_name: string; requesters: string[]; materials: MfgMaterial[];
+  /** People name → department (People → team). */
+  departments: Record<string, string>;
 }
 
 export type Shape = "" | "plate" | "rod";
@@ -105,4 +129,14 @@ export async function openJobFile(jobId: string, file: JobFile): Promise<void> {
   if (tab) tab.location.href = url;
   else window.location.href = url;
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** The requester's department: from People, else the team picked on older jobs. */
+export const deptText = (j: Pick<Job, "requester_team" | "team">) => j.requester_team || (j.team && j.team !== "other" ? TEAMS[j.team] : "");
+
+/** The department of a typed / picked requester name, matched like the server (case and spaces ignored). */
+export function deptOf(departments: Record<string, string>, name: string): string | undefined {
+  const key = name.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+  const hit = Object.keys(departments).find((n) => n.split(/\s+/).filter(Boolean).join(" ").toLowerCase() === key);
+  return hit === undefined ? undefined : departments[hit];
 }

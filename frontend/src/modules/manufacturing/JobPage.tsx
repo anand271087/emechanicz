@@ -7,9 +7,10 @@ import { useLoad } from "../../lib/useLoad";
 import { dmy } from "../people/peopleLogic";
 import { JobDialog, MaterialChip, MFG } from "./Jobs";
 import {
-  FLOW, isMachine, JOB_LABELS, JOB_STYLES, MACHINES, MAX_FILE_MB, nextStatus, openJobFile, qtyText, TEAMS, tooBig,
-  type Job, type JobStatus, type MfgMe,
+  FLOW, isMachine, JOB_LABELS, JOB_STYLES, MACHINES, MAIN_FILE, MAX_FILE_MB, nextStatus, openJobFile, otherFiles, qtyText, deptText, tooBig,
+  WORK_LABELS, WORK_STYLES, workOpen, type Job, type JobStatus, type MfgMe,
 } from "./mfgLogic";
+import { MainFilesBox, WorkStatusPicker } from "./WorkBits";
 
 const ACTION: Partial<Record<JobStatus, string>> = { accepted: "Accept", completed: "Mark completed", given_to_store: "Give to store" };
 
@@ -90,10 +91,9 @@ export default function JobPage() {
   };
   const reached = FLOW.indexOf(job.status);
   const facts: [string, ReactNode][] = [
-    ["Requested by", `${job.requester_name} · ${TEAMS[job.team]}`],
+    ["Requested by", deptText(job) ? `${job.requester_name} · ${deptText(job)}` : job.requester_name],
     ["Customer", job.customer || "—"],
     ["Project", job.project_id && (isAdmin || modules.includes("projects")) ? <Link key="p" className="text-navy hover:underline" to={`/projects/${job.project_id}`}>{job.project_title}</Link> : job.project_title || "—"],
-    ["Material and size", <MaterialChip key="m" job={job} big />],
     ["Quantity", `${qtyText(Number(job.qty))} ${job.unit}`],
     ["Drawing no", job.drawing_no || "—"],
     ["Needed by", job.needed_by ? `${dmy(job.needed_by)}${job.late ? " (past the date)" : ""}` : "—"],
@@ -147,21 +147,42 @@ export default function JobPage() {
 
       <div className="grid gap-5 lg:grid-cols-[3fr_2fr]">
         <div className="space-y-5">
+          <Panel title={`Material and ${MAIN_FILE[job.machine].inText}`}>
+            <MaterialChip job={job} big />
+            <MainFilesBox job={job} mayUpload onChanged={changed} onRemove={removeFile}
+              mayRemove={(by) => me.can_manage || by === session?.user.id} />
+          </Panel>
+          <Panel title="Machinist's status">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {job.can_set_work && workOpen(job.status) ? (
+                <WorkStatusPicker jobId={job.id} value={job.work_status} onSaved={changed} />
+              ) : (
+                <span className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${WORK_STYLES[job.work_status]}`}>{WORK_LABELS[job.work_status]}</span>
+              )}
+              <span className="text-sm text-muted">{job.assigned_name ? <>Machinist: <b className="text-ink">{job.assigned_name}</b></> : "No machinist assigned yet"}</span>
+            </div>
+            {job.can_set_work && !workOpen(job.status) && (
+              <p className="mt-2 text-xs text-muted">This job is {JOB_LABELS[job.status].toLowerCase()}; the manufacturing team has to reopen it before the status can change.</p>
+            )}
+            {job.can_set_work && workOpen(job.status) && (
+              <p className="mt-2 text-xs text-muted">In progress accepts the job; Completed marks it completed for the store.</p>
+            )}
+          </Panel>
           <Panel title="Job details">
             <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
               {facts.map(([k, v]) => <div key={k}><dt className="text-muted">{k}</dt><dd className="font-medium text-ink">{v}</dd></div>)}
             </dl>
             {job.notes && <p className="mt-4 rounded-md bg-paper px-3 py-2 text-sm"><span className="text-muted">Note to the machine shop:</span> {job.notes}</p>}
           </Panel>
-          <Panel title="Program / design files" actions={
+          <Panel title="Other design files" actions={
             <label className="inline-flex cursor-pointer items-center gap-1 text-sm font-medium text-navy hover:underline">
-              <input type="file" multiple className="sr-only" aria-label="Upload program or design files"
+              <input type="file" multiple className="sr-only" aria-label="Upload other design files"
                 onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ""; if (fs.length) upload(fs); }} />
               + Upload
             </label>}>
-            {job.files.length === 0 ? <p className="text-sm text-muted">No files yet. Upload the CNC program, drawing or CAD file (up to {MAX_FILE_MB} MB each).</p> : (
+            {otherFiles(job).length === 0 ? <p className="text-sm text-muted">No other files. Add CAD files, photos or references (up to {MAX_FILE_MB} MB each).</p> : (
               <ul className="divide-y divide-line text-sm">
-                {job.files.map((f) => (
+                {otherFiles(job).map((f) => (
                   <li key={f.id} className="flex items-center justify-between gap-3 py-1.5">
                     <button type="button" className="truncate text-left text-navy hover:underline"
                       onClick={() => openJobFile(job.id, f).catch((e) => toast((e as Error).message, "error"))}>📄 {f.name}</button>
@@ -233,7 +254,7 @@ function StatusDialog({ me, job, status, onClose, onSaved }:
   return (
     <Modal open onClose={onClose} title={`${job.job_no} · ${JOB_LABELS[status]}`}>
       <div className="space-y-3">
-        <p className="text-sm text-muted">{job.part_name}, {qtyText(Number(job.qty))} {job.unit} · asked by {job.requester_name} ({TEAMS[job.team]}).</p>
+        <p className="text-sm text-muted">{job.part_name}, {qtyText(Number(job.qty))} {job.unit} · asked by {job.requester_name}{deptText(job) ? ` (${deptText(job)})` : ""}.</p>
         {status === "accepted" && (
           <Field label="Machinist">
             {(fid) => <Select id={fid} value={person} onChange={(e) => setPerson(e.target.value)}>
