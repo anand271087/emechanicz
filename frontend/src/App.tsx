@@ -39,6 +39,7 @@ import DCView from "./modules/delivery-challans/DCView";
 import DocumentStudio, { DocActivity, ProgramFolder, ProgramFolders, StandardDocuments, StandardFolder } from "./modules/documents/DocumentStudio";
 import Jobs from "./modules/manufacturing/Jobs";
 import JobPage from "./modules/manufacturing/JobPage";
+import Materials from "./modules/manufacturing/Materials";
 import { MODULES } from "./modules/registry";
 import Settings from "./modules/settings/Settings";
 import Home from "./pages/Home";
@@ -72,6 +73,7 @@ export default function App() {
                 <Route path="/leave" element={<Leave />} />
                 <Route path="/tasks" element={<Tasks />} />
                 <Route path="/material-requests" element={<MaterialRequests />} />
+                <Route path="/manufacturing/materials" element={<Materials />} />
                 <Route path="/manufacturing/:machine" element={<Jobs />} />
                 <Route path="/manufacturing/:machine/:id" element={<JobPage />} />
                 <Route path="/my-work" element={<MyWork />} />

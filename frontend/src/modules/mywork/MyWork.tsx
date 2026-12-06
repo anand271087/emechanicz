@@ -6,6 +6,8 @@ import { useAuth } from "../../lib/auth";
 import { useLoad } from "../../lib/useLoad";
 import { canOpen, MODULES } from "../registry";
 import { dmy, LEAVE_LABELS, type LeaveType } from "../people/peopleLogic";
+import { MaterialChip } from "../manufacturing/Jobs";
+import { JOB_LABELS, JOB_STYLES, MACHINES, qtyText, type JobStatus, type Machine } from "../manufacturing/mfgLogic";
 import { STAGE_LABELS, STAGE_STYLES, type StageStatus } from "../projects/projLogic";
 import { hoursText, type Task } from "../tasks/taskLogic";
 import { periodLabel, type Series } from "./myWorkLogic";
@@ -23,6 +25,11 @@ interface MyWorkData {
   tasks: Task[]; week_hours: number; today_hours: number;
   leave: { balances: { leave_type: LeaveType; label: string; allowance: number | null; taken: number; pending: number; left: number | null }[];
     upcoming: { id: string; leave_type: LeaveType; from_date: string; to_date: string; days: number; status: string }[] } | null;
+  machine_jobs: {
+    open: number; cnc: number; lathe: number; accepted: number; on_hold: number; late: number; urgent: number; completed: Series;
+    jobs: { id: string; machine: Machine; job_no: string; part_name: string; material: string; grade: string; size: string; qty: number; unit: string;
+      status: JobStatus; urgent: boolean; late: boolean; needed_by: string | null; project: string; customer: string }[];
+  } | null;
 }
 
 /** The colour of the one series on this page (first slot of the dashboard palette). */
@@ -102,6 +109,8 @@ export default function MyWork() {
         </Panel>
       </div>
 
+      {data.machine_jobs && <MachineJobs m={data.machine_jobs} fy={data.fy} />}
+
       <div className="mt-5 grid gap-5 lg:grid-cols-[3fr_2fr]">
         <Completed c={c} />
         <div className="space-y-5">
@@ -130,6 +139,38 @@ export default function MyWork() {
         </div>
       </div>
     </>
+  );
+}
+
+/** CNC / lathe jobs assigned to me as machinist. */
+function MachineJobs({ m, fy }: { m: NonNullable<MyWorkData["machine_jobs"]>; fy: string }) {
+  return (
+    <Panel title="My machine jobs" className="mt-5" actions={<Link to="/manufacturing/cnc" className="text-sm font-medium text-navy hover:underline">CNC &amp; Lathe →</Link>}>
+      <p className="text-sm"><b className="text-2xl text-navy">{m.open}</b> open
+        <span className="text-muted"> ({m.cnc} CNC · {m.lathe} Lathe) · {m.accepted} in work · {m.on_hold} on hold</span>
+        {m.late > 0 && <> · <b className="text-danger">⚠ {m.late} late</b></>}
+        {m.urgent > 0 && <> · <b>{m.urgent}</b> urgent</>}</p>
+      <p className="mb-2 text-sm text-muted">Completed: <b className="text-ink">{m.completed.week}</b> this week · <b className="text-ink">{m.completed.month}</b> this month ·{" "}
+        <b className="text-ink">{m.completed.year}</b> in FY {fy}</p>
+      {m.jobs.length === 0 ? <p className="text-sm text-muted">No open jobs assigned to you.</p> : (
+        <ul className="divide-y divide-line">
+          {m.jobs.map((j) => (
+            <li key={j.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+              <Link to={`/manufacturing/${j.machine}/${j.id}`} className="w-32 shrink-0 font-semibold text-navy hover:underline">{j.job_no}</Link>
+              <span className="min-w-40 flex-1">
+                <span className="font-medium text-ink">{j.part_name}</span> × {qtyText(j.qty)} {j.unit}
+                <span className="block text-xs text-muted">{MACHINES[j.machine]} · {j.project || j.customer || "No project"}</span>
+              </span>
+              <MaterialChip job={j} />
+              <span className={`rounded px-2 py-0.5 text-xs font-semibold ${JOB_STYLES[j.status]}`}>{JOB_LABELS[j.status]}</span>
+              {j.urgent && <span className="rounded bg-danger-soft px-1.5 py-0.5 text-xs font-semibold text-danger">Urgent</span>}
+              <span className={`w-36 text-right text-sm ${j.late ? "font-semibold text-danger" : "text-muted"}`}>
+                {j.needed_by ? `${j.late ? "⚠ was due" : "Needed by"} ${dmy(j.needed_by)}` : "No date"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   );
 }
 

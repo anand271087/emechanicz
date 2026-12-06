@@ -98,14 +98,20 @@ def _fetch(db, jid: str) -> dict:
     return rows[0]
 
 
-def _may_see(r: dict, user: CurrentUser) -> None:
-    if not (can_manage(user) or r["requested_by"] == user.id):
-        raise HTTPException(403, "This isn't your job.")
+def _may_see(db, r: dict, user: CurrentUser) -> None:
+    """The manufacturing team, whoever raised the job, and the machinist it is assigned to."""
+    if can_manage(user) or r["requested_by"] == user.id:
+        return
+    if r.get("assigned_person_id"):
+        person = my_person(db, user)
+        if person and person["id"] == r["assigned_person_id"]:
+            return
+    raise HTTPException(403, "This isn't your job.")
 
 
 def fetch(db, jid: str, user: CurrentUser) -> dict:
     r = _fetch(db, jid)
-    _may_see(r, user)
+    _may_see(db, r, user)
     return _shape(r)
 
 
@@ -149,7 +155,7 @@ def _fields(db, body: JobIn, user: CurrentUser) -> dict:
     dims = mm_fields(body)
     out = {"team": body.team, "customer_id": customer_id, "project_id": project_id,
            "project_name": "" if project_id else body.project_name, "part_name": body.part_name,
-           "drawing_no": body.drawing_no, "material": body.material, **dims,
+           "drawing_no": body.drawing_no, "material": body.material, "grade": body.grade, **dims,
            "size": size_text(dims) or body.size, "qty": body.qty,
            "unit": body.unit, "needed_by": body.needed_by.isoformat() if body.needed_by else None,
            "urgent": body.urgent, "notes": body.notes.strip()}
@@ -193,10 +199,11 @@ def save_materials(db, items: list, user: CurrentUser) -> list[dict]:
         raise HTTPException(403, "Only the manufacturing team can change the materials list.")
     out, seen = [], set()
     for m in items:
-        if m.name.lower() in seen:
-            raise HTTPException(422, f"{m.name} is in the list twice.")
-        seen.add(m.name.lower())
-        out.append({"name": m.name, "shape": m.shape})
+        key = (m.name.lower(), m.grade.lower())
+        if key in seen:
+            raise HTTPException(422, f"{m.name}{f' ({m.grade})' if m.grade else ''} is in the list twice.")
+        seen.add(key)
+        out.append({"name": m.name, "grade": m.grade, "size": m.size, "shape": m.shape})
     if db.table("app_settings").select("key").eq("key", "mfg_materials").execute().data:
         db.table("app_settings").update({"value": out}).eq("key", "mfg_materials").execute()
     else:
@@ -283,7 +290,7 @@ def set_status(db, jid: str, body: JobStatusIn, user: CurrentUser) -> dict:
 
 def add_note(db, jid: str, body: JobNoteIn, user: CurrentUser) -> dict:
     r = _fetch(db, jid)
-    _may_see(r, user)
+    _may_see(db, r, user)
     on = body.on_date or today_ist()
     if on > today_ist():
         raise HTTPException(422, "The date can't be in the future.")
@@ -295,7 +302,7 @@ def add_note(db, jid: str, body: JobNoteIn, user: CurrentUser) -> dict:
 
 
 def delete_note(db, jid: str, nid: str, user: CurrentUser) -> dict:
-    _may_see(_fetch(db, jid), user)
+    _may_see(db, _fetch(db, jid), user)
     rows = db.table("mj_notes").select("*").eq("id", nid).eq("job_id", jid).execute().data
     if not rows:
         raise HTTPException(404, "Update not found")
@@ -318,7 +325,7 @@ def _remove_stored(db, paths: list[str]) -> None:
 def add_file(db, jid: str, name: str, content: bytes, content_type: str | None, user: CurrentUser) -> None:
     r = _fetch(db, jid)
     if not can_manage(user):
-        _may_see(r, user)  # the requester may add files at any stage (a revised program, say)
+        _may_see(db, r, user)  # the requester may add files at any stage (a revised program, say)
     if not content:
         raise HTTPException(400, f"{name or 'The file'} is empty.")
     if len(content) > MAX_FILE_BYTES:
@@ -343,13 +350,13 @@ def _file(db, jid: str, fid: str) -> dict:
 
 
 def read_file(db, jid: str, fid: str, user: CurrentUser) -> tuple[dict, bytes]:
-    _may_see(_fetch(db, jid), user)
+    _may_see(db, _fetch(db, jid), user)
     f = _file(db, jid, fid)
     return f, db.storage.from_(BUCKET).download(f["path"])
 
 
 def delete_file(db, jid: str, fid: str, user: CurrentUser) -> dict:
-    _may_see(_fetch(db, jid), user)
+    _may_see(db, _fetch(db, jid), user)
     f = _file(db, jid, fid)
     if not (can_manage(user) or f.get("uploaded_by") == user.id):
         raise HTTPException(403, "Only whoever uploaded it (or the manufacturing team) can delete it.")
@@ -362,7 +369,7 @@ def summary(db, start: str, end: str, on=None) -> dict:
     """The dashboard's machine shop: open jobs per machine, what was finished between start and end, and the
     open jobs most in need of attention (late or urgent first, then the nearest needed-by date)."""
     today = (on or today_ist()).isoformat()
-    rows = db.table(T).select("id, machine, job_no, part_name, qty, unit, status, urgent, needed_by, project_name, "
+    rows = db.table(T).select("id, machine, job_no, part_name, material, grade, size, qty, unit, status, urgent, needed_by, project_name, "
                               "assigned_person_id, completed_on, stored_on, projects(title), customers(company_name), "
                               "people(name)").execute().data
     machines = {}

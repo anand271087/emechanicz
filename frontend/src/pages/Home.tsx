@@ -32,7 +32,7 @@ const CARDS: Card[] = [
   { path: "/subvendor-projects", title: "Vendor Projects", tagline: "Work given to vendors: designs, quantities, due dates.", open: "All vendor projects",
     action: { label: "New vendor project", path: "/subvendor-projects/new" }, tint: "text-[#17a589]" },
   { path: "/manufacturing/cnc", title: "Manufacturing", tagline: "CNC and lathe jobs for design and assembly.", open: "CNC",
-    links: ["/manufacturing/lathe"], tint: "text-[#c0392b]" },
+    links: ["/manufacturing/lathe", "/manufacturing/materials"], tint: "text-[#c0392b]" },
   { path: "/inventory", title: "Inventory", tagline: "Stock in, stock out. Always current.", open: "Stock list", tint: "text-[#7d5fd6]" },
   { path: "/delivery-challans", title: "Delivery Challan", tagline: "Goods out and in, with the right paperwork.", open: "All delivery challans",
     action: { label: "New outward DC", path: "/delivery-challans/new?direction=outward" }, links: ["/delivery-challans/new?direction=inward"],

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { counts, isMachine, matches, nextStatus, qtyText, sizeText, type Job } from "./mfgLogic";
+import { counts, findMaterial, isMachine, matches, nextStatus, qtyText, sizeText, type Job } from "./mfgLogic";
 
 const job = (p: Partial<Job>): Job => ({
   id: "1", machine: "cnc", job_no: "CNC-001/26-27", requested_by: "u1", requester_name: "Ravi", team: "design",
   customer_id: null, customer: "Acme", project_id: null, project_name: "", project_title: "EOL tester",
-  part_name: "Locating pin", drawing_no: "EOL-012", material: "EN8", size: "Ø20", qty: 4, unit: "Nos",
+  part_name: "Locating pin", drawing_no: "EOL-012", material: "EN8", grade: "", size: "Ø20", qty: 4, unit: "Nos",
   shape: "", length_mm: null, width_mm: null, thickness_mm: null, dia_mm: null,
   needed_by: null, urgent: false, notes: "", status: "requested", status_note: "", assigned_person_id: null, assigned_name: "",
   accepted_on: null, completed_on: null, stored_on: null, store_received_by: "", late: false, created_at: "", notes_log: [], files: [], ...p,
@@ -40,5 +40,16 @@ describe("size in mm", () => {
     expect(sizeText("rod", { dia_mm: 50, length_mm: 120 })).toBe("Ø50 × 120 mm");
     expect(sizeText("rod", { dia_mm: 40 })).toBe("Ø40 mm");
     expect(sizeText("", { length_mm: 5 })).toBe("");
+  });
+});
+
+describe("materials list", () => {
+  const list = [{ name: "Aluminium plate", grade: "6061-T6", size: "", shape: "plate" as const },
+    { name: "Aluminium plate", grade: "7075", size: "", shape: "plate" as const }, { name: "EN8 bar", grade: "", size: "Ø50", shape: "rod" as const }];
+  it("finds the entry a job points to", () => {
+    expect(findMaterial(list, " en8 BAR ")?.size).toBe("Ø50");
+    expect(findMaterial(list, "Aluminium plate")).toBeUndefined();
+    expect(findMaterial(list, "aluminium plate", "7075")?.grade).toBe("7075");
+    expect(findMaterial(list, "Brass")).toBeUndefined();
   });
 });

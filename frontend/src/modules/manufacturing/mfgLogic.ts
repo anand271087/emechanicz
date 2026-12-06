@@ -23,7 +23,7 @@ export interface JobNote { id: string; on_date: string; text: string; created_by
 export interface Job {
   id: string; machine: Machine; job_no: string; requested_by: string; requester_name: string; team: Team;
   customer_id: string | null; customer: string; project_id: string | null; project_name: string; project_title: string;
-  part_name: string; drawing_no: string; material: string; size: string; qty: number; unit: string;
+  part_name: string; drawing_no: string; material: string; grade: string; size: string; qty: number; unit: string;
   shape: Shape; length_mm: number | null; width_mm: number | null; thickness_mm: number | null; dia_mm: number | null;
   needed_by: string | null; urgent: boolean; notes: string;
   status: JobStatus; status_note: string; assigned_person_id: string | null; assigned_name: string;
@@ -40,7 +40,16 @@ export interface MfgMe {
 }
 
 export type Shape = "" | "plate" | "rod";
-export interface MfgMaterial { name: string; shape: "plate" | "rod" }
+/** A board / bar the machine shop uses: name, grade or part number, the stock size we keep, and its shape. */
+export interface MfgMaterial { name: string; grade: string; size: string; shape: "plate" | "rod" }
+
+/** The listed material a job's name (and grade, if typed) points to: an exact grade match, else the only entry with that name. */
+export function findMaterial(list: MfgMaterial[], name: string, grade = ""): MfgMaterial | undefined {
+  const n = name.trim().toLowerCase(), g = grade.trim().toLowerCase();
+  if (!n) return undefined;
+  const same = list.filter((m) => m.name.toLowerCase() === n);
+  return (g ? same.find((m) => (m.grade ?? "").toLowerCase() === g) : undefined) ?? (same.length === 1 ? same[0] : undefined);
+}
 export const SHAPES: Record<"plate" | "rod", string> = { plate: "Plate / board (L × W × T)", rod: "Rod / bar (Ø × L)" };
 
 const mm = (v: number | null | undefined) => (v == null ? "" : String(Number(v.toFixed(2))));
@@ -64,7 +73,7 @@ export function nextStatus(s: JobStatus): JobStatus | null {
 export function matches(j: Job, search: string): boolean {
   const s = search.trim().toLowerCase();
   if (!s) return true;
-  return [j.job_no, j.part_name, j.drawing_no, j.material, j.size, j.customer, j.project_title, j.requester_name, j.assigned_name]
+  return [j.job_no, j.part_name, j.drawing_no, j.material, j.grade, j.size, j.customer, j.project_title, j.requester_name, j.assigned_name]
     .some((x) => x.toLowerCase().includes(s));
 }
 

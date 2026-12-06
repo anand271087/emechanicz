@@ -1,5 +1,6 @@
 """My work: one page for each employee: the project stages they are on, projects and stages completed per
-week / month / financial year, today's tasks and this week's hours, leave balances and their open material requests.
+week / month / financial year, today's tasks and this week's hours, leave balances, their open material requests
+and, for machinists, the CNC / lathe jobs assigned to them.
 Works from the People record linked to the login; every figure is the signed-in person's own."""
 from datetime import date, timedelta
 
@@ -48,7 +49,7 @@ def build(db, user: CurrentUser) -> dict:
                  "ordered": sum(r["status"] == "ordered" for r in mine)}
     person = my_person(db, user)
     out = {"today": t, "fy": financial_year(today), "person": person, "materials": materials,
-           "stages": [], "completed": None, "tasks": [], "week_hours": 0, "today_hours": 0, "leave": None}
+           "stages": [], "completed": None, "tasks": [], "week_hours": 0, "today_hours": 0, "leave": None, "machine_jobs": None}
     if person is None:
         return out
     pid = person["id"]
@@ -92,6 +93,8 @@ def build(db, user: CurrentUser) -> dict:
     out["week_hours"] = round(sum(float(l["hours"]) for l in logs if l["on_date"] <= t), 2)
     out["today_hours"] = round(sum(float(l["hours"]) for l in logs if l["on_date"] == t), 2)
 
+    out["machine_jobs"] = _machine_jobs(db, pid, today)
+
     # Leave: balances this year and requests still to come.
     reqs = db.table("leave_requests").select("id, leave_type, from_date, to_date, days, status") \
         .eq("person_id", pid).execute().data
@@ -99,3 +102,31 @@ def build(db, user: CurrentUser) -> dict:
                     "upcoming": sorted((r for r in reqs if r["status"] in ("pending", "approved") and r["to_date"] >= t),
                                        key=lambda r: r["from_date"])[:5]}
     return out
+
+
+def _machine_jobs(db, pid: str, today: date) -> dict | None:
+    """CNC / lathe jobs assigned to this person: open ones (late, then urgent, then nearest needed-by), counts as on
+    the dashboard, and jobs completed per week / month / year. None when they have never been given a job."""
+    from app.services.machine_jobs import OPEN
+    t = today.isoformat()
+    rows = db.table("machine_jobs").select("id, machine, job_no, part_name, material, grade, size, qty, unit, status, urgent, "
+                                           "needed_by, project_name, completed_on, projects(title), customers(company_name)") \
+        .eq("assigned_person_id", pid).execute().data
+    if not rows:
+        return None
+    open_ = [r for r in rows if r["status"] in OPEN]
+    for r in open_:
+        r["late"] = bool(r.get("needed_by") and r["needed_by"] < t)
+    open_.sort(key=lambda r: (not r["late"], not r.get("urgent"), r.get("needed_by") or "9999", r["job_no"]))
+    return {
+        "open": len(open_), "cnc": sum(r["machine"] == "cnc" for r in open_), "lathe": sum(r["machine"] == "lathe" for r in open_),
+        "accepted": sum(r["status"] == "accepted" for r in open_), "on_hold": sum(r["status"] == "on_hold" for r in open_),
+        "late": sum(r["late"] for r in open_), "urgent": sum(bool(r.get("urgent")) for r in open_),
+        "completed": _series([r["completed_on"] for r in rows if r.get("completed_on")], today),
+        "jobs": [{"id": r["id"], "machine": r["machine"], "job_no": r["job_no"], "part_name": r["part_name"],
+                  "material": r.get("material") or "", "grade": r.get("grade") or "", "size": r.get("size") or "", "qty": float(r["qty"]),
+                  "unit": r.get("unit") or "Nos", "status": r["status"], "urgent": bool(r.get("urgent")), "late": r["late"],
+                  "needed_by": r.get("needed_by"),
+                  "project": (r.get("projects") or {}).get("title") or r.get("project_name") or "",
+                  "customer": (r.get("customers") or {}).get("company_name", "")} for r in open_],
+    }

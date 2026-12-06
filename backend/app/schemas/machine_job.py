@@ -12,6 +12,8 @@ MM = Field(None, gt=0, le=100_000)
 
 class MaterialIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+    grade: str = Field("", max_length=120)  # grade or part number, e.g. 6061-T6, SS304, FR4 1.6
+    size: str = Field("", max_length=120)  # the stock size we keep, e.g. 1220 x 2440 x 10 mm
     shape: Literal["plate", "rod"] = "plate"
 
     @field_validator("name")
@@ -21,6 +23,11 @@ class MaterialIn(BaseModel):
         if not v:
             raise ValueError("A material needs a name")
         return v
+
+    @field_validator("grade", "size")
+    @classmethod
+    def one_line(cls, v: str) -> str:
+        return " ".join(v.split())
 
 
 class MaterialsIn(BaseModel):
@@ -37,6 +44,7 @@ class JobIn(BaseModel):
     part_name: str
     drawing_no: str = ""
     material: str = ""
+    grade: str = Field("", max_length=120)  # grade / part number of the material
     size: str = ""  # any extra size note; with mm sizes it is written from them
     shape: Shape = ""
     length_mm: float | None = MM
@@ -60,7 +68,7 @@ class JobIn(BaseModel):
             raise ValueError("Say what part is to be made")
         return v[:300]
 
-    @field_validator("project_name", "drawing_no", "material", "size", "requester_name")
+    @field_validator("project_name", "drawing_no", "material", "grade", "size", "requester_name")
     @classmethod
     def one_line(cls, v: str) -> str:
         return " ".join(v.split())[:300]

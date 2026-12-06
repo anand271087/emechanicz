@@ -5,8 +5,8 @@ import { api, post, put, uploadFiles } from "../../lib/api";
 import { useLoad } from "../../lib/useLoad";
 import { dmy } from "../people/peopleLogic";
 import {
-  counts, isMachine, JOB_LABELS, JOB_STYLES, MACHINES, matches, MAX_FILE_MB, qtyText, SHAPES, sizeText, TEAMS, tooBig,
-  type Job, type Machine, type MfgMaterial, type MfgMe, type Shape, type Team,
+  counts, findMaterial, isMachine, JOB_LABELS, JOB_STYLES, MACHINES, matches, MAX_FILE_MB, qtyText, SHAPES, sizeText, TEAMS, tooBig,
+  type Job, type Machine, type MfgMe, type Shape, type Team,
 } from "./mfgLogic";
 
 export const MFG = "/api/v1/manufacturing";
@@ -18,8 +18,7 @@ export default function Jobs() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const [raising, setRaising] = useState(false);
-  const [editingMaterials, setEditingMaterials] = useState(false);
-  const { data: me, error, reload: reloadMe } = useLoad(() => api<MfgMe>(`${MFG}/me`), []);
+  const { data: me, error } = useLoad(() => api<MfgMe>(`${MFG}/me`), []);
   if (!isMachine(machine)) return <ErrorNote message="No such machine." />;
   if (error) return <ErrorNote message={error} />;
   if (!me) return <Spinner />;
@@ -28,10 +27,7 @@ export default function Jobs() {
 
   return (
     <>
-      <PageHeader title={`${name} jobs`} actions={<>
-        {me.can_manage && <Button variant="secondary" onClick={() => setEditingMaterials(true)}>Materials</Button>}
-        <Button onClick={() => setRaising(true)}>New {name} job</Button>
-      </>}>
+      <PageHeader title={`${name} jobs`} actions={<Button onClick={() => setRaising(true)}>New {name} job</Button>}>
         <p className="text-muted">Parts to be made on the {machine === "cnc" ? "CNC" : "lathe"} for the design or assembly team: customer, project,
           material, size, quantity and the program or drawing. The machine shop accepts, completes and hands them to the store.</p>
       </PageHeader>
@@ -46,8 +42,6 @@ export default function Jobs() {
         </div>
       )}
       <JobList key={`${machine}-${scope}`} me={me} machine={machine} scope={scope} />
-      {editingMaterials && <MaterialsDialog list={me.materials} onClose={() => setEditingMaterials(false)}
-        onSaved={() => { setEditingMaterials(false); reloadMe(); }} />}
       {raising && <JobDialog me={me} machine={machine} onClose={() => setRaising(false)}
         onSaved={(j) => navigate(`/manufacturing/${machine}/${j.id}`)} />}
     </>
@@ -95,7 +89,7 @@ function JobList({ me, machine, scope }: { me: MfgMe; machine: Machine; scope: S
             <thead className="border-b border-line bg-paper text-muted"><tr>
               <th className="px-3 py-2 font-medium">Job</th>
               <th className="px-3 py-2 font-medium">Part</th>
-              <th className="px-3 py-2 font-medium">Material · Size</th>
+              <th className="px-3 py-2 font-medium">Material · Grade · Size</th>
               <th className="px-3 py-2 text-right font-medium">Qty</th>
               <th className="px-3 py-2 font-medium">Customer · Project</th>
               <th className="px-3 py-2 font-medium">Requested by</th>
@@ -137,7 +131,7 @@ function JobList({ me, machine, scope }: { me: MfgMe; machine: Machine; scope: S
 
 interface Form {
   team: Team; customer_id: string; project_id: string; project_name: string; part_name: string; drawing_no: string;
-  material: string; size: string; qty: string; unit: string; needed_by: string; urgent: boolean; notes: string; assigned_person_id: string;
+  material: string; grade: string; size: string; qty: string; unit: string; needed_by: string; urgent: boolean; notes: string; assigned_person_id: string;
   requester_name: string; shape: Shape; length_mm: string; width_mm: string; thickness_mm: string; dia_mm: string;
 }
 
@@ -145,11 +139,12 @@ const numText = (v: number | null) => (v == null ? "" : String(v));
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /** The board / bar and its size in mm, highlighted wherever a job is shown. */
-export function MaterialChip({ job, big = false }: { job: Pick<Job, "material" | "size">; big?: boolean }) {
-  if (!job.material && !job.size) return <span className="text-muted">—</span>;
+export function MaterialChip({ job, big = false }: { job: Pick<Job, "material" | "size"> & { grade?: string }; big?: boolean }) {
+  if (!job.material && !job.size && !job.grade) return <span className="text-muted">—</span>;
   return (
     <span className={`inline-flex flex-wrap items-center gap-x-1.5 rounded-md border border-fixture bg-fixture-soft px-2 py-0.5 ${big ? "text-base" : "text-sm"}`}>
       {job.material && <b className="text-navy">{job.material}</b>}
+      {job.grade && <span className="rounded bg-white/80 px-1 text-xs font-semibold text-muted">{job.grade}</span>}
       {job.size && <span className="font-semibold tabular-nums text-ink">{job.size}</span>}
     </span>
   );
@@ -161,11 +156,11 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
   const toast = useToast();
   const [f, setF] = useState<Form>(job ? {
     team: job.team, customer_id: job.customer_id ?? "", project_id: job.project_id ?? "", project_name: job.project_name,
-    part_name: job.part_name, drawing_no: job.drawing_no, material: job.material, size: job.size, qty: qtyText(Number(job.qty)),
+    part_name: job.part_name, drawing_no: job.drawing_no, material: job.material, grade: job.grade ?? "", size: job.size, qty: qtyText(Number(job.qty)),
     unit: job.unit, needed_by: job.needed_by ?? "", urgent: job.urgent, notes: job.notes, assigned_person_id: job.assigned_person_id ?? "",
     requester_name: job.requester_name, shape: job.shape ?? "", length_mm: numText(job.length_mm), width_mm: numText(job.width_mm),
     thickness_mm: numText(job.thickness_mm), dia_mm: numText(job.dia_mm),
-  } : { team: me.team, customer_id: "", project_id: "", project_name: "", part_name: "", drawing_no: "", material: "", size: "",
+  } : { team: me.team, customer_id: "", project_id: "", project_name: "", part_name: "", drawing_no: "", material: "", grade: "", size: "",
     qty: "1", unit: "Nos", needed_by: "", urgent: false, notes: "", assigned_person_id: "",
     requester_name: me.my_name, shape: machine === "lathe" ? "rod" : "plate", length_mm: "", width_mm: "", thickness_mm: "", dia_mm: "" });
   const [files, setFiles] = useState<File[]>([]);
@@ -173,6 +168,7 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<Form>) => setF({ ...f, ...patch });
   const q = Number(f.qty);
+  const stock = findMaterial(me.materials, f.material, f.grade);
 
   function pickProject(id: string) {
     const p = me.projects.find((x) => x.id === id);
@@ -252,15 +248,31 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
           <Field label="Drawing no (optional)">{(fid) => <Input id={fid} value={f.drawing_no} onChange={(e) => set({ drawing_no: e.target.value })} />}</Field>
         </div>
         <fieldset className="rounded-lg border-2 border-fixture bg-fixture-soft/60 px-3 pb-3 pt-1">
-          <legend className="px-1 text-sm font-semibold text-navy">Material for the {MACHINES[machine]}: board name and size in mm</legend>
-          <Field label="Board / material name">
-            {(fid) => <Input id={fid} value={f.material} list="mfg-materials" placeholder="Pick from the list or type, e.g. Bakelite board"
-              onChange={(e) => {
-                const hit = me.materials.find((m) => m.name.toLowerCase() === e.target.value.trim().toLowerCase());
-                set({ material: e.target.value, ...(hit ? { shape: hit.shape } : {}) });
-              }} />}
-          </Field>
-          <datalist id="mfg-materials">{me.materials.map((m) => <option key={m.name} value={m.name}>{SHAPES[m.shape]}</option>)}</datalist>
+          <legend className="px-1 text-sm font-semibold text-navy">Material for the {MACHINES[machine]}: board name, grade and size in mm</legend>
+          <div className="grid gap-3 sm:grid-cols-[3fr_2fr]">
+            <Field label="Board / material name">
+              {(fid) => <Input id={fid} value={f.material} list="mfg-materials" placeholder="Pick from the list or type, e.g. Bakelite board"
+                onChange={(e) => {
+                  const hit = findMaterial(me.materials, e.target.value);
+                  const any = me.materials.find((m) => m.name.toLowerCase() === e.target.value.trim().toLowerCase());
+                  set({ material: e.target.value, ...(any ? { shape: any.shape } : {}), ...(hit && !f.grade.trim() ? { grade: hit.grade } : {}) });
+                }} />}
+            </Field>
+            <Field label="Grade / part no">
+              {(fid) => <Input id={fid} value={f.grade} list="mfg-grades" placeholder="e.g. 6061-T6, SS304"
+                onChange={(e) => {
+                  const hit = findMaterial(me.materials, f.material, e.target.value);
+                  set({ grade: e.target.value, ...(hit ? { shape: hit.shape } : {}) });
+                }} />}
+            </Field>
+          </div>
+          <datalist id="mfg-materials">{[...new Set(me.materials.map((m) => m.name))].map((n) => {
+            const grades = me.materials.filter((m) => m.name === n).map((m) => m.grade).filter(Boolean);
+            return <option key={n} value={n}>{grades.join(", ")}</option>;
+          })}</datalist>
+          <datalist id="mfg-grades">{me.materials.filter((m) => m.grade && (!f.material.trim() || m.name.toLowerCase() === f.material.trim().toLowerCase()))
+            .map((m) => <option key={`${m.name}|${m.grade}`} value={m.grade}>{m.size ? `${m.name} · ${m.size}` : m.name}</option>)}</datalist>
+          {stock?.size && <p className="mt-1 text-xs text-muted">Stock size in the list: <b className="text-ink">{stock.size}</b></p>}
           <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Shape">
             {(["plate", "rod"] as const).map((sh) => (
               <button key={sh} type="button" aria-pressed={f.shape === sh} onClick={() => set({ shape: sh })}
@@ -282,7 +294,7 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
           )}
           {f.shape !== "" && (f.material || sizeText(f.shape, { length_mm: numOrNull(f.length_mm), width_mm: numOrNull(f.width_mm),
             thickness_mm: numOrNull(f.thickness_mm), dia_mm: numOrNull(f.dia_mm) })) && (
-            <p className="mt-2 text-sm">Shows as <MaterialChip job={{ material: f.material.trim(), size: sizeText(f.shape, { length_mm: numOrNull(f.length_mm),
+            <p className="mt-2 text-sm">Shows as <MaterialChip job={{ material: f.material.trim(), grade: f.grade.trim(), size: sizeText(f.shape, { length_mm: numOrNull(f.length_mm),
               width_mm: numOrNull(f.width_mm), thickness_mm: numOrNull(f.thickness_mm), dia_mm: numOrNull(f.dia_mm) }) }} /></p>
           )}
         </fieldset>
@@ -329,57 +341,6 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button busy={busy} onClick={save}>{job ? "Save" : "Send to machine shop"}</Button>
         </div>
-      </div>
-    </Modal>
-  );
-}
-
-/** The boards and raw materials people pick from; kept by the manufacturing team. */
-function MaterialsDialog({ list, onClose, onSaved }: { list: MfgMaterial[]; onClose: () => void; onSaved: () => void }) {
-  const toast = useToast();
-  const [rows, setRows] = useState<MfgMaterial[]>(list.length ? list : [{ name: "", shape: "plate" }]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const setRow = (i: number, p: Partial<MfgMaterial>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
-  async function save() {
-    const keep = rows.filter((r) => r.name.trim());
-    setBusy(true);
-    setError("");
-    try {
-      await put(`${MFG}/materials`, { materials: keep });
-      toast("Materials list saved");
-      onSaved();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal open onClose={onClose} title="Materials for CNC and Lathe">
-      <p className="mb-2 text-sm text-muted">Boards and bars people pick when they raise a job. The shape decides which sizes are asked:
-        plate / board = length × width × thickness, rod / bar = diameter × length (all in mm).</p>
-      <div className="max-h-96 space-y-1.5 overflow-y-auto pr-1">
-        {rows.map((r, i) => (
-          <div key={i} className="flex gap-2">
-            <div className="min-w-0 flex-1">
-              <Input aria-label={`Material ${i + 1}`} value={r.name} placeholder="e.g. Bakelite board" onChange={(e) => setRow(i, { name: e.target.value })} />
-            </div>
-            <div className="w-40 shrink-0">
-              <Select aria-label={`Shape of material ${i + 1}`} value={r.shape} onChange={(e) => setRow(i, { shape: e.target.value as MfgMaterial["shape"] })}>
-                <option value="plate">Plate / board</option><option value="rod">Rod / bar</option>
-              </Select>
-            </div>
-            <button type="button" aria-label={`Remove ${r.name || `material ${i + 1}`}`} className="px-2 text-lg text-muted hover:text-danger"
-              onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button>
-          </div>
-        ))}
-      </div>
-      <Button variant="secondary" className="mt-2" onClick={() => setRows([...rows, { name: "", shape: "plate" }])}>Add material</Button>
-      {error && <ErrorNote message={error} />}
-      <div className="mt-3 flex justify-end gap-2">
-        <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button busy={busy} onClick={save}>Save list</Button>
       </div>
     </Modal>
   );

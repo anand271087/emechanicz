@@ -149,13 +149,19 @@ def test_material_size_in_mm_list_and_requester():
     assert e["requester_name"] == "Asha K" and e["size"] == "Ø40 mm"
 
     # Only the manufacturing team keeps the materials list.
-    lst = {"materials": [{"name": " FR4  board ", "shape": "plate"}, {"name": "Delrin rod", "shape": "rod"}]}
+    lst = {"materials": [{"name": " FR4  board ", "grade": " FR4  1.6 ", "size": "1220 × 2440 mm", "shape": "plate"},
+                         {"name": "FR4 board", "grade": "FR4 3.2", "shape": "plate"}, {"name": "Delrin rod", "shape": "rod"}]}
     assert client.put(f"{M}/materials", json=lst).status_code == 403
     as_user("u9", ["manufacturing"])
-    assert client.put(f"{M}/materials", json=lst).json() == [{"name": "FR4 board", "shape": "plate"}, {"name": "Delrin rod", "shape": "rod"}]
-    assert client.get(f"{M}/me").json()["materials"][0]["name"] == "FR4 board"
-    dup = {"materials": [{"name": "Nylon rod", "shape": "rod"}, {"name": "nylon ROD", "shape": "rod"}]}
+    assert client.put(f"{M}/materials", json=lst).json() == [
+        {"name": "FR4 board", "grade": "FR4 1.6", "size": "1220 × 2440 mm", "shape": "plate"},
+        {"name": "FR4 board", "grade": "FR4 3.2", "size": "", "shape": "plate"},
+        {"name": "Delrin rod", "grade": "", "size": "", "shape": "rod"}]
+    assert client.get(f"{M}/me").json()["materials"][0]["grade"] == "FR4 1.6"
+    dup = {"materials": [{"name": "Nylon rod", "grade": "PA6", "shape": "rod"}, {"name": "nylon ROD", "grade": "pa6", "shape": "rod"}]}
     assert client.put(f"{M}/materials", json=dup).status_code == 422
+    graded = client.post(f"{M}/jobs", json={**JOB, "material": "FR4 board", "grade": " FR4 1.6 "}).json()
+    assert graded["grade"] == "FR4 1.6"
 
 
 def test_workload_counts_completed_in_period_only():

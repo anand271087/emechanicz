@@ -68,6 +68,30 @@ def test_my_work_shows_only_my_things():
     assert [r["id"] for r in w["leave"]["upcoming"]] == ["r1"]
     assert next(b for b in w["leave"]["balances"] if b["leave_type"] == "casual")["taken"] == 1
     assert w["materials"] == {"to_procure": 1, "ordered": 0}
+    assert w["machine_jobs"] is None  # never given a machine job
+
+
+def test_my_machine_jobs_and_opening_them():
+    client, db = make_client(role="user", modules=["leave"], user_id="u1")
+    seed(db)
+    base = {"part_name": "Pin", "material": "EN8 rod", "size": "Ø20 × 60 mm", "qty": 4, "unit": "Nos", "urgent": False,
+            "needed_by": None, "project_id": None, "project_name": "", "customer_id": None, "completed_on": None,
+            "requested_by": "u2", "requester_name": "Asha", "team": "design", "assigned_person_id": "me"}
+    db.tables["machine_jobs"] += [
+        {**base, "id": "j1", "machine": "cnc", "job_no": "CNC-001/26-27", "status": "accepted", "needed_by": "2026-12-12", "project_id": "pA"},
+        {**base, "id": "j2", "machine": "lathe", "job_no": "LTH-001/26-27", "status": "on_hold", "urgent": True, "project_name": "Spare jig"},
+        {**base, "id": "j3", "machine": "cnc", "job_no": "CNC-002/26-27", "status": "accepted", "needed_by": "2026-12-01"},
+        {**base, "id": "j4", "machine": "cnc", "job_no": "CNC-003/26-27", "status": "completed", "completed_on": "2026-12-08"},
+        {**base, "id": "j5", "machine": "cnc", "job_no": "CNC-004/26-27", "status": "accepted", "assigned_person_id": "other"}]
+    m = client.get("/api/v1/my-work").json()["machine_jobs"]
+    assert (m["open"], m["cnc"], m["lathe"], m["accepted"], m["on_hold"], m["late"], m["urgent"]) == (3, 2, 1, 2, 1, 1, 1)
+    assert [j["job_no"] for j in m["jobs"]] == ["CNC-002/26-27", "LTH-001/26-27", "CNC-001/26-27"]
+    assert m["jobs"][2]["project"] == "EOL tester" and m["jobs"][1]["project"] == "Spare jig" and m["jobs"][0]["late"]
+    assert (m["completed"]["week"], m["completed"]["month"]) == (1, 1)
+    # The machinist can open and add notes to jobs assigned to them, but not someone else's.
+    assert client.get("/api/v1/manufacturing/jobs/j1").status_code == 200
+    assert client.post("/api/v1/manufacturing/jobs/j1/notes", json={"text": "First piece OK"}).status_code in (200, 201)
+    assert client.get("/api/v1/manufacturing/jobs/j5").status_code == 403
 
 
 def test_my_work_without_people_link():
