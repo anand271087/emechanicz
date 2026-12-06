@@ -251,11 +251,6 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
             </Select>}
           </Field>
         </div>
-        {!f.project_id && (
-          <Field label="Project details (optional)">
-            {(fid) => <Input id={fid} value={f.project_name} placeholder="Project name, machine or job no" onChange={(e) => set({ project_name: e.target.value })} />}
-          </Field>
-        )}
         <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
           <Field label="Part to be made">{(fid) => <Input id={fid} value={f.part_name} autoFocus={!job} placeholder="e.g. Locating pin"
             onChange={(e) => set({ part_name: e.target.value })} />}</Field>
