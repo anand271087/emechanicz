@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { counts, deptOf, deptText, findMaterial, isMachine, mainFiles, otherFiles, workOpen, matches, nextStatus, qtyText, sizeText, type Job } from "./mfgLogic";
+import { countDue, counts, deptOf, stockText, deptText, findMaterial, isMachine, mainFiles, otherFiles, workOpen, matches, nextStatus, qtyText, sizeText, type Job } from "./mfgLogic";
 
 const job = (p: Partial<Job>): Job => ({
   id: "1", machine: "cnc", job_no: "CNC-001/26-27", requested_by: "u1", requester_name: "Ravi", team: "design",
@@ -77,5 +77,18 @@ describe("requester department", () => {
     expect(deptOf({ "Ravi Kumar": "Assembly", Asha: "" }, " ravi  KUMAR ")).toBe("Assembly");
     expect(deptOf({ Asha: "" }, "Asha")).toBe("");
     expect(deptOf({ Asha: "" }, "Visitor")).toBeUndefined();
+  });
+});
+
+describe("materials stock count", () => {
+  it("is due weekly", () => {
+    expect(countDue({ counted_on: null }, "2026-12-07")).toBe(true);
+    expect(countDue({ counted_on: "2026-11-30" }, "2026-12-07")).toBe(false);
+    expect(countDue({ counted_on: "2026-11-29" }, "2026-12-07")).toBe(true);
+  });
+  it("writes the quantity on hand", () => {
+    expect(stockText({ qty: 12, unit: "Sheets" })).toBe("12 Sheets");
+    expect(stockText({ qty: 2.5 })).toBe("2.5 Nos");
+    expect(stockText({ qty: null })).toBe("");
   });
 });

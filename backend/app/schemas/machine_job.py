@@ -14,7 +14,7 @@ class MaterialIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     grade: str = Field("", max_length=120)  # grade or part number, e.g. 6061-T6, SS304, FR4 1.6
     size: str = Field("", max_length=120)  # the stock size we keep, e.g. 1220 x 2440 x 10 mm
-    shape: Literal["plate", "rod"] = "plate"
+    shape: Literal["plate", "rod"] | None = None  # no longer asked for; kept on older entries
 
     @field_validator("name")
     @classmethod
@@ -32,6 +32,23 @@ class MaterialIn(BaseModel):
 
 class MaterialsIn(BaseModel):
     materials: list[MaterialIn] = Field(max_length=300)
+
+
+class StockCountIn(BaseModel):
+    """The quantity of one listed material on hand, counted by the inventory lead."""
+    name: str = Field(min_length=1, max_length=120)
+    grade: str = Field("", max_length=120)
+    qty: float = Field(ge=0, le=10_000_000)
+    unit: str = Field("Nos", max_length=20)
+
+    @field_validator("name", "grade", "unit")
+    @classmethod
+    def one_line(cls, v: str) -> str:
+        return " ".join(v.split())
+
+
+class StockCountsIn(BaseModel):
+    counts: list[StockCountIn] = Field(min_length=1, max_length=300)
 
 
 class JobIn(BaseModel):

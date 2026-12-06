@@ -240,15 +240,17 @@ export interface DashboardData {
   };
   manufacturing: {
     machines: Record<"cnc" | "lathe", { open: number; requested: number; accepted: number; on_hold: number; late: number; urgent: number;
-      completed: number; stored: number }>;
+      completed: number; stored: number; yet_to_start: number; in_progress: number }>;
     attention: { id: string; machine: "cnc" | "lathe"; job_no: string; part_name: string; qty: number; unit: string;
-      status: "requested" | "accepted" | "on_hold"; urgent: boolean; late: boolean; needed_by: string | null;
+      status: "requested" | "accepted" | "on_hold"; work_status: "not_started" | "in_progress" | "completed"; urgent: boolean; late: boolean; needed_by: string | null;
       project: string; customer: string; machinist: string }[];
     by_machinist: { person_id: string; name: string; open: number; cnc: number; lathe: number; accepted: number; on_hold: number;
+      yet_to_start: number; in_progress: number;
       late: number; urgent: number; completed: number }[];
     unassigned: number;
     /** The materials list in its order, then materials jobs use that aren't listed (listed false). */
-    materials: { name: string; grade: string; size: string; shape: "plate" | "rod" | ""; listed: boolean; open: number; cnc: number;
+    materials: { name: string; grade: string; size: string; shape: "plate" | "rod" | ""; qty: number | null; unit: string;
+      counted_on: string | null; listed: boolean; open: number; cnc: number;
       lathe: number; completed: number }[];
   };
 }

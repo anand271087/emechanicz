@@ -54,7 +54,7 @@ export interface Job {
 }
 
 export interface MfgMe {
-  can_manage: boolean; today: string; team: Team;
+  can_manage: boolean; can_count: boolean; today: string; team: Team;
   customers: { id: string; name: string }[];
   projects: { id: string; title: string; customer: string; customer_id: string | null }[];
   people: { id: string; name: string }[];
@@ -65,7 +65,26 @@ export interface MfgMe {
 
 export type Shape = "" | "plate" | "rod";
 /** A board / bar the machine shop uses: name, grade or part number, the stock size we keep, and its shape. */
-export interface MfgMaterial { name: string; grade: string; size: string; shape: "plate" | "rod" }
+export interface MfgMaterial {
+  name: string; grade: string; size: string;
+  /** Older entries only: no longer asked for on the Materials page. */
+  shape?: "plate" | "rod";
+  /** The inventory lead's last count: quantity on hand, its unit, the day counted and who counted. */
+  qty?: number | null; unit?: string; counted_on?: string | null; counted_by?: string;
+}
+
+/** Days between counts of the materials on hand: the inventory lead updates them weekly. */
+export const COUNT_EVERY_DAYS = 7;
+
+/** True when a material has never been counted or its count is older than a week. */
+export function countDue(m: Pick<MfgMaterial, "counted_on">, today: string): boolean {
+  if (!m.counted_on) return true;
+  return (Date.parse(today) - Date.parse(m.counted_on)) / 86_400_000 > COUNT_EVERY_DAYS;
+}
+
+/** "12 Sheets" / "2.5 Nos"; empty when never counted. */
+export const stockText = (m: Pick<MfgMaterial, "qty" | "unit">) =>
+  m.qty == null ? "" : `${Number.isInteger(m.qty) ? m.qty : Number(m.qty.toFixed(3))} ${m.unit || "Nos"}`;
 
 /** The listed material a job's name (and grade, if typed) points to: an exact grade match, else the only entry with that name. */
 export function findMaterial(list: MfgMaterial[], name: string, grade = ""): MfgMaterial | undefined {

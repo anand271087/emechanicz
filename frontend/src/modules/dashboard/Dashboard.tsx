@@ -7,7 +7,7 @@ import { compactINR, formatDate, formatINR, formatMoney } from "../../lib/inr";
 import type { DashboardData, DashboardLeave, DashboardPeriod, DashboardQuote } from "../../lib/types";
 import { useLoad } from "../../lib/useLoad";
 import { CPO_STATUS_LABELS, CPO_STATUS_STYLES, type CpoStatus } from "../customer-pos/cpoLogic";
-import { JOB_LABELS, JOB_STYLES, MACHINES } from "../manufacturing/mfgLogic";
+import { countDue, JOB_LABELS, JOB_STYLES, MACHINES, stockText, WORK_LABELS, WORK_STYLES } from "../manufacturing/mfgLogic";
 import { LEAVE_LABELS, LEAVE_STYLES, STATUS_LABELS as LEAVE_STATUS, type LeaveType } from "../people/peopleLogic";
 import { STATUS_LABELS as PO_STATUS, type PoDisplayStatus } from "../purchase-orders/poLogic";
 import { canOpen, MODULES } from "../registry";
@@ -528,12 +528,13 @@ function InventoryPanel({ data, can }: { data: DashboardData; can: (p: string) =
 
 /** The machine shop's materials list with how many open CNC / lathe jobs use each and how many were completed this period. */
 function MaterialUse({ list, canEdit }: { list: DashboardData["manufacturing"]["materials"]; canEdit: boolean }) {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   const listedNames = new Set(list.filter((m) => m.listed).map((m) => m.name.toLowerCase()));
   return (
     <>
       <p className="mb-1 mt-4 flex items-baseline justify-between gap-2 text-sm font-medium text-muted">
         <span>Materials <span className="text-xs font-normal">(open jobs, and done this period)</span></span>
-        {canEdit && <Link to="/manufacturing/materials" className="text-xs font-medium text-navy hover:underline">Edit list →</Link>}
+        {canEdit && <Link to="/manufacturing/materials" className="text-xs font-medium text-navy hover:underline">Materials page →</Link>}
       </p>
       {list.length === 0 ? <p className="text-sm text-muted">No materials listed yet.</p> : (
         <div className="overflow-x-auto">
@@ -541,6 +542,7 @@ function MaterialUse({ list, canEdit }: { list: DashboardData["manufacturing"]["
             <thead className="text-xs text-muted"><tr>
               <th className="py-1 pr-2 font-medium">Material · grade / part no</th>
               <th className="px-2 py-1 font-medium">Size</th>
+              <th className="px-2 py-1 text-right font-medium">Available</th>
               <th className="px-2 py-1 text-right font-medium">Open</th>
               <th className="whitespace-nowrap px-2 py-1 text-right font-medium">CNC · Lathe</th>
               <th className="py-1 pl-2 text-right font-medium">Done</th>
@@ -555,6 +557,11 @@ function MaterialUse({ list, canEdit }: { list: DashboardData["manufacturing"]["
                     {m.grade && <span className="block text-xs text-muted">{m.grade}</span>}
                   </td>
                   <td className="whitespace-nowrap px-2 py-1.5">{m.size || <span className="text-muted">—</span>}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right">{m.listed && m.qty != null ? <>
+                    <b className="text-ink">{stockText(m)}</b>
+                    <span className={`block text-[11px] ${m.counted_on && !countDue(m, today) ? "text-muted" : "font-semibold text-draft"}`}>
+                      {m.counted_on ? `as of ${formatDate(m.counted_on)}` : ""}{countDue(m, today) ? " · update due" : ""}</span></>
+                    : <span className="text-muted">—</span>}</td>
                   <td className={`px-2 py-1.5 text-right ${m.open ? "font-semibold text-navy" : "text-muted"}`}>{m.open}</td>
                   <td className="px-2 py-1.5 text-right text-muted">{m.cnc} · {m.lathe}</td>
                   <td className="py-1.5 pl-2 text-right">{m.completed}</td>
@@ -587,6 +594,11 @@ function ManufacturingPanel({ data, can }: { data: DashboardData; can: (p: strin
                 {x.late > 0 && <> · <b className="text-danger">⚠ {x.late} late</b></>}
                 {x.urgent > 0 && <> · <b>{x.urgent}</b> urgent</>}</p>
               <p className="text-sm text-muted">{x.requested} waiting to be accepted · {x.accepted} in work{x.on_hold ? ` · ${x.on_hold} on hold` : ""}</p>
+              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-muted">Machinists:</span>
+                <span className={`whitespace-nowrap rounded border px-1.5 font-semibold ${WORK_STYLES.not_started}`}>{x.yet_to_start ?? 0} {WORK_LABELS.not_started.toLowerCase()}</span>
+                <span className={`whitespace-nowrap rounded border px-1.5 font-semibold ${WORK_STYLES.in_progress}`}>{x.in_progress ?? 0} {WORK_LABELS.in_progress.toLowerCase()}</span>
+              </p>
               <p className="mt-1 text-xs text-muted">This period: <b className="text-ink">{x.completed}</b> completed · <b className="text-ink">{x.stored}</b> given to store</p>
             </div>
           );
@@ -601,27 +613,30 @@ function ManufacturingPanel({ data, can }: { data: DashboardData; can: (p: strin
             <thead className="text-xs text-muted"><tr>
               <th className="py-1 pr-2 font-medium">Machinist</th>
               <th className="px-2 py-1 text-right font-medium">Open</th>
-              <th className="px-2 py-1 text-right font-medium">CNC · Lathe</th>
-              <th className="px-2 py-1 text-right font-medium">In work · Hold</th>
+              <th className="px-2 py-1 text-right font-medium">Yet to start</th>
+              <th className="px-2 py-1 text-right font-medium">In progress</th>
+              <th className="px-2 py-1 text-right font-medium">On hold</th>
               <th className="px-2 py-1 text-right font-medium">Late</th>
               <th className="px-2 py-1 text-right font-medium">Urgent</th>
-              <th className="py-1 pl-2 text-right font-medium">Done this period</th>
+              <th className="py-1 pl-2 text-right font-medium">Done</th>
             </tr></thead>
             <tbody className="divide-y divide-line tabular-nums">
               {mf.by_machinist.map((w) => (
                 <tr key={w.person_id}>
                   <td className="py-1.5 pr-2 font-medium">{w.name}</td>
-                  <td className="px-2 py-1.5 text-right font-semibold text-navy">{w.open}</td>
-                  <td className="px-2 py-1.5 text-right text-muted">{w.cnc} · {w.lathe}</td>
-                  <td className="px-2 py-1.5 text-right text-muted">{w.accepted} · {w.on_hold}</td>
-                  <td className={`px-2 py-1.5 text-right ${w.late ? "font-semibold text-danger" : "text-muted"}`}>{w.late ? `⚠ ${w.late}` : "0"}</td>
+                  <td className="px-2 py-1.5 text-right"><b className="text-navy">{w.open}</b>
+                    <span className="block whitespace-nowrap text-[11px] text-muted">CNC {w.cnc} · Lathe {w.lathe}</span></td>
+                  <td className="px-2 py-1.5 text-right text-muted">{w.yet_to_start ?? 0}</td>
+                  <td className={`px-2 py-1.5 text-right ${w.in_progress ? "font-semibold text-draft" : "text-muted"}`}>{w.in_progress ?? 0}</td>
+                  <td className="px-2 py-1.5 text-right text-muted">{w.on_hold}</td>
+                  <td className={`px-2 py-1.5 whitespace-nowrap text-right ${w.late ? "font-semibold text-danger" : "text-muted"}`}>{w.late ? `⚠ ${w.late}` : "0"}</td>
                   <td className={`px-2 py-1.5 text-right ${w.urgent ? "font-semibold text-ink" : "text-muted"}`}>{w.urgent}</td>
                   <td className="py-1.5 pl-2 text-right">{w.completed}</td>
                 </tr>
               ))}
               {mf.unassigned > 0 && (
-                <tr><td className="py-1.5 pr-2 italic text-muted">Not assigned yet</td>
-                  <td className="px-2 py-1.5 text-right font-semibold text-draft">{mf.unassigned}</td><td colSpan={5} /></tr>
+                <tr><td className="whitespace-nowrap py-1.5 pr-2 italic text-muted">Not assigned</td>
+                  <td className="px-2 py-1.5 text-right font-semibold text-draft">{mf.unassigned}</td><td colSpan={6} /></tr>
               )}
             </tbody>
           </table>
@@ -638,6 +653,8 @@ function ManufacturingPanel({ data, can }: { data: DashboardData; can: (p: strin
               <span className="min-w-0 flex-1 truncate">{a.part_name} × {q(a.qty)} {a.unit}
                 {(a.project || a.customer) && <span className="text-muted"> · {a.project || a.customer}</span>}</span>
               <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${JOB_STYLES[a.status]}`}>{JOB_LABELS[a.status]}</span>
+              {a.machinist && a.status !== "on_hold" && a.work_status &&
+                <span className={`rounded border px-1.5 text-xs font-semibold ${WORK_STYLES[a.work_status]}`} title={`${a.machinist}'s status`}>{WORK_LABELS[a.work_status]}</span>}
               {a.urgent && <span className="text-xs font-semibold text-danger">Urgent</span>}
               <span className={`w-full text-xs sm:w-auto ${a.late ? "font-semibold text-danger" : "text-muted"}`}>
                 {a.needed_by ? `${a.late ? "⚠ was needed" : "needed"} by ${formatDate(a.needed_by)}` : "no date"}

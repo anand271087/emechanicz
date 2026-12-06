@@ -34,6 +34,11 @@ def can_manage(user: CurrentUser) -> bool:
     return user.role == "admin" or "manufacturing" in user.modules
 
 
+def can_count(user: CurrentUser) -> bool:
+    """The inventory lead: admins and members with the inventory module update the materials' stock each week."""
+    return user.role == "admin" or "inventory" in user.modules
+
+
 def _guess_team(person: dict | None) -> str:
     t = ((person or {}).get("team") or "").lower()
     return "assembly" if "assembl" in t else "design" if "design" in t else "other"
@@ -56,7 +61,7 @@ def me(db, user: CurrentUser) -> dict:
                     key=lambda p: p["name"].lower())
     people = active if manage else []
     mine = my_person(db, user)
-    return {"can_manage": manage, "today": today_ist().isoformat(),
+    return {"can_manage": manage, "can_count": can_count(user), "today": today_ist().isoformat(),
             "team": _guess_team(mine),
             "my_name": mine["name"] if mine else creator_name(directory(db), user.id),
             "requesters": [p["name"] for p in active],
@@ -244,21 +249,60 @@ def materials(db) -> list[dict]:
     return rows[0]["value"] if rows else []
 
 
-def save_materials(db, items: list, user: CurrentUser) -> list[dict]:
-    if not can_manage(user):
-        raise HTTPException(403, "Only the manufacturing team can change the materials list.")
-    out, seen = [], set()
-    for m in items:
-        key = (m.name.lower(), m.grade.lower())
-        if key in seen:
-            raise HTTPException(422, f"{m.name}{f' ({m.grade})' if m.grade else ''} is in the list twice.")
-        seen.add(key)
-        out.append({"name": m.name, "grade": m.grade, "size": m.size, "shape": m.shape})
+STOCK_KEYS = ("qty", "unit", "counted_on", "counted_by")
+
+
+def _mkey(name: str, grade: str = "") -> tuple[str, str]:
+    return (" ".join((name or "").split()).lower(), " ".join((grade or "").split()).lower())
+
+
+def _store_materials(db, out: list[dict]) -> None:
     if db.table("app_settings").select("key").eq("key", "mfg_materials").execute().data:
         db.table("app_settings").update({"value": out}).eq("key", "mfg_materials").execute()
     else:
         db.table("app_settings").insert({"key": "mfg_materials", "value": out}).execute()
+
+
+def save_materials(db, items: list, user: CurrentUser) -> list[dict]:
+    """The manufacturing team edits the list; each entry keeps its last stock count (matched by name and grade)."""
+    if not can_manage(user):
+        raise HTTPException(403, "Only the manufacturing team can change the materials list.")
+    before = {_mkey(m.get("name", ""), m.get("grade", "")): m for m in materials(db)}
+    out, seen = [], set()
+    for m in items:
+        key = _mkey(m.name, m.grade)
+        if key in seen:
+            raise HTTPException(422, f"{m.name}{f' ({m.grade})' if m.grade else ''} is in the list twice.")
+        seen.add(key)
+        old = before.get(key, {})
+        out.append({"name": m.name, "grade": m.grade, "size": m.size, **({"shape": m.shape} if m.shape else {}),
+                    **{k: old[k] for k in STOCK_KEYS if k in old}})
+    _store_materials(db, out)
     return out
+
+
+def count_materials(db, counts: list, user: CurrentUser) -> list[dict]:
+    """The inventory lead's weekly count: the quantity on hand of listed materials, dated today and signed."""
+    if not can_count(user):
+        raise HTTPException(403, "Only the inventory lead (inventory access) updates the stock of materials.")
+    listed = materials(db)
+    index = {_mkey(m.get("name", ""), m.get("grade", "")): i for i, m in enumerate(listed)}
+    person = my_person(db, user)
+    by = person["name"] if person else creator_name(directory(db), user.id)
+    today = today_ist().isoformat()
+    seen = set()
+    for c in counts:
+        key = _mkey(c.name, c.grade)
+        if key not in index:
+            raise HTTPException(422, f"{c.name}{f' ({c.grade})' if c.grade else ''} isn't in the materials list.")
+        if key in seen:
+            raise HTTPException(422, f"{c.name} is counted twice.")
+        seen.add(key)
+        qty = round(c.qty, 3)
+        listed[index[key]] = {**listed[index[key]], "qty": int(qty) if qty == int(qty) else qty, "unit": c.unit or "Nos",
+                              "counted_on": today, "counted_by": by}
+    _store_materials(db, listed)
+    return listed
 
 
 def _check_person(db, pid: str | None) -> str | None:
@@ -426,7 +470,7 @@ def summary(db, start: str, end: str, on=None) -> dict:
     """The dashboard's machine shop: open jobs per machine, what was finished between start and end, and the
     open jobs most in need of attention (late or urgent first, then the nearest needed-by date)."""
     today = (on or today_ist()).isoformat()
-    rows = db.table(T).select("id, machine, job_no, part_name, material, grade, size, shape, qty, unit, status, urgent, needed_by, "
+    rows = db.table(T).select("id, machine, job_no, part_name, material, grade, size, shape, qty, unit, status, work_status, urgent, needed_by, "
                               "project_name, assigned_person_id, completed_on, stored_on, projects(title), customers(company_name), "
                               "people(name)").execute().data
     machines = {}
@@ -438,6 +482,9 @@ def summary(db, start: str, end: str, on=None) -> dict:
             "requested": sum(r["status"] == "requested" for r in open_),
             "accepted": sum(r["status"] == "accepted" for r in open_),
             "on_hold": sum(r["status"] == "on_hold" for r in open_),
+            # The machinist's own word on the open jobs not on hold.
+            "yet_to_start": sum(_work(r) == "not_started" for r in open_ if r["status"] != "on_hold"),
+            "in_progress": sum(_work(r) == "in_progress" for r in open_ if r["status"] != "on_hold"),
             "late": sum(bool(r.get("needed_by") and r["needed_by"] < today) for r in open_),
             "urgent": sum(bool(r.get("urgent")) for r in open_),
             "completed": sum(bool(r.get("completed_on") and start <= r["completed_on"] <= end) for r in mine),
@@ -448,7 +495,8 @@ def summary(db, start: str, end: str, on=None) -> dict:
         r["late"] = bool(r.get("needed_by") and r["needed_by"] < today)
     open_rows.sort(key=lambda r: (not r["late"], not r.get("urgent"), r.get("needed_by") or "9999", r["job_no"]))
     attention = [{"id": r["id"], "machine": r["machine"], "job_no": r["job_no"], "part_name": r["part_name"],
-                  "qty": float(r["qty"]), "unit": r.get("unit") or "Nos", "status": r["status"], "urgent": bool(r.get("urgent")),
+                  "qty": float(r["qty"]), "unit": r.get("unit") or "Nos", "status": r["status"], "work_status": _work(r),
+                  "urgent": bool(r.get("urgent")),
                   "late": r["late"], "needed_by": r.get("needed_by"),
                   "project": (r.get("projects") or {}).get("title") or r.get("project_name") or "",
                   "customer": (r.get("customers") or {}).get("company_name", ""),
@@ -462,8 +510,8 @@ def _material_use(listed: list[dict], rows: list[dict], start: str, end: str) ->
     """The materials list (in its own order) with the open jobs on each machine and the jobs completed in the period.
     A job counts against the entry with its name and grade, or the only entry with its name; materials jobs use that
     aren't listed follow (listed false), most open first."""
-    out = [{"name": m.get("name", ""), "grade": m.get("grade", ""), "size": m.get("size", ""), "shape": m.get("shape", "plate"),
-            "listed": True, "open": 0, "cnc": 0, "lathe": 0, "completed": 0} for m in listed]
+    out = [{"name": m.get("name", ""), "grade": m.get("grade", ""), "size": m.get("size", ""), "shape": m.get("shape") or "",
+            "qty": m.get("qty"), "unit": m.get("unit", ""), "counted_on": m.get("counted_on"), "listed": True, "open": 0, "cnc": 0, "lathe": 0, "completed": 0} for m in listed]
     by_name: dict[str, list[dict]] = {}
     for e in out:
         by_name.setdefault(e["name"].lower(), []).append(e)
@@ -477,7 +525,7 @@ def _material_use(listed: list[dict], rows: list[dict], start: str, end: str) ->
         hit = next((e for e in same if grade and e["grade"].lower() == grade.lower()), None) or (same[0] if len(same) == 1 else None)
         if hit is None:
             hit = extra.setdefault((name.lower(), grade.lower()), {"name": name, "grade": grade, "size": "", "shape": r.get("shape") or "",
-                                                                  "listed": False, "open": 0, "cnc": 0, "lathe": 0, "completed": 0})
+                                                                  "qty": None, "unit": "", "counted_on": None, "listed": False, "open": 0, "cnc": 0, "lathe": 0, "completed": 0})
         if r["status"] in OPEN:
             hit["open"] += 1
             hit[r["machine"]] += 1
@@ -485,6 +533,10 @@ def _material_use(listed: list[dict], rows: list[dict], start: str, end: str) ->
             hit["completed"] += 1
     rest = sorted((e for e in extra.values() if e["open"] or e["completed"]), key=lambda e: (-e["open"], -e["completed"], e["name"].lower()))
     return out + rest
+
+
+def _work(r: dict) -> str:
+    return r.get("work_status") or "not_started"
 
 
 def _workload(rows: list[dict], start: str, end: str, today: str) -> list[dict]:
@@ -496,12 +548,15 @@ def _workload(rows: list[dict], start: str, end: str, today: str) -> list[dict]:
         if not pid:
             continue
         w = out.setdefault(pid, {"person_id": pid, "name": (r.get("people") or {}).get("name") or "Unknown", "open": 0,
-                                 "cnc": 0, "lathe": 0, "accepted": 0, "on_hold": 0, "late": 0, "urgent": 0, "completed": 0})
+                                 "cnc": 0, "lathe": 0, "accepted": 0, "on_hold": 0, "yet_to_start": 0, "in_progress": 0,
+                                 "late": 0, "urgent": 0, "completed": 0})
         if r["status"] in OPEN:
             w["open"] += 1
             w[r["machine"]] += 1
             if r["status"] in ("accepted", "on_hold"):
                 w[r["status"]] += 1
+            if r["status"] != "on_hold":
+                w["yet_to_start" if _work(r) == "not_started" else "in_progress"] += _work(r) in ("not_started", "in_progress")
             w["late"] += bool(r.get("needed_by") and r["needed_by"] < today)
             w["urgent"] += bool(r.get("urgent"))
         if r.get("completed_on") and start <= r["completed_on"] <= end:

@@ -82,7 +82,7 @@ export const MODULES: CrmModule[] = [
   { path: "/manufacturing/lathe", label: "Lathe", group: "Manufacturing", ready: true,
     description: "Turned parts for the design and assembly teams: material, size, quantity, drawings and status.",
     icon: icon("M3 9h4v6H3zM7 11h12M7 13h12M19 10l2 2-2 2M10 8v8") },
-  { path: "/manufacturing/materials", label: "Materials", group: "Manufacturing", access: ["manufacturing"], ready: true,
+  { path: "/manufacturing/materials", label: "Materials", group: "Manufacturing", access: ["manufacturing", "inventory"], ready: true,
     description: "Boards and bars used on the CNC and Lathe, picked when a job is raised.",
     icon: icon("M3 8l9-4 9 4-9 4zM3 8v8l9 4 9-4V8M12 12v8") },
 

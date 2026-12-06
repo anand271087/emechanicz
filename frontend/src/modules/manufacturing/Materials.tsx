@@ -1,68 +1,147 @@
 import { useState } from "react";
-import { Button, ErrorNote, Input, PageHeader, Panel, Select, Spinner, useToast } from "../../components/ui";
+import { Button, ErrorNote, Input, PageHeader, Panel, Spinner, useToast } from "../../components/ui";
 import { api, put } from "../../lib/api";
 import { useLoad } from "../../lib/useLoad";
+import { dmy } from "../people/peopleLogic";
 import { MFG } from "./Jobs";
-import { SHAPES, type MfgMaterial, type MfgMe } from "./mfgLogic";
+import { COUNT_EVERY_DAYS, countDue, stockText, type MfgMaterial, type MfgMe } from "./mfgLogic";
 
-/** The boards and bars people pick when they raise a CNC or lathe job; the manufacturing team keeps the list. */
+type Mode = "view" | "edit" | "count";
+
+/** The boards and bars people pick when they raise a CNC or lathe job, with the quantity on hand. The manufacturing
+ * team keeps the list; the inventory lead counts the stock every week. */
 export default function Materials() {
   const { data: me, error, setData } = useLoad(() => api<MfgMe>(`${MFG}/me`), []);
+  const [mode, setMode] = useState<Mode>("view");
   if (error) return <ErrorNote message={error} />;
   if (!me) return <Spinner />;
+  const saved = (materials: MfgMaterial[]) => { setData({ ...me, materials }); setMode("view"); };
+  const due = me.materials.filter((m) => countDue(m, me.today)).length;
+
   return (
     <>
-      <PageHeader title="Materials">
-        <p className="text-muted">Boards and bars used on the CNC and Lathe, with their grade or part number and the stock size we keep. People pick from this list when they raise a job, then give the size to cut in mm:
-          a plate / board is length × width × thickness, a rod / bar is diameter × length.</p>
+      <PageHeader title="Materials" actions={mode === "view" && <>
+        {me.can_count && me.materials.length > 0 && <Button onClick={() => setMode("count")}>Update stock count</Button>}
+        {me.can_manage && <Button variant="secondary" onClick={() => setMode("edit")}>Edit list</Button>}
+      </>}>
+        <p className="text-muted">Boards and bars used on the CNC and Lathe: name, grade or part number, the stock size we keep and the
+          quantity available. The inventory lead updates the quantities every week.</p>
       </PageHeader>
-      {me.can_manage
-        ? <Editor key={JSON.stringify(me.materials)} list={me.materials} onSaved={(materials) => setData({ ...me, materials })} />
-        : <ReadOnly list={me.materials} />}
+      {mode === "edit" && <Editor list={me.materials} onSaved={saved} onCancel={() => setMode("view")} />}
+      {mode === "count" && <Count list={me.materials} onSaved={saved} onCancel={() => setMode("view")} />}
+      {mode === "view" && (
+        <Panel title={`${me.materials.length} materials`} actions={me.materials.length > 0 && (due > 0
+          ? <span className="text-sm font-semibold text-draft">⚠ {due} {due === 1 ? "count is" : "counts are"} more than a week old</span>
+          : <span className="text-sm text-muted">All counted this week</span>)}>
+          {me.materials.length === 0 ? <p className="text-sm text-muted">No materials listed yet.</p> : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-line text-xs text-muted">
+                  <tr><th className="py-2 pr-3 font-medium">Name</th><th className="py-2 pr-3 font-medium">Grade / part no</th>
+                    <th className="py-2 pr-3 font-medium">Size</th><th className="py-2 pr-3 text-right font-medium">Available qty</th>
+                    <th className="py-2 font-medium">As of</th></tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {me.materials.map((m) => (
+                    <tr key={`${m.name}|${m.grade}`}>
+                      <td className="py-2 pr-3 font-medium">{m.name}</td>
+                      <td className="py-2 pr-3">{m.grade || <span className="text-muted">—</span>}</td>
+                      <td className="whitespace-nowrap py-2 pr-3 tabular-nums">{m.size || <span className="text-muted">—</span>}</td>
+                      <td className="whitespace-nowrap py-2 pr-3 text-right font-semibold tabular-nums text-navy">{stockText(m) || <span className="font-normal text-muted">—</span>}</td>
+                      <td className="whitespace-nowrap py-2">
+                        {m.counted_on ? <>{dmy(m.counted_on)}{m.counted_by && <span className="text-xs text-muted"> · {m.counted_by}</span>}</>
+                          : <span className="text-muted">Not counted yet</span>}
+                        {countDue(m, me.today) &&
+                          <span className="ml-2 rounded bg-draft-soft px-1.5 py-0.5 text-xs font-semibold text-draft">Update due</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      )}
     </>
   );
 }
 
-function ReadOnly({ list }: { list: MfgMaterial[] }) {
+/** The inventory lead's weekly count: the quantity on hand of each material. Rows left blank keep their last count. */
+function Count({ list, onSaved, onCancel }: { list: MfgMaterial[]; onSaved: (l: MfgMaterial[]) => void; onCancel: () => void }) {
+  const toast = useToast();
+  const [rows, setRows] = useState(list.map((m) => ({ qty: m.qty == null ? "" : String(m.qty), unit: m.unit || "Nos" })));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const setRow = (i: number, p: Partial<(typeof rows)[number]>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+
+  async function save() {
+    const counts = list.flatMap((m, i) => rows[i].qty.trim() === "" ? [] : [{ name: m.name, grade: m.grade, qty: Number(rows[i].qty), unit: rows[i].unit }]);
+    if (counts.length === 0) { setError("Enter the quantity available for at least one material."); return; }
+    if (counts.some((c) => !(c.qty >= 0))) { setError("Quantities must be numbers, 0 or more."); return; }
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await put<MfgMaterial[]>(`${MFG}/materials/stock`, { counts });
+      toast(`Stock count saved for ${counts.length} ${counts.length === 1 ? "material" : "materials"}`);
+      onSaved(saved);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <Panel title={`${list.length} materials`}>
-      {list.length === 0 ? <p className="text-sm text-muted">No materials listed yet.</p> : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-line text-xs text-muted">
-              <tr><th className="py-2 pr-3 font-medium">Name</th><th className="py-2 pr-3 font-medium">Grade / part no</th>
-                <th className="py-2 pr-3 font-medium">Size</th><th className="py-2 font-medium">Shape</th></tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {list.map((m) => (
-                <tr key={`${m.name}|${m.grade}`}>
-                  <td className="py-2 pr-3 font-medium">{m.name}</td><td className="py-2 pr-3">{m.grade || "—"}</td>
-                  <td className="py-2 pr-3 tabular-nums">{m.size || "—"}</td><td className="py-2 text-muted">{SHAPES[m.shape]}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+    <Panel title="Update stock count" actions={<div className="flex gap-2">
+      <Button variant="secondary" onClick={onCancel}>Cancel</Button>
+      <Button busy={busy} onClick={save}>Save count</Button></div>}>
+      <p className="mb-3 text-sm text-muted">Count what's on the rack and enter the quantity available. Saving dates every filled row today
+        (counts are due every {COUNT_EVERY_DAYS} days); a row left blank keeps its last count.</p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-line text-xs text-muted">
+            <tr><th className="py-2 pr-3 font-medium">Material</th><th className="py-2 pr-3 font-medium">Size</th>
+              <th className="py-2 pr-3 font-medium">Last count</th><th className="w-32 py-2 pr-3 font-medium">Available qty</th>
+              <th className="w-28 py-2 font-medium">Unit</th></tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {list.map((m, i) => (
+              <tr key={`${m.name}|${m.grade}`}>
+                <td className="py-1.5 pr-3"><span className="font-medium">{m.name}</span>
+                  {m.grade && <span className="block text-xs text-muted">{m.grade}</span>}</td>
+                <td className="whitespace-nowrap py-1.5 pr-3 text-muted">{m.size || "—"}</td>
+                <td className="whitespace-nowrap py-1.5 pr-3 text-muted">{m.counted_on ? `${stockText(m)} on ${dmy(m.counted_on)}` : "Never"}</td>
+                <td className="py-1.5 pr-3"><Input aria-label={`Available quantity of ${m.name} ${m.grade}`.trim()} inputMode="decimal"
+                  value={rows[i].qty} onChange={(e) => setRow(i, { qty: e.target.value })} /></td>
+                <td className="py-1.5"><Input aria-label={`Unit for ${m.name} ${m.grade}`.trim()} value={rows[i].unit} list="mfg-units"
+                  onChange={(e) => setRow(i, { unit: e.target.value })} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <datalist id="mfg-units">{["Nos", "Sheets", "Bars", "Kg", "Metres"].map((u) => <option key={u} value={u} />)}</datalist>
+      {error && <div className="mt-3"><ErrorNote message={error} /></div>}
     </Panel>
   );
 }
 
-const BLANK: MfgMaterial = { name: "", grade: "", size: "", shape: "plate" };
+const BLANK: MfgMaterial = { name: "", grade: "", size: "" };
 
-function Editor({ list, onSaved }: { list: MfgMaterial[]; onSaved: (l: MfgMaterial[]) => void }) {
+/** The manufacturing team's list: name, grade / part no and stock size. Each entry keeps its last stock count. */
+function Editor({ list, onSaved, onCancel }: { list: MfgMaterial[]; onSaved: (l: MfgMaterial[]) => void; onCancel: () => void }) {
   const toast = useToast();
   const [rows, setRows] = useState<MfgMaterial[]>(list.length ? list.map((m) => ({ ...BLANK, ...m })) : [BLANK]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const setRow = (i: number, p: Partial<MfgMaterial>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
-  const changed = JSON.stringify(rows.filter((r) => r.name.trim())) !== JSON.stringify(list.map((m) => ({ ...BLANK, ...m })));
 
   async function save() {
     setBusy(true);
     setError("");
     try {
-      const saved = await put<MfgMaterial[]>(`${MFG}/materials`, { materials: rows.filter((r) => r.name.trim()) });
+      const materials = rows.filter((r) => r.name.trim()).map((r) => ({ name: r.name, grade: r.grade, size: r.size, ...(r.shape ? { shape: r.shape } : {}) }));
+      const saved = await put<MfgMaterial[]>(`${MFG}/materials`, { materials });
       toast("Materials list saved");
       onSaved(saved);
     } catch (e) {
@@ -73,11 +152,12 @@ function Editor({ list, onSaved }: { list: MfgMaterial[]; onSaved: (l: MfgMateri
   }
 
   return (
-    <Panel title={`${rows.filter((r) => r.name.trim()).length} materials`} actions={
-      <Button busy={busy} disabled={!changed} onClick={save}>{changed ? "Save list" : "Saved"}</Button>}>
-      <div className="max-w-5xl space-y-1.5">
+    <Panel title="Edit the materials list" actions={<div className="flex gap-2">
+      <Button variant="secondary" onClick={onCancel}>Cancel</Button>
+      <Button busy={busy} onClick={save}>Save list</Button></div>}>
+      <div className="max-w-4xl space-y-1.5">
         <div className="flex gap-2 text-xs font-medium text-muted"><span className="flex-[3]">Name</span><span className="flex-[2]">Grade / part no</span>
-          <span className="flex-[2]">Size</span><span className="w-40">Shape</span><span className="w-8" /></div>
+          <span className="flex-[2]">Size</span><span className="w-8" /></div>
         {rows.map((r, i) => (
           <div key={i} className="flex gap-2">
             <div className="min-w-0 flex-[3]">
@@ -87,13 +167,7 @@ function Editor({ list, onSaved }: { list: MfgMaterial[]; onSaved: (l: MfgMateri
               <Input aria-label={`Grade or part no of material ${i + 1}`} value={r.grade} placeholder="e.g. 6061-T6" onChange={(e) => setRow(i, { grade: e.target.value })} />
             </div>
             <div className="min-w-0 flex-[2]">
-              <Input aria-label={`Size of material ${i + 1}`} value={r.size} placeholder={r.shape === "rod" ? "e.g. Ø50 × 3000 mm" : "e.g. 1220 × 2440 × 10 mm"}
-                onChange={(e) => setRow(i, { size: e.target.value })} />
-            </div>
-            <div className="w-40 shrink-0">
-              <Select aria-label={`Shape of material ${i + 1}`} value={r.shape} onChange={(e) => setRow(i, { shape: e.target.value as MfgMaterial["shape"] })}>
-                <option value="plate">Plate / board</option><option value="rod">Rod / bar</option>
-              </Select>
+              <Input aria-label={`Size of material ${i + 1}`} value={r.size} placeholder="e.g. 1220 × 2440 × 10 mm" onChange={(e) => setRow(i, { size: e.target.value })} />
             </div>
             <button type="button" aria-label={`Remove ${r.name || `material ${i + 1}`}`} className="w-8 text-lg text-muted hover:text-danger"
               onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button>

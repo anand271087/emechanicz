@@ -138,14 +138,14 @@ def test_dashboard_machine_shop():
     job(6, "lathe", "requested")
     s = svc.summary(db, "2026-12-01", "2026-12-31", TODAY)
     assert s["machines"]["cnc"] == {"open": 3, "requested": 1, "accepted": 1, "on_hold": 1, "late": 1, "urgent": 1,
-                                    "completed": 1, "stored": 1}
+                                    "completed": 1, "stored": 1, "yet_to_start": 2, "in_progress": 0}
     assert s["machines"]["lathe"]["open"] == 1 and s["machines"]["lathe"]["completed"] == 0
     first = s["attention"][0]
     assert [a["job_no"] for a in s["attention"]] == ["CNC-002/26-27", "CNC-003/26-27", "CNC-001/26-27", "LATHE-006/26-27"]
     assert first["late"] and first["project"] == "EOL tester" and first["machinist"] == "Murugan"
     assert s["attention"][1]["project"] == "Spare jig"
     assert s["by_machinist"] == [{"person_id": "p1", "name": "Murugan", "open": 1, "cnc": 1, "lathe": 0, "accepted": 1,
-                                  "on_hold": 0, "late": 1, "urgent": 0, "completed": 0}]
+                                  "on_hold": 0, "yet_to_start": 1, "in_progress": 0, "late": 1, "urgent": 0, "completed": 0}]
     assert s["unassigned"] == 3
     d = client.get("/api/v1/dashboard", params={"period": "30d"}).json()
     assert d["manufacturing"]["machines"]["cnc"]["open"] == 3
@@ -206,6 +206,27 @@ def test_workload_counts_completed_in_period_only():
     assert set(w) == {"Selvam", "Murugan"}  # Anbu finished only before the period
     assert w["Selvam"]["open"] == 1 and w["Selvam"]["on_hold"] == 1 and w["Selvam"]["urgent"] == 1 and w["Selvam"]["completed"] == 1
     assert w["Murugan"]["open"] == 0 and w["Murugan"]["completed"] == 1
+    assert w["Selvam"]["yet_to_start"] == 0 and w["Selvam"]["in_progress"] == 0  # on hold counts as neither
+
+
+def test_dashboard_machinist_status():
+    _, db = make_client(role="admin")
+    db.tables["people"] += [{"id": "p1", "name": "Murugan", "team": "", "active": True}]
+    base = {"part_name": "Pin", "qty": 1, "unit": "Nos", "urgent": False, "needed_by": None, "project_id": None, "project_name": "",
+            "customer_id": None, "completed_on": None, "stored_on": None, "assigned_person_id": "p1", "machine": "cnc"}
+    db.tables["machine_jobs"] += [
+        {**base, "id": "a", "job_no": "A", "status": "accepted", "work_status": "in_progress"},
+        {**base, "id": "b", "job_no": "B", "status": "accepted", "work_status": "not_started"},
+        {**base, "id": "c", "job_no": "C", "status": "requested"},  # older row: no work status yet
+        {**base, "id": "d", "job_no": "D", "status": "on_hold", "work_status": "in_progress"},
+        {**base, "id": "e", "job_no": "E", "status": "completed", "work_status": "completed", "completed_on": "2026-12-05"},
+    ]
+    s = svc.summary(db, "2026-12-01", "2026-12-31", TODAY)
+    assert s["machines"]["cnc"]["yet_to_start"] == 2 and s["machines"]["cnc"]["in_progress"] == 1
+    w = s["by_machinist"][0]
+    assert (w["yet_to_start"], w["in_progress"], w["on_hold"]) == (2, 1, 1)
+    assert {a["job_no"]: a["work_status"] for a in s["attention"]} == {"A": "in_progress", "B": "not_started", "C": "not_started",
+                                                                         "D": "in_progress"}
 
 
 def test_dashboard_lists_materials_with_their_jobs():
@@ -272,3 +293,35 @@ def test_job_numbers_per_machine_and_year():
     assert svc._next_no(db, "cnc", date(2027, 3, 31)) == "ETS-CNC-0008-Mar 26/27"
     assert svc._next_no(db, "lathe", date(2027, 1, 2)) == "ETS-LATHE-0021-Jan 26/27"
     assert svc._next_no(db, "cnc", date(2027, 4, 1)) == "ETS-CNC-0001-Apr 27/28"  # a new financial year starts again
+
+
+def test_inventory_lead_counts_materials_weekly():
+    client, db = make_client(role="user", modules=["manufacturing"], user_id="u9")
+    seed(db)
+    lst = {"materials": [{"name": "Aluminium plate", "grade": "6061-T6", "size": "1220 × 2440 × 12 mm"},
+                         {"name": "EN8 rod", "shape": "rod"}]}
+    saved = client.put(f"{M}/materials", json=lst).json()
+    assert saved[0] == {"name": "Aluminium plate", "grade": "6061-T6", "size": "1220 × 2440 × 12 mm"}  # no shape asked
+    assert saved[1]["shape"] == "rod"
+    me = client.get(f"{M}/me").json()
+    assert me["can_manage"] and not me["can_count"]
+    count = {"counts": [{"name": "aluminium  PLATE", "grade": "6061-t6", "qty": 12, "unit": " Sheets "}]}
+    assert client.put(f"{M}/materials/stock", json=count).status_code == 403
+
+    as_user("u1", ["inventory"])  # Ravi, the inventory lead
+    assert client.get(f"{M}/me").json()["can_count"] is True
+    got = client.put(f"{M}/materials/stock", json=count).json()
+    assert got[0]["qty"] == 12 and got[0]["unit"] == "Sheets" and got[0]["counted_on"] == TODAY.isoformat()
+    assert got[0]["counted_by"] == "Ravi" and "qty" not in got[1]
+    assert client.put(f"{M}/materials/stock", json={"counts": [{"name": "Brass", "qty": 1}]}).status_code == 422
+    assert client.put(f"{M}/materials/stock", json={"counts": [{"name": "EN8 rod", "qty": -1}]}).status_code == 422
+    assert client.put(f"{M}/materials/stock", json={"counts": [{"name": "EN8 rod", "qty": 2.5}]}).json()[1]["qty"] == 2.5
+    assert client.put(f"{M}/materials", json=lst).status_code == 403  # the list itself is the manufacturing team's
+
+    # Editing the list keeps each entry's last count; the dashboard shows it.
+    as_user("u9", ["manufacturing"])
+    again = client.put(f"{M}/materials", json={"materials": [{"name": "EN8 rod", "shape": "rod"},
+                                                              {"name": "Aluminium plate", "grade": "6061-T6", "size": "1220 × 2440 mm"}]}).json()
+    assert again[1]["qty"] == 12 and again[1]["counted_by"] == "Ravi" and again[0]["qty"] == 2.5
+    use = svc.summary(db, "2026-12-01", "2026-12-31", TODAY)["materials"]
+    assert (use[1]["qty"], use[1]["unit"], use[1]["counted_on"]) == (12, "Sheets", TODAY.isoformat())
