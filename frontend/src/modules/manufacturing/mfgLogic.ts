@@ -1,0 +1,84 @@
+import { apiFetch } from "../../lib/api";
+
+export type Machine = "cnc" | "lathe";
+export type Team = "design" | "assembly" | "other";
+export type JobStatus = "requested" | "accepted" | "completed" | "given_to_store" | "on_hold" | "cancelled";
+
+export const MACHINES: Record<Machine, string> = { cnc: "CNC", lathe: "Lathe" };
+export const TEAMS: Record<Team, string> = { design: "Design team", assembly: "Assembly team", other: "Other" };
+export const JOB_LABELS: Record<JobStatus, string> = {
+  requested: "Requested", accepted: "Accepted", completed: "Completed", given_to_store: "Given to store",
+  on_hold: "On hold", cancelled: "Cancelled",
+};
+export const JOB_STYLES: Record<JobStatus, string> = {
+  requested: "bg-draft-soft text-draft", accepted: "bg-fixture-soft text-navy", completed: "bg-sent-soft text-sent",
+  given_to_store: "bg-sent-soft text-sent", on_hold: "bg-paper text-muted", cancelled: "bg-danger-soft text-danger",
+};
+/** The usual order a job moves through; on hold and cancelled sit beside it. */
+export const FLOW: JobStatus[] = ["requested", "accepted", "completed", "given_to_store"];
+
+export interface JobFile { id: string; name: string; size: number; content_type: string; created_at: string; uploaded_by: string | null }
+export interface JobNote { id: string; on_date: string; text: string; created_by: string | null; by_name: string }
+
+export interface Job {
+  id: string; machine: Machine; job_no: string; requested_by: string; requester_name: string; team: Team;
+  customer_id: string | null; customer: string; project_id: string | null; project_name: string; project_title: string;
+  part_name: string; drawing_no: string; material: string; size: string; qty: number; unit: string;
+  needed_by: string | null; urgent: boolean; notes: string;
+  status: JobStatus; status_note: string; assigned_person_id: string | null; assigned_name: string;
+  accepted_on: string | null; completed_on: string | null; stored_on: string | null; store_received_by: string;
+  late: boolean; created_at: string; notes_log: JobNote[]; files: JobFile[];
+}
+
+export interface MfgMe {
+  can_manage: boolean; today: string; team: Team;
+  customers: { id: string; name: string }[];
+  projects: { id: string; title: string; customer: string; customer_id: string | null }[];
+  people: { id: string; name: string }[];
+}
+
+export const isMachine = (m: string | undefined): m is Machine => m === "cnc" || m === "lathe";
+
+/** The next step in the usual flow, or null at the end (or when held / cancelled). */
+export function nextStatus(s: JobStatus): JobStatus | null {
+  const i = FLOW.indexOf(s);
+  return i >= 0 && i < FLOW.length - 1 ? FLOW[i + 1] : null;
+}
+
+/** Jobs matching the search text (job no, part, drawing, material, size, customer, project, who asked, machinist). */
+export function matches(j: Job, search: string): boolean {
+  const s = search.trim().toLowerCase();
+  if (!s) return true;
+  return [j.job_no, j.part_name, j.drawing_no, j.material, j.size, j.customer, j.project_title, j.requester_name, j.assigned_name]
+    .some((x) => x.toLowerCase().includes(s));
+}
+
+export function counts(jobs: Job[]) {
+  const open = jobs.filter((j) => j.status === "requested" || j.status === "accepted" || j.status === "on_hold");
+  return {
+    requested: open.filter((j) => j.status === "requested").length,
+    accepted: open.filter((j) => j.status === "accepted").length,
+    late: open.filter((j) => j.late).length,
+    urgent: open.filter((j) => j.urgent).length,
+  };
+}
+
+/** "12", "2.5" — quantities without trailing zeros. */
+export function qtyText(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
+}
+
+export const MAX_FILE_MB = 50;
+export function tooBig(files: File[]): string {
+  const big = files.find((f) => f.size > MAX_FILE_MB * 1024 * 1024);
+  return big ? `${big.name} is larger than ${MAX_FILE_MB} MB.` : "";
+}
+
+export async function openJobFile(jobId: string, file: JobFile): Promise<void> {
+  const tab = window.open("", "_blank");
+  const res = await apiFetch(`/api/v1/manufacturing/jobs/${jobId}/files/${file.id}?inline=true`);
+  const url = URL.createObjectURL(await res.blob());
+  if (tab) tab.location.href = url;
+  else window.location.href = url;
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

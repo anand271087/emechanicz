@@ -1,0 +1,66 @@
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+Machine = Literal["cnc", "lathe"]
+Team = Literal["design", "assembly", "other"]
+JobStatus = Literal["requested", "accepted", "completed", "given_to_store", "on_hold", "cancelled"]
+
+
+class JobIn(BaseModel):
+    """A CNC or lathe job: what to make, for which customer and project, from what material, how many."""
+    machine: Machine
+    team: Team = "design"
+    customer_id: str | None = None
+    project_id: str | None = None
+    project_name: str = ""
+    part_name: str
+    drawing_no: str = ""
+    material: str = ""
+    size: str = ""
+    qty: float = Field(gt=0, le=10_000_000)
+    unit: str = "Nos"
+    needed_by: date | None = None
+    urgent: bool = False
+    notes: str = ""
+    # Only people who run the machines may assign a machinist; ignored for others.
+    assigned_person_id: str | None = None
+
+    @field_validator("part_name")
+    @classmethod
+    def part_required(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if not v:
+            raise ValueError("Say what part is to be made")
+        return v[:300]
+
+    @field_validator("project_name", "drawing_no", "material", "size")
+    @classmethod
+    def one_line(cls, v: str) -> str:
+        return " ".join(v.split())[:300]
+
+    @field_validator("unit")
+    @classmethod
+    def unit_default(cls, v: str) -> str:
+        return v.strip() or "Nos"
+
+
+class JobStatusIn(BaseModel):
+    status: JobStatus
+    note: str = ""
+    on_date: date | None = None  # defaults to today
+    store_received_by: str = ""  # for given_to_store
+    assigned_person_id: str | None = None  # kept when not sent with accepted
+
+
+class JobNoteIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    on_date: date | None = None
+
+    @field_validator("text")
+    @classmethod
+    def not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Write the update")
+        return v.strip()

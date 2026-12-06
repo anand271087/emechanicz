@@ -2,10 +2,10 @@ import type { ReactNode } from "react";
 
 /** Module keys an admin can grant per team member. Keep in step with MODULE_KEYS in backend/app/deps.py. */
 export type ModuleKey =
-  | "quotations" | "purchase_orders" | "customer_pos" | "inventory" | "delivery_challans"
+  | "quotations" | "purchase_orders" | "customer_pos" | "inventory" | "delivery_challans" | "manufacturing"
   | "documents" | "subvendor_projects" | "projects" | "leave" | "tasks" | "dashboard";
 
-export const MODULE_GROUPS = ["Sales", "Purchase", "Operations", "People", "Admin"] as const;
+export const MODULE_GROUPS = ["Sales", "Purchase", "Manufacturing", "Operations", "People", "Admin"] as const;
 export type ModuleGroup = (typeof MODULE_GROUPS)[number];
 
 /**
@@ -32,6 +32,7 @@ export const ACCESS_LABELS: Record<ModuleKey, string> = {
   subvendor_projects: "Vendor Projects",
   inventory: "Inventory",
   delivery_challans: "Delivery Challans",
+  manufacturing: "Manufacturing (run CNC & Lathe jobs)",
   projects: "Project Tracking",
   documents: "Document Studio",
   leave: "Leave",
@@ -74,6 +75,13 @@ export const MODULES: CrmModule[] = [
   { path: "/material-requests", label: "Material Requests", group: "Purchase", ready: true,
     description: "Ask for parts or consumables for a project; buyers see one Items to be procured list.",
     icon: icon("M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M12 11v6M9 14h6") },
+
+  { path: "/manufacturing/cnc", label: "CNC", group: "Manufacturing", ready: true,
+    description: "Parts to be made on the CNC: customer, project, material, size, quantity, program files and status.",
+    icon: icon("M4 4h16v12H4zM8 20h8M12 16v4M9 8v4M9 10h6M15 8v4") },
+  { path: "/manufacturing/lathe", label: "Lathe", group: "Manufacturing", ready: true,
+    description: "Turned parts for the design and assembly teams: material, size, quantity, drawings and status.",
+    icon: icon("M3 9h4v6H3zM7 11h12M7 13h12M19 10l2 2-2 2M10 8v8") },
 
   { path: "/inventory", label: "Inventory", group: "Operations", access: ["inventory"], ready: true,
     description: "Stock items and on hand: PO goods received add, outward DCs and issues to projects take out; low-stock flags.",
