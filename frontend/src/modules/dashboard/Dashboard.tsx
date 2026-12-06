@@ -550,6 +550,41 @@ function ManufacturingPanel({ data, can }: { data: DashboardData; can: (p: strin
           );
         })}
       </div>
+      <p className="mb-1 mt-4 text-sm font-medium text-muted">Machinist workload</p>
+      {mf.by_machinist.length === 0 ? (
+        <p className="text-sm text-muted">No jobs assigned to a machinist{mf.unassigned ? `; ${mf.unassigned} open ${mf.unassigned === 1 ? "job is" : "jobs are"} not assigned yet` : ""}.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-xs text-muted"><tr>
+              <th className="py-1 pr-2 font-medium">Machinist</th>
+              <th className="px-2 py-1 text-right font-medium">Open</th>
+              <th className="px-2 py-1 text-right font-medium">CNC · Lathe</th>
+              <th className="px-2 py-1 text-right font-medium">In work · Hold</th>
+              <th className="px-2 py-1 text-right font-medium">Late</th>
+              <th className="px-2 py-1 text-right font-medium">Urgent</th>
+              <th className="py-1 pl-2 text-right font-medium">Done this period</th>
+            </tr></thead>
+            <tbody className="divide-y divide-line tabular-nums">
+              {mf.by_machinist.map((w) => (
+                <tr key={w.person_id}>
+                  <td className="py-1.5 pr-2 font-medium">{w.name}</td>
+                  <td className="px-2 py-1.5 text-right font-semibold text-navy">{w.open}</td>
+                  <td className="px-2 py-1.5 text-right text-muted">{w.cnc} · {w.lathe}</td>
+                  <td className="px-2 py-1.5 text-right text-muted">{w.accepted} · {w.on_hold}</td>
+                  <td className={`px-2 py-1.5 text-right ${w.late ? "font-semibold text-danger" : "text-muted"}`}>{w.late ? `⚠ ${w.late}` : "0"}</td>
+                  <td className={`px-2 py-1.5 text-right ${w.urgent ? "font-semibold text-ink" : "text-muted"}`}>{w.urgent}</td>
+                  <td className="py-1.5 pl-2 text-right">{w.completed}</td>
+                </tr>
+              ))}
+              {mf.unassigned > 0 && (
+                <tr><td className="py-1.5 pr-2 italic text-muted">Not assigned yet</td>
+                  <td className="px-2 py-1.5 text-right font-semibold text-draft">{mf.unassigned}</td><td colSpan={5} /></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
       <p className="mb-1 mt-4 text-sm font-medium text-muted">Needs attention</p>
       {mf.attention.length === 0 ? <p className="text-sm text-muted">No open jobs.</p> : (
         <ul className="divide-y divide-line text-sm">

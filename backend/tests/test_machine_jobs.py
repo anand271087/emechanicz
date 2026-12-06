@@ -122,6 +122,9 @@ def test_dashboard_machine_shop():
     assert [a["job_no"] for a in s["attention"]] == ["CNC-002/26-27", "CNC-003/26-27", "CNC-001/26-27", "LATHE-006/26-27"]
     assert first["late"] and first["project"] == "EOL tester" and first["machinist"] == "Murugan"
     assert s["attention"][1]["project"] == "Spare jig"
+    assert s["by_machinist"] == [{"person_id": "p1", "name": "Murugan", "open": 1, "cnc": 1, "lathe": 0, "accepted": 1,
+                                  "on_hold": 0, "late": 1, "urgent": 0, "completed": 0}]
+    assert s["unassigned"] == 3
     d = client.get("/api/v1/dashboard", params={"period": "30d"}).json()
     assert d["manufacturing"]["machines"]["cnc"]["open"] == 3
 
@@ -153,3 +156,25 @@ def test_material_size_in_mm_list_and_requester():
     assert client.get(f"{M}/me").json()["materials"][0]["name"] == "FR4 board"
     dup = {"materials": [{"name": "Nylon rod", "shape": "rod"}, {"name": "nylon ROD", "shape": "rod"}]}
     assert client.put(f"{M}/materials", json=dup).status_code == 422
+
+
+def test_workload_counts_completed_in_period_only():
+    _, db = make_client(role="admin")
+    db.tables["people"] += [{"id": "p1", "name": "Murugan", "team": "", "active": True},
+                            {"id": "p2", "name": "Selvam", "team": "", "active": True},
+                            {"id": "p3", "name": "Anbu", "team": "", "active": True}]
+    base = {"part_name": "Pin", "qty": 1, "unit": "Nos", "urgent": False, "needed_by": None, "project_id": None, "project_name": "",
+            "customer_id": None, "completed_on": None, "stored_on": None}
+    db.tables["machine_jobs"] += [
+        {**base, "id": "a", "machine": "lathe", "job_no": "LTH-001/26-27", "status": "on_hold", "urgent": True, "assigned_person_id": "p2"},
+        {**base, "id": "b", "machine": "lathe", "job_no": "LTH-002/26-27", "status": "given_to_store", "assigned_person_id": "p2",
+         "completed_on": "2026-12-02"},
+        {**base, "id": "c", "machine": "cnc", "job_no": "CNC-001/26-27", "status": "completed", "assigned_person_id": "p3",
+         "completed_on": "2026-11-02"},
+        {**base, "id": "d", "machine": "cnc", "job_no": "CNC-002/26-27", "status": "completed", "assigned_person_id": "p1",
+         "completed_on": "2026-12-05"},
+    ]
+    w = {x["name"]: x for x in svc.summary(db, "2026-12-01", "2026-12-31", TODAY)["by_machinist"]}
+    assert set(w) == {"Selvam", "Murugan"}  # Anbu finished only before the period
+    assert w["Selvam"]["open"] == 1 and w["Selvam"]["on_hold"] == 1 and w["Selvam"]["urgent"] == 1 and w["Selvam"]["completed"] == 1
+    assert w["Murugan"]["open"] == 0 and w["Murugan"]["completed"] == 1

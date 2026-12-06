@@ -363,7 +363,8 @@ def summary(db, start: str, end: str, on=None) -> dict:
     open jobs most in need of attention (late or urgent first, then the nearest needed-by date)."""
     today = (on or today_ist()).isoformat()
     rows = db.table(T).select("id, machine, job_no, part_name, qty, unit, status, urgent, needed_by, project_name, "
-                              "completed_on, stored_on, projects(title), customers(company_name), people(name)").execute().data
+                              "assigned_person_id, completed_on, stored_on, projects(title), customers(company_name), "
+                              "people(name)").execute().data
     machines = {}
     for m in PREFIX:
         mine = [r for r in rows if r["machine"] == m]
@@ -388,4 +389,28 @@ def summary(db, start: str, end: str, on=None) -> dict:
                   "project": (r.get("projects") or {}).get("title") or r.get("project_name") or "",
                   "customer": (r.get("customers") or {}).get("company_name", ""),
                   "machinist": (r.get("people") or {}).get("name", "")} for r in open_rows[:6]]
-    return {"machines": machines, "attention": attention}
+    return {"machines": machines, "attention": attention, "by_machinist": _workload(rows, start, end, today),
+            "unassigned": sum(1 for r in open_rows if not r.get("assigned_person_id"))}
+
+
+def _workload(rows: list[dict], start: str, end: str, today: str) -> list[dict]:
+    """Per machinist: open jobs (per machine, in work / on hold, late, urgent) and jobs completed in the period.
+    People with nothing open and nothing finished in the period are left out."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        pid = r.get("assigned_person_id")
+        if not pid:
+            continue
+        w = out.setdefault(pid, {"person_id": pid, "name": (r.get("people") or {}).get("name") or "Unknown", "open": 0,
+                                 "cnc": 0, "lathe": 0, "accepted": 0, "on_hold": 0, "late": 0, "urgent": 0, "completed": 0})
+        if r["status"] in OPEN:
+            w["open"] += 1
+            w[r["machine"]] += 1
+            if r["status"] in ("accepted", "on_hold"):
+                w[r["status"]] += 1
+            w["late"] += bool(r.get("needed_by") and r["needed_by"] < today)
+            w["urgent"] += bool(r.get("urgent"))
+        if r.get("completed_on") and start <= r["completed_on"] <= end:
+            w["completed"] += 1
+    keep = [w for w in out.values() if w["open"] or w["completed"]]
+    return sorted(keep, key=lambda w: (-w["open"], -w["late"], w["name"].lower()))

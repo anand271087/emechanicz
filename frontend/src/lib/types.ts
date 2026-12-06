@@ -244,6 +244,9 @@ export interface DashboardData {
     attention: { id: string; machine: "cnc" | "lathe"; job_no: string; part_name: string; qty: number; unit: string;
       status: "requested" | "accepted" | "on_hold"; urgent: boolean; late: boolean; needed_by: string | null;
       project: string; customer: string; machinist: string }[];
+    by_machinist: { person_id: string; name: string; open: number; cnc: number; lathe: number; accepted: number; on_hold: number;
+      late: number; urgent: number; completed: number }[];
+    unassigned: number;
   };
 }
 
