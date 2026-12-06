@@ -160,9 +160,9 @@ def _xlsx(rows):
 def test_excel_template_import_and_export_round_trip():
     c, db = make_client(role="admin")
     t = load_workbook(io.BytesIO(c.get(f"{I}/template.xlsx").content)).active
-    assert [x.value for x in t[1]] == ["Item code", "Item name", "Unit", "Category", "Location", "Minimum qty", "Stock", "Notes"]
+    assert [x.value for x in t[1]] == ["Item code", "Item name", "Part no", "Unit", "Category", "Location", "Minimum qty", "Stock", "Notes"]
     item(c, "Cable tie", code="CT-200", category="Consumables")
-    file = _xlsx([["Stock list"], ["Part No", "Description", "UOM", "Rack", "Reorder level", "Qty"],
+    file = _xlsx([["Stock list"], ["Code", "Description", "UOM", "Rack", "Reorder level", "Qty"],
                   ["CT-200", "Cable tie 200mm", "pack", "B2", 2, 7], ["", "Relay 24V", "Nos", "A1", "x", 3],
                   ["FAS-1", "M6 bolt", "Nos", "A2", 100, "1,250"], ["", "", "", "", "", ""]])
     rows = c.post(f"{I}/import/read", files={"file": ("stock.xlsx", file)}).json()
@@ -176,4 +176,23 @@ def test_excel_template_import_and_export_round_trip():
     back = svc.read_file(c.get(f"{I}/export.xlsx").content, "x.xlsx")
     assert {(r["name"], r.get("stock")) for r in back} == {("Cable tie", 7), ("M6 bolt", 1250)}
     again = c.post(f"{I}/import/save", json={"rows": back, "set_stock": True}).json()
+    assert again == {"added": 0, "updated": 0, "adjusted": 0, "skipped": []}
+
+
+def test_csv_with_id_rack_and_repeated_names():
+    c, _ = make_client(role="admin")
+    csv = ("ID,Name,Part Number,Category,Rack Number,Stock,Min Stock,Unit Price,Total Value,Status\n"
+           "MEC-001,BEARING LM12UU,LM12UU / SKF,Mechanical,R2C7,23,10,0,0,In Stock\n"
+           "MEC-002,BEARING LM12UU,,Mechanical,R2C10,452,10,0.7,316.4,In Stock\n"
+           "ELE-003,FAN 24V DC,,Electrical,,0,5,0,0,Out of Stock\n").encode()
+    rows = c.post(f"{I}/import/read", files={"file": ("inventory.csv", csv)}).json()
+    assert [(r["code"], r["name"], r["location"]) for r in rows] == [
+        ("MEC-001", "BEARING LM12UU", "R2C7"), ("MEC-002", "BEARING LM12UU (MEC-002)", "R2C10"), ("ELE-003", "FAN 24V DC", "")]
+    assert rows[1]["stock"] == 452 and rows[2]["min_qty"] == 5 and rows[0]["part_no"] == "LM12UU / SKF"
+    assert c.post(f"{I}/import/save", json={"rows": rows, "set_stock": False}).json()["added"] == 3
+    saved = {i["code"]: i for i in c.get(f"{I}/items").json()}
+    assert saved["MEC-001"]["part_no"] == "LM12UU / SKF" and saved["MEC-002"]["part_no"] == ""
+    assert [i["code"] for i in c.get(f"{I}/items", params={"search": "skf"}).json()] == ["MEC-001"]
+    # Uploading the same file again changes nothing: items are matched by their code.
+    again = c.post(f"{I}/import/save", json={"rows": rows, "set_stock": True}).json()
     assert again == {"added": 0, "updated": 0, "adjusted": 0, "skipped": []}

@@ -204,3 +204,79 @@ def test_customer_names_match_by_prefix():
                                                  "Schneider Electric IT Business India Private Limited"]}
     assert find_company(keys, company_key("Renault Nissan Technology Business"))["id"].startswith("Renault")
     assert find_company(keys, company_key("SCHNEIDER ELETRIC IT PVT LTD")) is None  # too different to guess
+
+
+def test_customer_po_file_uploaded_from_the_project():
+    from app import deps
+    from app.main import app
+    client, db = make_client(role="user", modules=["projects"], user_id="u1")
+    db.tables["customers"].append({"id": "c1", "company_name": "Acme Motors"})
+    # No PO number yet: nothing to attach the file to.
+    bare = client.post(P, json={"title": "Jig", "customer_id": "c1"}).json()
+    pdf = [("files", ("PO 4500.pdf", b"%PDF-1", "application/pdf"))]
+    assert client.post(f"{P}/{bare['id']}/po-files", files=pdf).status_code == 422
+
+    # A typed PO number becomes a customer PO when its file is uploaded.
+    p = client.post(P, json={"title": "EOL tester", "customer_id": "c1", "customer_po_no": "4500123",
+                             "po_date": "2026-11-02", "amount": 150000}).json()
+    assert p["customer_po_id"] is None and p["po_files"] == []
+    up = client.post(f"{P}/{p['id']}/po-files", files=pdf).json()
+    cpo = db.tables["customer_pos"][0]
+    assert up["customer_po_id"] == cpo["id"] and cpo["po_no"] == "4500123" and cpo["amount"] == 150000
+    assert cpo["project_name"] == "EOL tester" and [f["name"] for f in up["po_files"]] == ["PO 4500.pdf"]
+    fid = up["po_files"][0]["id"]
+    got = client.get(f"{P}/{p['id']}/po-files/{fid}")
+    assert got.content == b"%PDF-1" and got.headers["content-disposition"].startswith("attachment")
+    assert client.get(f"{P}/{p['id']}/po-files/{fid}", params={"inline": True}).headers["content-disposition"].startswith("inline")
+    # The second upload goes to the same customer PO; another project's path can't reach the file.
+    client.post(f"{P}/{p['id']}/po-files", files=[("files", ("amend.pdf", b"x", "application/pdf"))])
+    assert len(db.tables["customer_pos"]) == 1 and len(db.tables["customer_po_files"]) == 2
+    assert client.get(f"{P}/{bare['id']}/po-files/{fid}").status_code == 404
+
+    # Only the uploader or an admin deletes it.
+    app.dependency_overrides[deps.get_current_user] = lambda: deps.CurrentUser(id="u2", role="user", modules=["projects"])
+    assert client.delete(f"{P}/{p['id']}/po-files/{fid}").status_code == 403
+    app.dependency_overrides[deps.get_current_user] = lambda: deps.CurrentUser(id="u1", role="user", modules=["projects"])
+    assert client.delete(f"{P}/{p['id']}/po-files/{fid}").status_code == 204
+    assert [f["name"] for f in client.get(f"{P}/{p['id']}").json()["po_files"]] == ["amend.pdf"]
+
+
+def test_pick_the_stage_now():
+    c, db = make_client(role="user", modules=["projects"])
+    seed(db)
+    p = c.post(P, json={"title": "EOL tester", "customer_po_id": "cp1"}).json()
+    ids = [s["id"] for s in p["stages"]]
+    assert len(ids) >= 4 and p["status"] == "not_started"
+    c.patch(f"{P}/{p['id']}/stages/{ids[1]}", json={"status": "skipped"})
+    # Jump to the fourth stage: the ones before are done (the skipped one stays skipped), the project starts.
+    r = c.put(f"{P}/{p['id']}/current-stage", json={"stage_id": ids[3]}).json()
+    st = [s["status"] for s in r["stages"]]
+    assert st[:4] == ["done", "skipped", "done", "in_progress"] and set(st[4:]) <= {"not_started"}
+    assert r["current_stage"]["id"] == ids[3] and r["status"] == "in_progress" and r["stages"][0]["done_on"] == TODAY.isoformat()
+    # Back to the first: the later ones reopen.
+    back = c.put(f"{P}/{p['id']}/current-stage", json={"stage_id": ids[0]}).json()
+    assert [s["status"] for s in back["stages"]][:4] == ["in_progress", "skipped", "not_started", "not_started"]
+    # All done completes the project; a skipped stage can't be made current.
+    done = c.put(f"{P}/{p['id']}/current-stage", json={"stage_id": None}).json()
+    assert done["status"] == "completed" and done["current_stage"] is None
+    assert c.put(f"{P}/{p['id']}/current-stage", json={"stage_id": ids[1]}).status_code == 422
+    assert c.put(f"{P}/{p['id']}/current-stage", json={"stage_id": "nope"}).status_code == 404
+
+
+def test_quick_edit_from_the_list():
+    c, db = make_client(role="user", modules=["projects"])
+    seed(db)
+    db.tables["customers"].append({"id": "c2", "company_name": "Contoso Auto"})
+    db.tables["customer_pos"].append({"id": "cp2", "customer_id": "c2", "po_no": "nw-100", "po_date": None, "amount": None,
+                                      "currency": "INR", "project_name": "", "status": "received"})
+    p = c.post(P, json={"title": "EOL tester", "customer_po_id": "cp1"}).json()
+    assert p["customer_id"] == "c1" and p["po_date"] == "2026-11-02"
+    r = c.patch(f"{P}/{p['id']}", json={"title": "  EOL   tester v2 ", "po_date": "2026-11-05"}).json()
+    assert r["title"] == "EOL tester v2" and r["po_date"] == "2026-11-05" and r["customer_po_id"] == "cp1"
+    # A new customer: the PO link follows the PO number to that customer's saved PO.
+    r = c.patch(f"{P}/{p['id']}", json={"customer_id": "c2"}).json()
+    assert r["customers"]["company_name"] == "Contoso Auto" and r["customer_po_id"] == "cp2" and r["customer_po_no"] == "NW-100"
+    r = c.patch(f"{P}/{p['id']}", json={"customer_id": None, "po_date": None}).json()
+    assert r["customer_id"] is None and r["customer_po_id"] is None and r["po_date"] is None
+    assert c.patch(f"{P}/{p['id']}", json={"title": "  "}).status_code == 422
+    assert c.patch(f"{P}/{p['id']}", json={"customer_id": "zz"}).status_code == 422

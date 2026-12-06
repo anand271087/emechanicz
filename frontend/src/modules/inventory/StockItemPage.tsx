@@ -56,7 +56,7 @@ export default function StockItemPage() {
         <Button variant="secondary" onClick={() => setMoving("in")}>Stock in</Button>
         <Button onClick={() => setMoving("issue")}>Issue</Button>
       </>}>
-        <p className="text-muted">{[item.code, item.category, item.location && `Location ${item.location}`].filter(Boolean).join(" · ") || "No code or location yet"}</p>
+        <p className="text-muted">{[item.code, item.part_no && `Part no ${item.part_no}`, item.category, item.location && `Location ${item.location}`].filter(Boolean).join(" · ") || "No code or location yet"}</p>
       </PageHeader>
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">

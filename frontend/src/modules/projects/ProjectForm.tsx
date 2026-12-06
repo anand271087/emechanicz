@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Button, ErrorNote, Field, Input, PageHeader, Panel, Select, Spinner, Textarea } from "../../components/ui";
-import { api, post, put } from "../../lib/api";
+import { Button, ErrorNote, Field, Input, PageHeader, Panel, Select, Spinner, Textarea, useToast } from "../../components/ui";
+import { api, post, put, uploadFiles } from "../../lib/api";
+import { FileDrop } from "../customer-pos/FileDrop";
+import { formatSize, tooBig } from "../customer-pos/cpoLogic";
 import {
   STATUS_LABELS, TYPE_LABELS, type Project, type ProjectOptions, type ProjectStatus, type ProjectType,
 } from "./projLogic";
@@ -27,6 +29,9 @@ export default function ProjectForm() {
   const [loadError, setLoadError] = useState("");
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [poFiles, setPoFiles] = useState<File[]>([]);
+  const [savedFiles, setSavedFiles] = useState(0);
+  const toast = useToast();
 
   useEffect(() => {
     (async () => {
@@ -35,6 +40,7 @@ export default function ProjectForm() {
         setOptions(opts);
         if (id) {
           const p = await api<Project>(`/api/v1/projects/${id}`);
+          setSavedFiles(p.po_files?.length ?? 0);
           setForm({
             title: p.title, customer_id: p.customer_id ?? "", customer_po_no: p.customer_po_no, po_date: p.po_date ?? "",
             amount: p.amount == null ? "" : String(p.amount), currency: p.currency, project_type: p.project_type, status: p.status,
@@ -66,6 +72,9 @@ export default function ProjectForm() {
       ...(form.start_on && form.due_on && form.due_on < form.start_on ? ["The due date is before the start date"] : []),
       ...form.items.flatMap((it, i) => (it.description.trim() && Number(it.delivered_qty || 0) > Number(it.qty || Infinity)
         ? [`Product ${i + 1}: delivered is more than the quantity`] : [])),
+      ...(poFiles.length && !(form.customer_id && form.customer_po_no.trim())
+        ? ["Pick the customer and type their PO number to upload the PO file"] : []),
+      ...(tooBig(poFiles) ? [tooBig(poFiles)] : []),
     ];
     setErrors(problems);
     if (problems.length) return;
@@ -80,6 +89,13 @@ export default function ProjectForm() {
           description: i.description.trim(), qty: num(i.qty), unit: i.unit || "Nos", delivered_qty: Number(i.delivered_qty || 0) })),
       };
       const saved = id ? await put<Project>(`/api/v1/projects/${id}`, body) : await post<Project>("/api/v1/projects", body);
+      if (poFiles.length) {
+        try {
+          await uploadFiles<Project>(`/api/v1/projects/${saved.id}/po-files`, poFiles);
+        } catch (e) {
+          toast(`The project is saved, but the PO file didn't upload: ${(e as Error).message}. Upload it again on the project page.`, "error");
+        }
+      }
       navigate(`/projects/${saved.id}`);
     } catch (e) {
       setErrors([(e as Error).message]);
@@ -94,7 +110,7 @@ export default function ProjectForm() {
         ← {id ? "Back to the project" : "Project Tracking"}</Link>
       <PageHeader title={id ? "Edit project" : "New project"} actions={<>
         <Button variant="secondary" onClick={() => navigate(id ? `/projects/${id}` : "/projects")}>Cancel</Button>
-        <Button busy={busy} onClick={save}>{id ? "Save changes" : "Create project"}</Button>
+        <Button busy={busy} onClick={save}>{id ? "Save changes" : "Create project"}{poFiles.length ? " and upload the PO" : ""}</Button>
       </>}>
         {!id && <p className="text-muted">It starts with the standard stages ({options.stages.map((s) => s.name).join(", ")}); put people on them on the next page.</p>}
       </PageHeader>
@@ -126,6 +142,25 @@ export default function ProjectForm() {
               {(fid) => <Select id={fid} value={form.currency} onChange={(e) => set("currency", e.target.value as "INR" | "USD")}>
                 <option value="INR">INR (₹)</option><option value="USD">USD ($)</option></Select>}
             </Field>
+          </div>
+          <div className="mt-3">
+            <p className="mb-1 text-sm font-medium text-ink">Customer PO file{savedFiles > 0 && <span className="font-normal text-muted"> · {savedFiles} already uploaded (open or download them on the project page)</span>}</p>
+            <FileDrop compact onFiles={(f) => setPoFiles([...poFiles, ...f])}>
+              <p className="font-semibold text-navy">{poFiles.length ? "Add another file" : "Upload the customer's PO: drop it here or click"}</p>
+              <p className="text-xs text-muted">PDF, Excel, Word, image, email… up to 25 MB each · uploaded when you save</p>
+            </FileDrop>
+            {poFiles.length > 0 && (
+              <ul className="mt-2 space-y-1 text-sm">
+                {poFiles.map((f, i) => (
+                  <li key={`${f.name}-${i}`} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                    <span className="text-xs text-muted">{formatSize(f.size)}</span>
+                    <button type="button" aria-label={`Remove ${f.name}`} className="px-1 text-muted hover:text-danger"
+                      onClick={() => setPoFiles(poFiles.filter((_, j) => j !== i))}>✕</button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           <datalist id="proj-cpos">{savedPos.map((c) => <option key={c.id} value={c.po_no}>{c.project_name}</option>)}</datalist>
         </Panel>

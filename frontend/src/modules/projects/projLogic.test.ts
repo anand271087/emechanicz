@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { days, dueText, onDay, templateToText, textToTemplate, weekStart } from "./projLogic";
+import { days, dueText, onDay, stageCell, stageNumber, templateToText, textToTemplate, weekStart } from "./projLogic";
 
 describe("project logic", () => {
   it("finds the Monday and the days of a week", () => {
@@ -30,5 +30,19 @@ describe("project logic", () => {
     const t = [{ name: "Design", steps: ["Concept", "2D drawing"] }, { name: "Shipment", steps: [] }];
     expect(templateToText(t)).toBe("Design: Concept, 2D drawing\nShipment");
     expect(textToTemplate("Design: Concept, 2D drawing\n\n Shipment \nQC: a, , b")).toEqual([...t, { name: "QC", steps: ["a", "b"] }]);
+  });
+});
+
+describe("stage numbers and colours", () => {
+  const template = [{ name: "Stress analysis", steps: [] }, { name: "Procurement", steps: [] }, { name: "Design", steps: [] }];
+  it("numbers stages from 0 by the standard list, else by position", () => {
+    expect(stageNumber("procurement ", 5, template)).toBe(1);
+    expect(stageNumber("Painting", 3, template)).toBe(3);
+  });
+  it("colours completed blue and current green", () => {
+    expect(stageCell("done", false)).toContain("bg-stage-done");
+    expect(stageCell("not_started", true)).toContain("bg-stage-now");
+    expect(stageCell("in_progress", false)).toContain("bg-stage-now");
+    expect(stageCell("not_started", false)).toContain("bg-white");
   });
 });

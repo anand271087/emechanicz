@@ -7,8 +7,8 @@ import { formatDate } from "../../lib/inr";
 import { useLoad } from "../../lib/useLoad";
 import { addDays, dmy, toDate } from "../people/peopleLogic";
 import {
-  days, dueText, onDay, shortDate, STAGE_STYLES, STATUS_LABELS, STATUS_STYLES, templateToText, textToTemplate, weekStart,
-  type Project, type ProjectOptions, type ProjectStatus, type Resources, type Work,
+  days, dueText, onDay, shortDate, stageCell, stageNumber, STAGE_STYLES, STATUS_LABELS, STATUS_STYLES, templateToText, textToTemplate, weekStart,
+  type Project, type ProjectOptions, type ProjectStatus, type Resources, type StageTemplate, type Work,
 } from "./projLogic";
 
 type Tab = "projects" | "resources" | "day";
@@ -41,13 +41,16 @@ export default function ProjectList() {
       </>}>
         <p className="text-muted">Customer jobs, the stage each one is at, and who is working on it.</p>
       </PageHeader>
-      <div role="tablist" className="mb-4 flex flex-wrap gap-1 border-b border-line">
-        {TABS.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} type="button" onClick={() => setParams(k === "projects" ? {} : { view: k })}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${tab === k ? "border-navy text-navy" : "border-transparent text-muted hover:text-navy"}`}>
-            {label}
-          </button>
-        ))}
+      <div className="mb-4 flex flex-wrap items-end gap-x-6 gap-y-2 border-b border-line">
+        <div role="tablist" className="flex flex-wrap gap-1">
+          {TABS.map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={tab === k} type="button" onClick={() => setParams(k === "projects" ? {} : { view: k })}
+              className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${tab === k ? "border-navy text-navy" : "border-transparent text-muted hover:text-navy"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {options && <StageLegend stages={options.stages} />}
       </div>
       {tab === "projects" && <Projects options={options} />}
       {tab === "resources" && <Week />}
@@ -72,8 +75,9 @@ function Projects({ options }: { options: ProjectOptions | null }) {
     return () => clearTimeout(t);
   }, [search]);
   const qs = new URLSearchParams({ search: query, status, stage, person_id: person }).toString();
-  const { data, error, loading } = useLoad(() => api<Project[]>(`/api/v1/projects?${qs}`), [qs]);
+  const { data, setData, error, loading } = useLoad(() => api<Project[]>(`/api/v1/projects?${qs}`), [qs]);
   const overdue = data?.filter((p) => p.overdue).length ?? 0;
+  const replace = (np: Project) => setData((rows) => rows && rows.map((x) => (x.id === np.id ? np : x)));
 
   return (
     <>
@@ -99,40 +103,39 @@ function Projects({ options }: { options: ProjectOptions | null }) {
         <EmptyState title="No projects here" body="Create a project, upload your project list, or change the filters." />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-line bg-white">
-          <table className="w-full min-w-[60rem] text-left text-sm">
+          <table className="w-full min-w-[64rem] text-left text-sm">
             <thead className="border-b border-line bg-fixture-soft text-navy">
               <tr>
-                <th className="px-3 py-2.5 font-semibold">Customer / project</th>
-                <th className="px-3 py-2.5 font-semibold">PO</th>
-                <th className="px-3 py-2.5 font-semibold">Stage now</th>
+                <th className="px-3 py-2.5 font-semibold">Customer name</th>
+                <th className="px-3 py-2.5 font-semibold">Project name</th>
+                <th className="px-3 py-2.5 font-semibold whitespace-nowrap">PO received</th>
+                <th className="px-3 py-2.5 font-semibold">PO number</th>
                 <th className="px-3 py-2.5 font-semibold">Stages</th>
-                <th className="px-3 py-2.5 font-semibold">Who</th>
-                <th className="px-3 py-2.5 font-semibold">Due</th>
-                <th className="px-3 py-2.5 font-semibold">Status</th>
+                <th className="px-3 py-2.5 font-semibold">Stage now</th>
+                <th className="px-3 py-2.5 font-semibold">Due / status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {data.map((p) => (
                 <tr key={p.id} className="align-top hover:bg-paper">
-                  <td className="px-3 py-2.5">
-                    <span className="block text-xs font-semibold uppercase tracking-wide text-muted">{p.customers?.company_name ?? "No customer"}</span>
-                    <Link to={`/projects/${p.id}`} className="font-semibold text-navy hover:underline">{p.title}</Link>
-                    {p.items.length > 1 && <span className="block text-xs text-muted">{p.items.length} products</span>}
+                  <td className="px-1.5 py-1.5"><CustomerCell p={p} customers={options?.customers ?? []} onSaved={replace} /></td>
+                  <td className="px-1.5 py-1.5">
+                    <TitleCell key={p.title} p={p} onSaved={replace} />
+                    <span className="block px-2 text-xs text-muted">
+                      <Link to={`/projects/${p.id}`} className="font-medium text-navy hover:underline">Open →</Link>
+                      {p.items.length > 1 && ` · ${p.items.length} products`}</span>
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">{p.customer_po_no || "–"}
-                    {p.po_date && <span className="block text-xs text-muted">{formatDate(p.po_date)}</span>}</td>
+                  <td className="px-1.5 py-1.5"><DateCell key={p.po_date ?? ""} p={p} onSaved={replace} /></td>
+                  <td className="max-w-32 px-2 py-2.5 text-xs break-all">{p.customer_po_no || "–"}</td>
+                  <td className="px-3 py-2.5"><StageStrip p={p} template={options?.stages ?? []} /></td>
                   <td className="px-3 py-2.5">
-                    {p.current_stage ? <>
-                      <span className={`inline-block rounded border px-2 py-0.5 text-xs font-semibold ${STAGE_STYLES[p.current_stage.status]}`}>
-                        {p.current_stage.name}</span>
-                      <span className="block text-xs text-muted">{p.current_stage.people.join(", ") || "Nobody assigned"}</span>
-                    </> : <span className="text-muted">–</span>}
+                    <StageNowSelect p={p} template={options?.stages ?? []}
+                      onSaved={replace} />
+                    {p.current_stage && <span className="mt-0.5 block text-xs text-muted">{p.current_stage.people.join(", ") || "Nobody assigned"}</span>}
                   </td>
-                  <td className="px-3 py-2.5"><StageStrip p={p} /></td>
-                  <td className="px-3 py-2.5 text-xs">{p.people.join(", ") || <span className="text-muted">–</span>}</td>
                   <td className="px-3 py-2.5 whitespace-nowrap">{p.due_on ? formatDate(p.due_on) : "–"}
-                    <span className={`block text-xs ${p.overdue ? "font-semibold text-danger" : "text-muted"}`}>{p.overdue && "⚠ "}{dueText(p)}</span></td>
-                  <td className="px-3 py-2.5"><ProjectStatusBadge status={p.status} /></td>
+                    <span className={`block text-xs ${p.overdue ? "font-semibold text-danger" : "text-muted"}`}>{p.overdue && "⚠ "}{dueText(p)}</span>
+                    <span className="mt-1 block"><ProjectStatusBadge status={p.status} /></span></td>
                 </tr>
               ))}
             </tbody>
@@ -143,18 +146,147 @@ function Projects({ options }: { options: ProjectOptions | null }) {
   );
 }
 
-/** One small block per stage, coloured by its state, with the count written beside it. */
-export function StageStrip({ p }: { p: Project }) {
+/** One numbered cell per stage (numbers as in the stage key): completed blue, current green. */
+export function StageStrip({ p, template }: { p: Project; template: StageTemplate[] }) {
   return (
-    <span className="block min-w-36">
-      <span className="flex gap-0.5" aria-hidden="true">
-        {p.stages.map((s) => (
-          <span key={s.id} title={`${s.name}: ${s.status.replace("_", " ")}`} className={`h-2.5 flex-1 rounded-sm
-            ${s.status === "done" ? "bg-sent" : s.status === "in_progress" ? "bg-navy" : s.status === "skipped" ? "bg-paper" : "bg-line"}`} />
-        ))}
+    <span className="block">
+      <span className="flex gap-0.5">
+        {p.stages.map((s, i) => {
+          const current = p.current_stage?.id === s.id;
+          const label = `${stageNumber(s.name, i, template)} ${s.name}: ${current && s.status !== "in_progress" ? "next" : s.status.replace("_", " ")}`;
+          return (
+            <span key={s.id} title={label} aria-label={label}
+              className={`grid size-5.5 place-items-center rounded border text-[10px] font-bold tabular-nums ${stageCell(s.status, current)}`}>
+              {stageNumber(s.name, i, template)}
+            </span>
+          );
+        })}
       </span>
       <span className="mt-1 block text-xs text-muted">{p.stages_done} of {p.stages_total} done</span>
     </span>
+  );
+}
+
+const CELL = "w-full rounded-md border border-transparent bg-transparent px-2 py-1.5 hover:border-line focus:border-navy focus:bg-white focus:outline-none";
+
+/** Save one quick change from the list; returns false (and says why) when it fails. */
+function useQuickSave(p: Project, onSaved: (p: Project) => void) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  async function save(body: Record<string, unknown>, done: string) {
+    setBusy(true);
+    try {
+      onSaved(await api<Project>(`/api/v1/projects/${p.id}`, { method: "PATCH", body: JSON.stringify(body) }));
+      toast(done);
+      return true;
+    } catch (e) {
+      toast((e as Error).message, "error");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, save };
+}
+
+function CustomerCell({ p, customers, onSaved }: { p: Project; customers: ProjectOptions["customers"]; onSaved: (p: Project) => void }) {
+  const { busy, save } = useQuickSave(p, onSaved);
+  const value = p.customer_id ?? "";
+  return (
+    <select aria-label={`Customer for ${p.title}`} title={p.customers?.company_name ?? "No customer"} value={value} disabled={busy} className={`${CELL} min-w-40 font-medium`}
+      onChange={(e) => {
+        const name = customers.find((c) => c.id === e.target.value)?.company_name ?? "no customer";
+        save({ customer_id: e.target.value || null }, `${p.title}: customer is now ${name}`);
+      }}>
+      <option value="">No customer</option>
+      {!customers.some((c) => c.id === value) && value && <option value={value}>{p.customers?.company_name}</option>}
+      {customers.map((c) => <option key={c.id} value={c.id}>{c.company_name}</option>)}
+    </select>
+  );
+}
+
+function TitleCell({ p, onSaved }: { p: Project; onSaved: (p: Project) => void }) {
+  const { busy, save } = useQuickSave(p, onSaved);
+  const [draft, setDraft] = useState(p.title);
+  async function commit() {
+    const v = draft.trim();
+    if (v === p.title) return;
+    if (!v || !(await save({ title: v }, "Project name saved"))) setDraft(p.title);
+  }
+  return (
+    <textarea aria-label={`Project name, ${p.title}`} value={draft} disabled={busy} rows={Math.min(3, Math.ceil(draft.length / 30) || 1)}
+      className={`${CELL} min-w-48 resize-none font-semibold text-navy`} spellCheck
+      onChange={(e) => setDraft(e.target.value.replace(/\n/g, " "))} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); }
+        if (e.key === "Escape") { setDraft(p.title); } }} />
+  );
+}
+
+function DateCell({ p, onSaved }: { p: Project; onSaved: (p: Project) => void }) {
+  const { busy, save } = useQuickSave(p, onSaved);
+  const [draft, setDraft] = useState(p.po_date ?? "");
+  async function commit() {
+    if (draft === (p.po_date ?? "")) return;
+    if (!(await save({ po_date: draft || null }, draft ? `PO received on ${formatDate(draft)}` : "PO date cleared"))) setDraft(p.po_date ?? "");
+  }
+  return (
+    <input type="date" aria-label={`PO received, ${p.title}`} value={draft} disabled={busy} className={`${CELL} w-32 px-1!`}
+      onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
+  );
+}
+
+/** "Stage now" as a dropdown: picking a stage marks the ones before it done and the ones after it not started. */
+function StageNowSelect({ p, template, onSaved }: { p: Project; template: StageTemplate[]; onSaved: (p: Project) => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const live = p.stages.map((s, i) => ({ s, n: stageNumber(s.name, i, template) })).filter(({ s }) => s.status !== "skipped");
+  const value = p.current_stage?.id ?? (p.status === "completed" ? "done" : "");
+  async function pick(v: string) {
+    if (v === value) return;
+    const from = p.stages.findIndex((s) => s.id === value);
+    const to = v === "done" ? p.stages.length : p.stages.findIndex((s) => s.id === v);
+    const reopen = (from < 0 ? p.stages.length : from) > to
+      ? p.stages.filter((s, i) => i > to && s.status === "done").map((s) => s.name) : [];
+    if (reopen.length && !window.confirm(`Go back to ${p.stages[to].name}? ${reopen.join(", ")} will be marked not started again.`)) return;
+    setBusy(true);
+    try {
+      const saved = await put<Project>(`/api/v1/projects/${p.id}/current-stage`, { stage_id: v === "done" ? null : v });
+      onSaved(saved);
+      toast(v === "done" ? `${p.title}: all stages done` : `${p.title}: now at ${saved.current_stage?.name ?? ""}`);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (p.status === "cancelled") return <span className="text-muted">Cancelled</span>;
+  const cur = live.find(({ s }) => s.id === value);
+  return (
+    <Select aria-label={`Stage now for ${p.title}`} value={value} disabled={busy || !live.length}
+      onChange={(e) => pick(e.target.value)}
+      className={`h-8! min-w-36 py-0! text-xs! font-semibold ${cur ? "border-stage-now text-stage-now" : value === "done" ? "border-stage-done text-stage-done" : ""}`}>
+      {!value && <option value="">Pick the stage…</option>}
+      {live.map(({ s, n }) => <option key={s.id} value={s.id}>{n} · {s.name}</option>)}
+      <option value="done">✓ All stages done</option>
+    </Select>
+  );
+}
+
+/** The stage numbers and what the colours mean, shown beside the tabs. */
+function StageLegend({ stages }: { stages: StageTemplate[] }) {
+  const swatch = (cls: string, text: string) => (
+    <span className="inline-flex items-center gap-1"><span className={`inline-block size-3 rounded-sm border ${cls}`} />{text}</span>);
+  return (
+    <div className="ml-auto max-w-3xl pb-2 text-xs text-muted">
+      <p className="flex flex-wrap gap-x-3 gap-y-0.5">
+        {stages.map((s, i) => <span key={s.name} className="whitespace-nowrap"><b className="text-ink tabular-nums">{i}</b> – {s.name}</span>)}
+      </p>
+      <p className="mt-1 flex flex-wrap gap-x-3">
+        {swatch(stageCell("done", false), "Completed")}{swatch(stageCell("in_progress", true), "Current")}
+        {swatch(stageCell("not_started", false), "Not started")}{swatch(stageCell("skipped", false), "Skipped")}
+      </p>
+    </div>
   );
 }
 

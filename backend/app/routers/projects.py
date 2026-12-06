@@ -3,7 +3,8 @@ from datetime import date
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 
 from app.deps import CurrentUser, get_current_user, get_db, require_admin
-from app.schemas.project import ProjectImportIn, ProjectIn, StageUpdateIn
+from app.schemas.project import CurrentStageIn, ProjectImportIn, ProjectIn, ProjectPatchIn, StageUpdateIn
+from app.services import customer_pos as cpo_svc
 from app.services import inventory
 from app.services import project_import as imp
 from app.services import projects as svc
@@ -66,6 +67,29 @@ def project_materials(pid: str, db=Depends(get_db)):
     return inventory.project_materials(db, pid)
 
 
+@router.post("/{pid}/po-files", status_code=201)
+async def upload_po_files(pid: str, files: list[UploadFile] = File(...), db=Depends(get_db),
+                          user: CurrentUser = Depends(get_current_user)):
+    """The customer's PO (any file type, 25 MB each), stored on the project's customer PO."""
+    for f in files:
+        content = await f.read(cpo_svc.MAX_FILE_BYTES + 1)
+        svc.add_po_file(db, pid, f.filename or "file", content, f.content_type, user.id)
+    return svc.fetch(db, pid)
+
+
+@router.get("/{pid}/po-files/{fid}")
+def download_po_file(pid: str, fid: str, inline: bool = False, db=Depends(get_db)):
+    meta, content = svc.read_po_file(db, pid, fid)
+    how = "inline" if inline else "attachment"
+    return Response(content, media_type=meta["content_type"],
+                    headers={"Content-Disposition": f'{how}; filename="{meta["name"]}"'})
+
+
+@router.delete("/{pid}/po-files/{fid}", status_code=204)
+def delete_po_file(pid: str, fid: str, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    svc.delete_po_file(db, pid, fid, user)
+
+
 @router.post("", status_code=201)
 def create(body: ProjectIn, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     return svc.create(db, body, user.id)
@@ -79,6 +103,18 @@ def update(pid: str, body: ProjectIn, db=Depends(get_db)):
 @router.patch("/{pid}/stages/{sid}")
 def update_stage(pid: str, sid: str, body: StageUpdateIn, db=Depends(get_db)):
     return svc.update_stage(db, pid, sid, body)
+
+
+@router.patch("/{pid}")
+def patch_project(pid: str, body: ProjectPatchIn, db=Depends(get_db)):
+    """Quick edit from the list: title, customer, PO received date."""
+    return svc.patch(db, pid, body)
+
+
+@router.put("/{pid}/current-stage")
+def set_current_stage(pid: str, body: CurrentStageIn, db=Depends(get_db)):
+    """Pick the stage the project is at now (stage_id null = all stages done)."""
+    return svc.set_current_stage(db, pid, body.stage_id or None)
 
 
 @router.delete("/{pid}", status_code=204)

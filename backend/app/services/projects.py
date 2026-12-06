@@ -89,7 +89,77 @@ def fetch(db, pid: str) -> dict:
     rows = db.table("projects").select(SELECT).eq("id", pid).execute().data
     if not rows:
         raise HTTPException(404, "Project not found")
-    return _shape(rows[0], _assignments(db, [pid]), _people(db), today_ist())
+    p = _shape(rows[0], _assignments(db, [pid]), _people(db), today_ist())
+    p["po_files"] = _po_files(db, p.get("customer_po_id"))
+    return p
+
+
+# ---- the customer PO's files, reached from the project ------------------------------------------------
+# They are stored on the linked customer PO (so the Customer POs page shows them too); members with only
+# Project Tracking can still upload, open and download them here.
+
+def _po_files(db, cpo_id: str | None) -> list[dict]:
+    if not cpo_id:
+        return []
+    rows = db.table("customer_po_files").select("id, name, size, content_type, uploaded_by, created_at").eq(
+        "customer_po_id", cpo_id).execute().data
+    return sorted(rows, key=lambda f: f.get("created_at") or "")
+
+
+def _po_for_files(db, pid: str, user_id: str) -> str:
+    """The project's customer PO, saving the typed PO number as a customer PO when it isn't one yet."""
+    rows = db.table("projects").select("*").eq("id", pid).execute().data
+    if not rows:
+        raise HTTPException(404, "Project not found")
+    p = rows[0]
+    if p.get("customer_po_id"):
+        return p["customer_po_id"]
+    po_no = (p.get("customer_po_no") or "").strip()
+    if not p.get("customer_id") or not po_no:
+        raise HTTPException(422, "Pick the customer and type their PO number first, then upload the PO.")
+    saved = db.table("customer_pos").select("id, po_no").eq("customer_id", p["customer_id"]).execute().data
+    cpo_id = next((r["id"] for r in saved if _key(r["po_no"]) == _key(po_no)), None)
+    if not cpo_id:
+        cpo_id = db.table("customer_pos").insert({
+            "customer_id": p["customer_id"], "po_no": po_no, "po_date": p.get("po_date"), "project_name": p["title"],
+            "description": "", "amount": p.get("amount"), "currency": p.get("currency") or "INR", "status": "received",
+            "notes": "Added from Project Tracking", "created_by": user_id}).execute().data[0]["id"]
+    db.table("projects").update({"customer_po_id": cpo_id, "updated_at": _now()}).eq("id", pid).execute()
+    return cpo_id
+
+
+def add_po_file(db, pid: str, name: str, content: bytes, content_type: str | None, user_id: str) -> None:
+    from app.services import customer_pos
+    customer_pos.add_file(db, _po_for_files(db, pid, user_id), name, content, content_type, user_id)
+
+
+def _po_file(db, pid: str, fid: str) -> tuple[str, dict]:
+    cpo_id = fetch_row(db, pid).get("customer_po_id")
+    f = next((x for x in _po_files(db, cpo_id) if x["id"] == fid), None)
+    if not f:
+        raise HTTPException(404, "File not found")
+    return cpo_id, f
+
+
+def read_po_file(db, pid: str, fid: str) -> tuple[dict, bytes]:
+    from app.services import customer_pos
+    cpo_id, _ = _po_file(db, pid, fid)
+    return customer_pos.read_file(db, cpo_id, fid)
+
+
+def delete_po_file(db, pid: str, fid: str, user) -> None:
+    from app.services import customer_pos
+    cpo_id, f = _po_file(db, pid, fid)
+    if user.role != "admin" and f.get("uploaded_by") != user.id:
+        raise HTTPException(403, "Only the person who uploaded it or an admin can delete this file.")
+    customer_pos.delete_file(db, cpo_id, fid)
+
+
+def fetch_row(db, pid: str) -> dict:
+    rows = db.table("projects").select("id, customer_po_id").eq("id", pid).execute().data
+    if not rows:
+        raise HTTPException(404, "Project not found")
+    return rows[0]
 
 
 def list_projects(db, search: str = "", status: str = "", customer_id: str = "", person_id: str = "",
@@ -294,6 +364,60 @@ def update_stage(db, pid: str, sid: str, body: StageUpdateIn) -> dict:
     db.table("project_stages").update(row).eq("id", sid).execute()
     if body.people is not None:
         _set_people(db, pid, sid, body.people, _people(db))
+    _follow_stages(db, pid)
+    db.table("projects").update({"updated_at": _now()}).eq("id", pid).execute()
+    return fetch(db, pid)
+
+
+def patch(db, pid: str, body) -> dict:
+    """Change the title, customer or PO date from the list. A new customer drops a customer PO link that belongs
+    to the old one, re-linking the typed PO number if the new customer has a saved PO with it."""
+    rows = db.table("projects").select("*").eq("id", pid).execute().data
+    if not rows:
+        raise HTTPException(404, "Project not found")
+    p, sent = rows[0], body.model_fields_set
+    change: dict = {}
+    if "title" in sent and body.title:
+        change["title"] = body.title
+    if "po_date" in sent:
+        change["po_date"] = _iso(body.po_date)
+    if "customer_id" in sent and (body.customer_id or None) != p.get("customer_id"):
+        cid = body.customer_id or None
+        if cid and not db.table("customers").select("id").eq("id", cid).execute().data:
+            raise HTTPException(422, "Customer not found")
+        change["customer_id"] = cid
+        cpo_id = None
+        po_no = (p.get("customer_po_no") or "").strip()
+        if cid and po_no:
+            saved = db.table("customer_pos").select("id, po_no").eq("customer_id", cid).execute().data
+            cpo_id = next((r["id"] for r in saved if _key(r["po_no"]) == _key(po_no)), None)
+        change["customer_po_id"] = cpo_id
+    if change:
+        db.table("projects").update({**change, "updated_at": _now()}).eq("id", pid).execute()
+    return fetch(db, pid)
+
+
+def set_current_stage(db, pid: str, sid: str | None) -> dict:
+    """Make one stage the current one: the stages before it are done, it is under way, the ones after it not started.
+    Skipped stages stay skipped. sid=None marks every stage done (the project completes)."""
+    stages = fetch(db, pid)["stages"]
+    if sid is not None and not any(s["id"] == sid for s in stages):
+        raise HTTPException(404, "Stage not found")
+    today = today_ist().isoformat()
+    at = next((i for i, s in enumerate(stages) if s["id"] == sid), len(stages))
+    if sid is not None and stages[at]["status"] == "skipped":
+        raise HTTPException(422, f"{stages[at]['name']} is marked not needed. Reopen it on the project page first.")
+    for i, s in enumerate(stages):
+        if s["status"] == "skipped":
+            continue
+        if i < at:
+            change = {"status": "done", "done_on": s.get("done_on") or today}
+        elif i == at:
+            change = {"status": "in_progress", "done_on": None}
+        else:
+            change = {"status": "not_started", "done_on": None}
+        if s["status"] != change["status"] or s.get("done_on") != change["done_on"]:
+            db.table("project_stages").update(change).eq("id", s["id"]).execute()
     _follow_stages(db, pid)
     db.table("projects").update({"updated_at": _now()}).eq("id", pid).execute()
     return fetch(db, pid)

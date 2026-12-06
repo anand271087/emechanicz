@@ -105,6 +105,25 @@ class ProjectIn(BaseModel):
         return v.strip()
 
 
+class ProjectPatchIn(BaseModel):
+    """A quick change from the project list: only the fields sent are changed."""
+    title: str | None = Field(None, max_length=300)
+    customer_id: str | None = None
+    po_date: date | None = None
+
+    @field_validator("title")
+    @classmethod
+    def title_not_blank(cls, v: str | None) -> str | None:
+        if v is not None and not v.strip():
+            raise ValueError("Give the project a name")
+        return " ".join(v.split()) if v is not None else None
+
+
+class CurrentStageIn(BaseModel):
+    """The stage the project is at now; null means every stage is done."""
+    stage_id: str | None = None
+
+
 class StageUpdateIn(BaseModel):
     """Quick change to one stage from the project page: status, dates, steps, people."""
     status: StageStatus | None = None

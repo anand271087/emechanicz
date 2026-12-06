@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 class StockItemIn(BaseModel):
     code: str = Field("", max_length=60)
     name: str = Field(max_length=200)
+    part_no: str = Field("", max_length=120)
     unit: str = "Nos"
     category: str = ""
     location: str = ""
@@ -22,7 +23,7 @@ class StockItemIn(BaseModel):
             raise ValueError("Give the item a name")
         return v
 
-    @field_validator("code", "category", "location")
+    @field_validator("code", "part_no", "category", "location")
     @classmethod
     def tidy(cls, v: str) -> str:
         return " ".join(v.split())

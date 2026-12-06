@@ -17,6 +17,9 @@
   --color-sent-soft: #e3f3eb;
   --color-danger: #b42318;
   --color-danger-soft: #fdecea;
+  /* Project stage cells: completed in blue, the current stage in green (white text on both). */
+  --color-stage-done: #1d4ed8;
+  --color-stage-now: #15803d;
 }
 
 @layer base {

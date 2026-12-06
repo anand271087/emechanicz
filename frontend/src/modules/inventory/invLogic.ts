@@ -5,7 +5,7 @@ export type ManualKind = "opening" | "in" | "issue" | "return" | "adjust";
 export interface StockOption { id: string; code: string; name: string; unit: string; on_hand: number }
 
 export interface StockItem {
-  id: string; code: string; name: string; unit: string; category: string; location: string; min_qty: number;
+  id: string; code: string; name: string; part_no: string; unit: string; category: string; location: string; min_qty: number;
   notes: string; active: boolean; on_hand: number; state: StockState; last_move: string | null;
 }
 

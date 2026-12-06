@@ -5,6 +5,7 @@ receipt), and outward delivery challan lines linked to an item (`dc_out`, put ba
 returnable challan is marked returned; rebuilt whenever the challan is saved). Manual ones: opening stock,
 stock in, issue to a project, return from a project and stock-take adjustments."""
 import io
+import uuid
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -74,7 +75,7 @@ def list_items(db, search: str = "", category: str = "", state: str = "") -> lis
     s = search.strip().lower()
     for it in items:
         row = _shape_item(it, qty.get(it["id"], Decimal(0)), last.get(it["id"]))
-        if s and s not in " ".join([it["code"], it["name"], it.get("category", ""), it.get("location", "")]).lower():
+        if s and s not in " ".join([it["code"], it["name"], it.get("part_no", ""), it.get("category", ""), it.get("location", "")]).lower():
             continue
         if category and _key(it.get("category", "")) != _key(category):
             continue
@@ -344,12 +345,13 @@ def summary(db, start: str, end: str) -> dict:
 
 # ---- Excel -----------------------------------------------------------------------------------------
 
-COLUMNS = [("Item code", "code"), ("Item name", "name"), ("Unit", "unit"), ("Category", "category"),
+COLUMNS = [("Item code", "code"), ("Item name", "name"), ("Part no", "part_no"), ("Unit", "unit"), ("Category", "category"),
            ("Location", "location"), ("Minimum qty", "min_qty"), ("Stock", "stock"), ("Notes", "notes")]
-FIELDS = {"code": ["itemcode", "code", "partno", "partnumber", "sku"],
+FIELDS = {"code": ["itemcode", "code", "id", "itemid", "itemno", "sku"],
+          "part_no": ["partno", "partnumber", "partnumbermake", "partnomake", "mfrpartno", "mpn", "make"],
           "name": ["itemname", "name", "item", "description", "material", "itemdescription"],
           "unit": ["unit", "uom", "units"], "category": ["category", "group", "type"],
-          "location": ["location", "rack", "bin", "store", "place"],
+          "location": ["location", "rack", "racknumber", "rackno", "bin", "binno", "store", "place"],
           "min_qty": ["minimumqty", "minqty", "minimum", "reorderlevel", "minlevel", "reorderqty", "minstock"],
           "stock": ["stock", "openingstock", "qty", "quantity", "onhand", "instock", "closingstock", "balance"],
           "notes": ["notes", "remarks", "note"]}
@@ -365,7 +367,7 @@ def _book(rows: list[list]) -> bytes:
         c.fill = PatternFill("solid", fgColor="1F3A5F")
     for r in rows:
         ws.append(r)
-    for col, w in zip("ABCDEFGH", [14, 40, 8, 18, 16, 12, 10, 30]):
+    for col, w in zip("ABCDEFGHI", [14, 40, 22, 8, 18, 16, 12, 10, 30]):
         ws.column_dimensions[col].width = w
     ws.freeze_panes = "A2"
     buf = io.BytesIO()
@@ -374,11 +376,11 @@ def _book(rows: list[list]) -> bytes:
 
 
 def template_xlsx() -> bytes:
-    return _book([["FAS-M6-20", "M6x20 SS hex bolt", "Nos", "Fasteners", "Rack A1", 100, 250, ""]])
+    return _book([["FAS-M6-20", "M6x20 SS hex bolt", "912-M6x20 / Unbrako", "Nos", "Fasteners", "Rack A1", 100, 250, ""]])
 
 
 def export_xlsx(db) -> bytes:
-    rows = [[i["code"], i["name"], i["unit"], i.get("category", ""), i.get("location", ""), float(i.get("min_qty") or 0),
+    rows = [[i["code"], i["name"], i.get("part_no", ""), i["unit"], i.get("category", ""), i.get("location", ""), float(i.get("min_qty") or 0),
              i["on_hand"], i.get("notes", "")] for i in list_items(db)]
     return _book(rows)
 
@@ -414,11 +416,16 @@ def read_file(content: bytes, filename: str) -> list[dict]:
     out, seen = [], set()
     for n, r in enumerate(rows[i + 1:], start=i + 2):
         name = " ".join(_cell(get(r, "name")).split())
-        if not name or _key(name) in seen:
+        if not name:
+            continue
+        code = _cell(get(r, "code")) if "code" in cols else ""
+        if _key(name) in seen and code:
+            name = f"{name} ({code})"[:200]  # the same name kept under two codes (e.g. two racks) stays two items
+        if _key(name) in seen:
             continue
         seen.add(_key(name))
         item = {"row": n, "name": name, "problems": []}
-        for f in ("code", "unit", "category", "location", "notes"):
+        for f in ("code", "part_no", "unit", "category", "location", "notes"):
             if f in cols:
                 item[f] = _cell(get(r, f))
         for f in ("min_qty", "stock"):
@@ -442,28 +449,28 @@ def import_items(db, rows: list[dict], set_stock: bool, user: CurrentUser) -> di
     by_name = {_key(s["name"]): s for s in saved}
     have = on_hand(db)
     today = today_ist().isoformat()
-    added, updated, adjusted, skipped = 0, 0, 0, []
+    updated, adjusted, skipped = 0, 0, []
+    new_items: list[dict] = []
+    openings: list[dict] = []
     for r in rows:
         if r.get("problems"):
             skipped.append(f"Row {r['row']}: {'; '.join(r['problems'])}")
             continue
         hit = (by_code.get(_key(r.get("code", ""))) if r.get("code") else None) or by_name.get(_key(r["name"]))
-        fields = {f: r[f] for f in ("code", "unit", "category", "location", "notes", "min_qty") if f in r and r[f] not in ("", None)}
+        fields = {f: r[f] for f in ("code", "part_no", "unit", "category", "location", "notes", "min_qty") if f in r and r[f] not in ("", None)}
         if hit is None:
             body = StockItemIn(name=r["name"], **fields)
-            try:
-                _unique(db, body)
-            except HTTPException as e:
-                skipped.append(f"Row {r['row']}: {e.detail}")
+            if body.code and _key(body.code) in by_code:
+                skipped.append(f"Row {r['row']}: Item code {body.code} is already used by {by_code[_key(body.code)]['name']}.")
                 continue
-            row = db.table("stock_items").insert(body.model_dump()).execute().data[0]
+            row = {**body.model_dump(), "id": str(uuid.uuid4())}
             by_name[_key(row["name"])] = row
             if row["code"]:
                 by_code[_key(row["code"])] = row
-            added += 1
+            new_items.append(row)
             if r.get("stock"):
-                db.table("stock_moves").insert({"item_id": row["id"], "on_date": today, "kind": "opening", "qty": r["stock"],
-                                                "note": "From Excel upload", "created_by": user.id}).execute()
+                openings.append({"item_id": row["id"], "on_date": today, "kind": "opening", "qty": r["stock"],
+                                 "note": "From Excel upload", "created_by": user.id})
             continue
         change = {f: v for f, v in fields.items() if f != "code" or not hit["code"]}
         if any(str(hit.get(f)) != str(v) for f, v in change.items()):
@@ -477,4 +484,9 @@ def import_items(db, rows: list[dict], set_stock: bool, user: CurrentUser) -> di
                 db.table("stock_moves").insert({"item_id": hit["id"], "on_date": today, "kind": "adjust", "qty": _f(diff),
                                                 "note": "Stock-take from Excel upload", "created_by": user.id}).execute()
                 adjusted += 1
-    return {"added": added, "updated": updated, "adjusted": adjusted, "skipped": skipped}
+    # New items and their opening stock go in as batches: a long stock list is a handful of requests, not hundreds.
+    for i in range(0, len(new_items), 200):
+        db.table("stock_items").insert(new_items[i:i + 200]).execute()
+    for i in range(0, len(openings), 500):
+        db.table("stock_moves").insert(openings[i:i + 500]).execute()
+    return {"added": len(new_items), "updated": updated, "adjusted": adjusted, "skipped": skipped}

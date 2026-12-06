@@ -5,9 +5,10 @@ import { api, del } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { formatDate, formatMoney } from "../../lib/inr";
 import { useLoad } from "../../lib/useLoad";
+import { PoFilesPanel } from "./PoFiles";
 import { ProjectStatusBadge, StageStrip } from "./ProjectList";
 import {
-  dueText, shortDate, STAGE_LABELS, STAGE_STYLES, TYPE_LABELS,
+  dueText, shortDate, stageCell, stageNumber, STAGE_LABELS, STAGE_STYLES, TYPE_LABELS,
   type PersonOption, type Project, type ProjectOptions, type Stage, type StageStatus, type Step,
 } from "./projLogic";
 
@@ -69,7 +70,7 @@ export default function ProjectView() {
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted">Status</dt><dd><ProjectStatusBadge status={p.status} /></dd>
             <dt className="text-muted">Stage now</dt><dd className="font-semibold">{p.current_stage?.name ?? "–"}</dd>
-            <dt className="text-muted">Stages</dt><dd><StageStrip p={p} /></dd>
+            <dt className="text-muted">Stages</dt><dd><StageStrip p={p} template={options?.stages ?? []} /></dd>
             <dt className="text-muted">Type</dt><dd>{TYPE_LABELS[p.project_type]}</dd>
             <dt className="text-muted">PO date</dt><dd>{p.po_date ? formatDate(p.po_date) : "–"}</dd>
             {p.amount != null && <><dt className="text-muted">PO value</dt><dd>{formatMoney(p.amount, p.currency)}</dd></>}
@@ -100,13 +101,16 @@ export default function ProjectView() {
         </Panel>
       </div>
 
+      <PoFilesPanel p={p} onChange={setData} />
+
       <Panel title="Stages">
         <ol className="space-y-2">
           {p.stages.map((s, k) => (
             <li key={s.id} className={`rounded-lg border px-3 py-2.5 ${s.status === "in_progress" ? "border-navy" : "border-line"}
               ${busy === s.id ? "opacity-60" : ""}`}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="grid size-6 place-items-center rounded-full bg-paper text-xs font-bold text-muted">{k + 1}</span>
+                <span className={`grid size-6 place-items-center rounded border text-xs font-bold ${stageCell(s.status, p.current_stage?.id === s.id)}`}>
+                  {stageNumber(s.name, k, options?.stages ?? [])}</span>
                 <span className={`font-semibold ${s.status === "skipped" ? "text-muted line-through" : ""}`}>{s.name}</span>
                 <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${STAGE_STYLES[s.status]}`}>{STAGE_LABELS[s.status]}</span>
                 <span className="text-sm text-muted">

@@ -47,7 +47,7 @@ export default function Inventory() {
           {STATES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></div>
         <div className="w-48"><Select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="">All categories</option>{(opts?.categories ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</Select></div>
-        <div className="w-64"><Input type="search" placeholder="Search code, name, location…" aria-label="Search" value={search}
+        <div className="w-64"><Input type="search" placeholder="Search code, name, part no…" aria-label="Search" value={search}
           onChange={(e) => setSearch(e.target.value)} /></div>
       </div>
 
@@ -57,9 +57,10 @@ export default function Inventory() {
           action={all?.length ? undefined : <Button onClick={() => setImporting(true)}>Upload from Excel</Button>} />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-line bg-white">
-          <table className="w-full min-w-[58rem] text-left text-sm">
+          <table className="w-full min-w-[66rem] text-left text-sm">
             <thead className="border-b border-line bg-paper text-muted"><tr>
-              <th className="px-3 py-2 font-medium">Item</th><th className="px-3 py-2 font-medium">Category</th>
+              <th className="px-3 py-2 font-medium">Item code</th><th className="px-3 py-2 font-medium">Item</th>
+              <th className="px-3 py-2 font-medium">Part no</th><th className="px-3 py-2 font-medium">Category</th>
               <th className="px-3 py-2 font-medium">Location</th><th className="px-3 py-2 text-right font-medium">In stock</th>
               <th className="px-3 py-2 text-right font-medium">Minimum</th><th className="px-3 py-2 font-medium">State</th>
               <th className="px-3 py-2 font-medium">Last movement</th><th className="px-3 py-2" />
@@ -67,10 +68,11 @@ export default function Inventory() {
             <tbody>
               {data.map((i) => (
                 <tr key={i.id} className="cursor-pointer border-b border-line last:border-0 hover:bg-paper/60" onClick={() => navigate(`/inventory/${i.id}`)}>
+                  <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted">{i.code || "—"}</td>
                   <td className="px-3 py-2">
                     <Link to={`/inventory/${i.id}`} className="font-medium text-ink hover:underline" onClick={(e) => e.stopPropagation()}>{i.name}</Link>
-                    {i.code && <div className="text-xs text-muted">{i.code}</div>}
                   </td>
+                  <td className="px-3 py-2">{i.part_no || <span className="text-muted">—</span>}</td>
                   <td className="px-3 py-2">{i.category || <span className="text-muted">—</span>}</td>
                   <td className="px-3 py-2">{i.location || <span className="text-muted">—</span>}</td>
                   <td className="px-3 py-2 text-right font-semibold tabular-nums">{qtyText(i.on_hand)} <span className="font-normal text-muted">{i.unit}</span></td>
@@ -98,7 +100,7 @@ export default function Inventory() {
 export function ItemDialog({ item, categories, onClose, onSaved }:
   { item: StockItem | null; categories: string[]; onClose: () => void; onSaved: (id: string) => void }) {
   const toast = useToast();
-  const [f, setF] = useState({ code: item?.code ?? "", name: item?.name ?? "", unit: item?.unit ?? "Nos", category: item?.category ?? "",
+  const [f, setF] = useState({ code: item?.code ?? "", name: item?.name ?? "", part_no: item?.part_no ?? "", unit: item?.unit ?? "Nos", category: item?.category ?? "",
     location: item?.location ?? "", min_qty: item?.min_qty ? String(item.min_qty) : "", notes: item?.notes ?? "", active: item?.active ?? true });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -126,6 +128,7 @@ export function ItemDialog({ item, categories, onClose, onSaved }:
           <Field label="Code (optional)">{(fid) => <Input id={fid} value={f.code} onChange={(e) => set({ code: e.target.value })} />}</Field>
           <Field label="Item name">{(fid) => <Input id={fid} value={f.name} autoFocus={!item} placeholder="e.g. M6×20 SS hex bolt" onChange={(e) => set({ name: e.target.value })} />}</Field>
         </div>
+        <Field label="Part no / make (optional)">{(fid) => <Input id={fid} value={f.part_no} placeholder="e.g. 912-M6x20 / Unbrako" onChange={(e) => set({ part_no: e.target.value })} />}</Field>
         <div className="grid gap-3 sm:grid-cols-4">
           <Field label="Unit">{(fid) => <Input id={fid} value={f.unit} list="inv-units" onChange={(e) => set({ unit: e.target.value })} />}</Field>
           <Field label="Category">{(fid) => <Input id={fid} value={f.category} list="inv-cats" onChange={(e) => set({ category: e.target.value })} />}</Field>
@@ -147,7 +150,7 @@ export function ItemDialog({ item, categories, onClose, onSaved }:
   );
 }
 
-interface ReadRow { row: number; name: string; code?: string; unit?: string; category?: string; location?: string; min_qty?: number; stock?: number; notes?: string; problems: string[] }
+interface ReadRow { row: number; name: string; code?: string; part_no?: string; unit?: string; category?: string; location?: string; min_qty?: number; stock?: number; notes?: string; problems: string[] }
 
 function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const toast = useToast();
@@ -201,7 +204,7 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
                 <tbody>{rows.map((r) => (
                   <tr key={r.row} className="border-t border-line">
                     <td className="px-2 py-1 text-muted">{r.row}</td>
-                    <td className="px-2 py-1">{r.code ? <span className="text-muted">{r.code} · </span> : null}{r.name}
+                    <td className="px-2 py-1">{r.code ? <span className="text-muted">{r.code} · </span> : null}{r.name}{r.part_no ? <span className="text-muted"> · {r.part_no}</span> : null}
                       {r.problems.length > 0 && <span className="block text-xs text-danger">{r.problems.join("; ")}</span>}</td>
                     <td className="px-2 py-1">{r.unit || "—"}</td>
                     <td className="px-2 py-1 text-right tabular-nums">{r.min_qty ?? "—"}</td>

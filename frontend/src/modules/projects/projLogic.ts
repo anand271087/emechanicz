@@ -23,6 +23,21 @@ export const STAGE_STYLES: Record<StageStatus, string> = {
   done: "border-sent/40 bg-sent-soft text-sent", skipped: "border-dashed border-line bg-paper text-muted line-through",
 };
 
+/** Colour of a stage's numbered cell: completed blue, current green, skipped struck through, the rest plain. */
+export function stageCell(status: StageStatus, current: boolean): string {
+  if (status === "done") return "border-stage-done bg-stage-done text-white";
+  if (current || status === "in_progress") return "border-stage-now bg-stage-now text-white";
+  if (status === "skipped") return "border-dashed border-line bg-paper text-muted line-through";
+  return "border-line bg-white text-muted";
+}
+
+/** A stage's number: its place in the standard stages (0 = first), else its place in the project. */
+export function stageNumber(name: string, index: number, template: { name: string }[]): number {
+  const k = name.trim().toLowerCase();
+  const at = template.findIndex((t) => t.name.trim().toLowerCase() === k);
+  return at >= 0 ? at : index;
+}
+
 export interface Step { name: string; done: boolean; note: string }
 export interface StagePerson { id: string; person_id: string; name: string; team: string; start_on: string | null; end_on: string | null; from: string | null; to: string | null }
 export interface Stage {
@@ -39,7 +54,10 @@ export interface Project {
   current_stage: { id: string; name: string; status: StageStatus; people: string[] } | null;
   stages_done: number; stages_total: number; progress: number; people: string[];
   overdue: boolean; days_left: number | null;
+  /** Files of the linked customer PO (only on a single project). */
+  po_files?: PoFile[];
 }
+export interface PoFile { id: string; name: string; size: number; content_type: string; uploaded_by: string | null; created_at: string }
 export interface StageTemplate { name: string; steps: string[] }
 export interface PersonOption { id: string; name: string; team: string }
 export interface ProjectOptions {
