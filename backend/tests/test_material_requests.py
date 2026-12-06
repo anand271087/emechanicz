@@ -51,7 +51,8 @@ def test_member_requests_and_buyer_procures():
     # Members see only their own and can't open the buyers' list or change status.
     assert client.get(M, params={"scope": "all"}).status_code == 403
     assert client.post(f"{M}/{rows[0]['id']}/status", json={"status": "ordered"}).status_code == 403
-    upd = client.put(f"{M}/{rows[0]['id']}", json={"item": "M6 bolts", "qty": 60, "project_id": "pr1"}).json()
+    upd = client.put(f"{M}/{rows[0]['id']}", json={"item": "M6 bolts", "qty": 60, "project_id": "pr1", "urgent": True,
+                                                      "needed_by": "2026-12-08", "notes": "for the jig"}).json()
     assert upd["qty"] == 60
 
     # A buyer sees everyone's, orders one against a PO, cancels the other with a reason.
@@ -91,3 +92,50 @@ def test_requester_without_people_link_and_summary():
     assert s["to_procure"] == 2 and s["late"] == 1 and s["urgent"] == 1
     assert {(x["name"], x["count"]) for x in s["by_project"]} == {("No project", 1), ("EOL tester", 1)}
     assert client.delete(f"{M}/{r[0]['id']}").status_code == 204
+
+
+def test_details_customer_typed_project_and_datasheets():
+    client, db = make_client(role="user", modules=["leave"], user_id="u1")
+    seed(db)
+    db.tables["customers"].append({"id": "c2", "company_name": "Zen Drives"})
+    me = client.get(f"{M}/me").json()
+    assert [c["name"] for c in me["customers"]] == ["Acme Motors", "Zen Drives"]
+
+    # A tracked project brings its customer.
+    r = client.post(M, json={"summary": "  Fasteners  for the   jig ", "project_id": "pr1", "notes": "Any make is fine",
+                             "lines": [{"item": "Hex bolt", "part_no": "M6x20 / Unbrako", "size": "M6 x 20",
+                                        "grade": "SS304", "link": "www.example.com/bolt", "qty": 50},
+                                       {"item": "Washer", "qty": 50}]}).json()
+    assert [(x["line_no"], x["item"]) for x in r] == [(1, "Hex bolt"), (2, "Washer")]
+    assert r[0]["batch_id"] == r[1]["batch_id"] and r[0]["summary"] == "Fasteners for the jig"
+    assert r[0]["customer_id"] == "c1" and r[0]["customer"] == "Acme Motors"
+    assert r[0]["part_no"] == "M6x20 / Unbrako" and r[0]["grade"] == "SS304" and r[0]["size"] == "M6 x 20"
+    assert r[0]["link"] == "https://www.example.com/bolt" and r[0]["files"] == []
+
+    # No tracked project: pick a customer and type the project.
+    t = client.post(M, json={"customer_id": "c2", "project_name": "Gearbox test rig", "project_id": "",
+                             "lines": [{"item": "Load cell", "link": "javascript:alert(1)", "qty": 1}]}).json()[0]
+    assert t["customer"] == "Zen Drives" and t["project_title"] == "Gearbox test rig" and t["project_id"] is None
+    assert t["link"].startswith("https://")
+    assert client.post(M, json={"customer_id": "zz", "lines": [{"item": "x", "qty": 1}]}).status_code == 422
+
+    # Datasheets: upload, read, delete; editing the header updates the other line of the same request.
+    up = client.post(f"{M}/{r[0]['id']}/files", files=[("files", ("bolt.pdf", b"%PDF-1", "application/pdf"))]).json()
+    assert [f["name"] for f in up["files"]] == ["bolt.pdf"]
+    fid = up["files"][0]["id"]
+    assert client.get(f"{M}/{r[0]['id']}/files/{fid}").content == b"%PDF-1"
+    client.put(f"{M}/{r[0]['id']}", json={"item": "Hex bolt", "qty": 40, "summary": "Jig fasteners", "project_id": "pr1",
+                                         "notes": "Any make is fine"})
+    other = [x for x in client.get(M).json() if x["id"] == r[1]["id"]][0]
+    assert other["summary"] == "Jig fasteners" and other["qty"] == 50
+
+    as_user("u7", ["leave"])  # someone else can't see or change the datasheet
+    assert client.get(f"{M}/{r[0]['id']}/files/{fid}").status_code == 403
+    assert client.delete(f"{M}/{r[0]['id']}/files/{fid}").status_code == 403
+    as_user("u9", ["purchase_orders"])  # a buyer can read it
+    assert client.get(f"{M}/{r[0]['id']}/files/{fid}").status_code == 200
+    as_user("u1", ["leave"])
+    assert client.delete(f"{M}/{r[0]['id']}/files/{fid}").json()["files"] == []
+    client.post(f"{M}/{r[0]['id']}/files", files=[("files", ("b.pdf", b"x", "application/pdf"))])
+    assert client.delete(f"{M}/{r[0]['id']}").status_code == 204
+    assert db.tables["mr_files"] == [] and db.storage.buckets["material-request-files"] == {}

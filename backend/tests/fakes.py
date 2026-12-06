@@ -46,6 +46,8 @@ RELATIONS = {
     ("vendor_projects", "vp_files"): ("many", "project_id"),
     ("material_requests", "projects"): ("one", "project_id"),
     ("material_requests", "purchase_orders"): ("one", "po_id"),
+    ("material_requests", "customers"): ("one", "customer_id"),
+    ("material_requests", "mr_files"): ("many", "request_id"),
 }
 
 _ids = itertools.count(1)
@@ -325,7 +327,7 @@ class FakeDB:
                        "vendor_projects": [], "vp_parts": [], "vp_notes": [], "vp_files": [],
                        "people": [], "leave_requests": [], "holidays": [],
                        "projects": [], "project_items": [], "project_stages": [], "project_assignments": [],
-                       "tasks": [], "task_logs": [], "material_requests": [], "stock_items": [], "stock_moves": []}
+                       "tasks": [], "task_logs": [], "material_requests": [], "mr_files": [], "stock_items": [], "stock_moves": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.storage = FakeStorage()
