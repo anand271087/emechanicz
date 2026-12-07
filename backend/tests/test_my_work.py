@@ -83,6 +83,15 @@ def test_my_machine_jobs_and_opening_them():
         {**base, "id": "j3", "machine": "cnc", "job_no": "CNC-002/26-27", "status": "accepted", "needed_by": "2026-12-01"},
         {**base, "id": "j4", "machine": "cnc", "job_no": "CNC-003/26-27", "status": "completed", "completed_on": "2026-12-08"},
         {**base, "id": "j5", "machine": "cnc", "job_no": "CNC-004/26-27", "status": "accepted", "assigned_person_id": "other"}]
+    db.tables["app_settings"].append({"key": "mfg_materials", "value": [
+        {"name": "EN8 rod", "grade": "", "size": "Ø25 × 3000 mm", "qty": 6, "unit": "Bars", "counted_on": "2026-12-07"}]})
+    db.tables["machine_jobs"][-1:-1] = [{**base, "id": "j6", "machine": "lathe", "job_no": "LTH-002/26-27", "status": "requested",
+                                         "material": "Brass", "needed_by": "2026-12-30"}]
+    m = client.get("/api/v1/my-work").json()["machine_jobs"]
+    # Each open job shows what the store has of its material at the last weekly count.
+    assert m["jobs"][0]["stock"] == {"qty": 6, "unit": "Bars", "counted_on": "2026-12-07", "size": "Ø25 × 3000 mm"}
+    assert next(j for j in m["jobs"] if j["id"] == "j6")["stock"] is None  # not in the materials list
+    db.tables["machine_jobs"] = [r for r in db.tables["machine_jobs"] if r["id"] != "j6"]
     m = client.get("/api/v1/my-work").json()["machine_jobs"]
     assert (m["open"], m["cnc"], m["lathe"], m["accepted"], m["on_hold"], m["late"], m["urgent"]) == (3, 2, 1, 2, 1, 1, 1)
     assert [j["job_no"] for j in m["jobs"]] == ["CNC-002/26-27", "LTH-001/26-27", "CNC-001/26-27"]

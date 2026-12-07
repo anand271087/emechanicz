@@ -7,7 +7,7 @@ import { useLoad } from "../../lib/useLoad";
 import { canOpen, MODULES } from "../registry";
 import { dmy, LEAVE_LABELS, type LeaveType } from "../people/peopleLogic";
 import { MaterialChip } from "../manufacturing/Jobs";
-import { JOB_LABELS, JOB_STYLES, MACHINES, qtyText, workOpen, type JobStatus, type Machine, type WorkStatus } from "../manufacturing/mfgLogic";
+import { JOB_LABELS, JOB_STYLES, MACHINES, qtyText, stockText, workOpen, type JobStatus, type Machine, type WorkStatus } from "../manufacturing/mfgLogic";
 import { WorkStatusPicker } from "../manufacturing/WorkBits";
 import { STAGE_LABELS, STAGE_STYLES, type StageStatus } from "../projects/projLogic";
 import { hoursText, type Task } from "../tasks/taskLogic";
@@ -29,7 +29,8 @@ interface MyWorkData {
   machine_jobs: {
     open: number; cnc: number; lathe: number; accepted: number; on_hold: number; late: number; urgent: number; completed: Series;
     jobs: { id: string; machine: Machine; job_no: string; part_name: string; material: string; grade: string; size: string; qty: number; unit: string;
-      status: JobStatus; work_status: WorkStatus; urgent: boolean; late: boolean; needed_by: string | null; project: string; customer: string }[];
+      status: JobStatus; work_status: WorkStatus; urgent: boolean; late: boolean; needed_by: string | null; project: string; customer: string;
+      stock: { qty: number | null; unit: string; counted_on: string | null; size: string } | null }[];
   } | null;
 }
 
@@ -162,7 +163,10 @@ function MachineJobs({ m, fy, onChanged }: { m: NonNullable<MyWorkData["machine_
                 <span className="font-medium text-ink">{j.part_name}</span> × {qtyText(j.qty)} {j.unit}
                 <span className="block text-xs text-muted">{MACHINES[j.machine]} · {j.project || j.customer || "No project"}</span>
               </span>
-              <MaterialChip job={j} />
+              <span className="flex flex-col items-start gap-0.5">
+                <MaterialChip job={j} />
+                <StockNote stock={j.stock} hasMaterial={!!j.material} />
+              </span>
               <span className={`rounded px-2 py-0.5 text-xs font-semibold ${JOB_STYLES[j.status]}`}>{JOB_LABELS[j.status]}</span>
               {j.urgent && <span className="rounded bg-danger-soft px-1.5 py-0.5 text-xs font-semibold text-danger">Urgent</span>}
               <span className={`w-36 text-right text-sm ${j.late ? "font-semibold text-danger" : "text-muted"}`}>
@@ -177,6 +181,20 @@ function MachineJobs({ m, fy, onChanged }: { m: NonNullable<MyWorkData["machine_
         </ul>
       )}
     </Panel>
+  );
+}
+
+/** How much of the job's material the store had at the inventory lead's last weekly count. */
+function StockNote({ stock, hasMaterial }: { stock: NonNullable<MyWorkData["machine_jobs"]>["jobs"][number]["stock"]; hasMaterial: boolean }) {
+  if (!hasMaterial) return null;
+  if (!stock) return <span className="text-xs text-muted">Not in the materials list</span>;
+  if (stock.qty == null) return <span className="text-xs text-muted">Available: not counted yet</span>;
+  return (
+    <span className={`text-xs ${stock.qty > 0 ? "text-muted" : "font-semibold text-danger"}`}>
+      Available: <b className={stock.qty > 0 ? "text-ink" : ""}>{stockText(stock)}</b>
+      {stock.size && <> of {stock.size}</>}{stock.counted_on && <> · as of {dmy(stock.counted_on)}</>}
+      {stock.qty <= 0 && " ⚠"}
+    </span>
   );
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessItem, optionLabel, preview, qtyText, signed } from "./invLogic";
+import { guessItem, listQuery, optionLabel, preview, qtyText, signed } from "./invLogic";
 
 const opts = [{ id: "1", code: "FAS-01", name: "M6 bolt", unit: "Nos", on_hand: 40 }, { id: "2", code: "", name: "Relay 24V", unit: "Nos", on_hand: 2.5 }];
 
@@ -25,5 +25,12 @@ describe("inventory", () => {
     expect(guessItem(opts, "Bolt", "fas-01")?.id).toBe("1");
     expect(guessItem(opts, "Hex bolt FAS-01 SS")?.id).toBe("1");
     expect(guessItem(opts, "Cable")).toBeUndefined();
+  });
+});
+
+describe("listQuery", () => {
+  it("carries the same filters to the list and the download", () => {
+    expect(listQuery("low", "Fasteners & bolts", " M6 ")).toBe("state=low&category=Fasteners+%26+bolts&search=M6");
+    expect(listQuery("", "", "")).toBe("state=&category=&search=");
   });
 });

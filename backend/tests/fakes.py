@@ -332,7 +332,7 @@ class FakeDB:
                        "vendor_projects": [], "vp_parts": [], "vp_notes": [], "vp_files": [],
                        "people": [], "leave_requests": [], "holidays": [],
                        "projects": [], "project_items": [], "project_stages": [], "project_assignments": [],
-                       "tasks": [], "task_logs": [], "material_requests": [], "mr_files": [], "machine_jobs": [], "mj_notes": [], "mj_files": [], "stock_items": [], "stock_moves": []}
+                       "tasks": [], "task_logs": [], "material_requests": [], "mr_files": [], "machine_jobs": [], "mj_notes": [], "mj_files": [], "stock_items": [], "stock_moves": [], "stock_item_images": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.storage = FakeStorage()

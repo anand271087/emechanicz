@@ -196,3 +196,58 @@ def test_csv_with_id_rack_and_repeated_names():
     # Uploading the same file again changes nothing: items are matched by their code.
     again = c.post(f"{I}/import/save", json={"rows": rows, "set_stock": True}).json()
     assert again == {"added": 0, "updated": 0, "adjusted": 0, "skipped": []}
+
+
+def test_export_follows_the_list_filters():
+    c, db = make_client(role="user", modules=["inventory"])
+    item(c, "Cable tie", category="Consumables", min_qty=10)
+    item(c, "M6 bolt", category="Fasteners")
+    item(c, "Relay", category="Electrical", active=False)
+    names = lambda r: {x["name"] for x in svc.read_file(r.content, "x.xlsx")}
+    r = c.get(f"{I}/export.xlsx")
+    assert names(r) == {"Cable tie", "M6 bolt"} and 'filename="Stock.xlsx"' in r.headers["content-disposition"]
+    r = c.get(f"{I}/export.xlsx", params={"category": "consumables"})
+    assert names(r) == {"Cable tie"} and 'filename="Stock - consumables.xlsx"' in r.headers["content-disposition"]
+    r = c.get(f"{I}/export.xlsx", params={"state": "inactive"})
+    assert names(r) == {"Relay"} and "Stock - Inactive.xlsx" in r.headers["content-disposition"]
+    assert names(c.get(f"{I}/export.xlsx", params={"state": "out", "search": "bolt"})) == {"M6 bolt"}
+
+
+def _png(w=1200, h=800, mode="RGB"):
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new(mode, (w, h), (200, 30, 30, 128) if mode == "RGBA" else (200, 30, 30)).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_item_photos_upload_view_and_delete():
+    from PIL import Image
+    c, db = make_client(role="user", modules=["inventory"], user_id="u1")
+    it = item(c, "Proximity sensor", code="SEN-01")
+    r = c.post(f"{I}/items/{it['id']}/images", files=[("files", ("front view.png", _png())), ("files", ("clear.png", _png(300, 600, "RGBA")))])
+    assert r.status_code == 201, r.text
+    imgs = r.json()["images"]
+    assert [i["name"] for i in imgs] == ["front view.png", "clear.png"] and imgs[0]["uploaded_by"] == "u1"
+    # The list carries the photos too: the first is the one shown.
+    assert [i["id"] for i in c.get(f"{I}/items").json()[0]["images"]] == [i["id"] for i in imgs]
+    full = c.get(f"{I}/items/{it['id']}/images/{imgs[0]['id']}")
+    assert full.headers["content-type"] == "image/png" and full.content == _png()
+    assert full.headers["content-disposition"].startswith("inline")
+    thumb = c.get(f"{I}/items/{it['id']}/images/{imgs[0]['id']}", params={"thumb": True})
+    assert thumb.headers["content-type"] == "image/jpeg" and Image.open(io.BytesIO(thumb.content)).size == (480, 320)
+    assert c.get(f"{I}/items/{it['id']}/images/{imgs[0]['id']}", params={"download": True}).headers["content-disposition"].startswith("attachment")
+    # Not a picture, or too big, is refused and nothing is stored.
+    bad = c.post(f"{I}/items/{it['id']}/images", files=[("files", ("notes.png", b"hello"))])
+    assert bad.status_code == 422 and "isn't a picture" in bad.json()["detail"]
+    assert c.post(f"{I}/items/{it['id']}/images", files=[("files", ("big.jpg", b"x" * (svc.MAX_IMAGE_BYTES + 1)))]).status_code == 413
+    assert len(db.storage.buckets[svc.IMG_BUCKET]) == 4  # two photos, two thumbnails
+    # Only whoever added it (or an admin) deletes it.
+    from app.deps import CurrentUser, get_current_user
+    c.app.dependency_overrides[get_current_user] = lambda: CurrentUser(id="u2", modules=["inventory"])
+    assert c.delete(f"{I}/items/{it['id']}/images/{imgs[0]['id']}").status_code == 403
+    c.app.dependency_overrides[get_current_user] = lambda: CurrentUser(id="u1", modules=["inventory"])
+    left = c.delete(f"{I}/items/{it['id']}/images/{imgs[0]['id']}").json()["images"]
+    assert [i["name"] for i in left] == ["clear.png"] and len(db.storage.buckets[svc.IMG_BUCKET]) == 2
+    # Deleting the item takes its photos with it.
+    assert c.delete(f"{I}/items/{it['id']}").status_code == 204
+    assert db.tables["stock_item_images"] == [] and db.storage.buckets[svc.IMG_BUCKET] == {}

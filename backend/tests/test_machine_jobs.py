@@ -325,3 +325,16 @@ def test_inventory_lead_counts_materials_weekly():
     assert again[1]["qty"] == 12 and again[1]["counted_by"] == "Ravi" and again[0]["qty"] == 2.5
     use = svc.summary(db, "2026-12-01", "2026-12-31", TODAY)["materials"]
     assert (use[1]["qty"], use[1]["unit"], use[1]["counted_on"]) == (12, "Sheets", TODAY.isoformat())
+
+    # The list can carry a quantity too: a new or changed one is a count made today by the editor; the same one keeps its date.
+    db.tables["app_settings"] = [r for r in db.tables["app_settings"] if r["key"] != "mfg_materials"] + [
+        {"key": "mfg_materials", "value": [{**again[1], "counted_on": "2026-11-01"}]}]
+    lst2 = {"materials": [{"name": "Aluminium plate", "grade": "6061-T6", "qty": 12, "unit": "Sheets"},
+                          {"name": "Brass rod", "qty": 7.5}, {"name": "EN8 rod", "qty": None}]}
+    got = client.put(f"{M}/materials", json=lst2).json()
+    assert got[0]["counted_on"] == "2026-11-01" and got[0]["counted_by"] == "Ravi"  # unchanged
+    assert (got[1]["qty"], got[1]["unit"], got[1]["counted_on"]) == (7.5, "Nos", TODAY.isoformat()) and "qty" not in got[2]
+    lst2["materials"][0]["qty"] = 9
+    got = client.put(f"{M}/materials", json=lst2).json()
+    assert (got[0]["qty"], got[0]["counted_on"]) == (9, TODAY.isoformat()) and got[0]["counted_by"] != "Ravi"
+    assert client.put(f"{M}/materials", json={"materials": [{"name": "X", "qty": -1}]}).status_code == 422

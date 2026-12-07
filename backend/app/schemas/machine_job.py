@@ -15,6 +15,8 @@ class MaterialIn(BaseModel):
     grade: str = Field("", max_length=120)  # grade or part number, e.g. 6061-T6, SS304, FR4 1.6
     size: str = Field("", max_length=120)  # the stock size we keep, e.g. 1220 x 2440 x 10 mm
     shape: Literal["plate", "rod"] | None = None  # no longer asked for; kept on older entries
+    qty: float | None = Field(None, ge=0, le=1e7)  # quantity on hand; None keeps the last count
+    unit: str = Field("", max_length=20)
 
     @field_validator("name")
     @classmethod

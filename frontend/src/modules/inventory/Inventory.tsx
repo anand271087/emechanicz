@@ -1,16 +1,18 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button, EmptyState, ErrorNote, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, useToast } from "../../components/ui";
 import { api, downloadFile, post, put, uploadFile } from "../../lib/api";
 import { useLoad } from "../../lib/useLoad";
 import { dmy } from "../people/peopleLogic";
-import { qtyText, STATE_LABELS, STATE_STYLES, type StockItem } from "./invLogic";
+import { PhotoCell } from "./ItemPhotos";
+import { listQuery, qtyText, STATE_LABELS, STATE_STYLES, type StockItem } from "./invLogic";
 import MoveDialog, { type InvOptions } from "./MoveDialog";
 
 const STATES: [string, string][] = [["", "All items"], ["attention", "Needs buying"], ["low", "Running low"], ["out", "Out of stock"], ["inactive", "Inactive"]];
 
 export default function Inventory() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [state, setState] = useState("");
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
@@ -20,9 +22,11 @@ export default function Inventory() {
   const [importing, setImporting] = useState(false);
   const { data: opts } = useLoad(() => api<InvOptions>("/api/v1/inventory/options"), [version]);
   const { data: all, error } = useLoad(() => api<StockItem[]>("/api/v1/inventory/items"), [version]);
-  const { data, error: listError } = useLoad(
-    () => api<StockItem[]>(`/api/v1/inventory/items?state=${state}&category=${encodeURIComponent(category)}&search=${encodeURIComponent(search)}`),
-    [state, category, search, version]);
+  const query = listQuery(state, category, search);
+  const { data, error: listError } = useLoad(() => api<StockItem[]>(`/api/v1/inventory/items?${query}`), [query, version]);
+  const box = useFitToScreen(!!data?.length);
+  const [downloading, setDownloading] = useState(false);
+  const filtered = !!(state || category || search.trim());
   const changed = () => setVersion((v) => v + 1);
   if (error || listError) return <ErrorNote message={error || listError} />;
   const low = (all ?? []).filter((i) => i.state === "low").length;
@@ -31,7 +35,6 @@ export default function Inventory() {
   return (
     <>
       <PageHeader title="Inventory" actions={<>
-        <Button variant="secondary" onClick={() => downloadFile("/api/v1/inventory/export.xlsx")}>Download stock</Button>
         <Button variant="secondary" onClick={() => setImporting(true)}>Upload from Excel</Button>
         <Button onClick={() => setEditing("new")}>New item</Button>
       </>}>
@@ -49,6 +52,14 @@ export default function Inventory() {
           <option value="">All categories</option>{(opts?.categories ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</Select></div>
         <div className="w-64"><Input type="search" placeholder="Search code, name, part no…" aria-label="Search" value={search}
           onChange={(e) => setSearch(e.target.value)} /></div>
+        <div className="ml-auto flex items-center gap-3">
+          {data && <span className="text-sm text-muted">{data.length} {data.length === 1 ? "item" : "items"} shown</span>}
+          <Button variant="secondary" busy={downloading} disabled={!data?.length} title="Download the items shown, as chosen above, as Excel"
+            onClick={async () => {
+              setDownloading(true);
+              try { await downloadFile(`/api/v1/inventory/export.xlsx?${query}`); } catch (e) { toast((e as Error).message, "error"); } finally { setDownloading(false); }
+            }}>{filtered ? "Download these items" : "Download stock"} (Excel)</Button>
+        </div>
       </div>
 
       {!data ? <Spinner /> : data.length === 0 ? (
@@ -56,9 +67,10 @@ export default function Inventory() {
           body={all?.length ? "Change the filters above." : "Add items one by one, or upload your stock list from Excel (download the template from the upload window)."}
           action={all?.length ? undefined : <Button onClick={() => setImporting(true)}>Upload from Excel</Button>} />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-line bg-white">
-          <table className="w-full min-w-[66rem] text-left text-sm">
-            <thead className="border-b border-line bg-paper text-muted"><tr>
+        <div ref={box} className="overflow-auto rounded-lg border border-line bg-white">
+          <table className="w-full min-w-[68rem] text-left text-sm">
+            <thead className="sticky top-0 z-10 bg-paper text-muted shadow-[0_1px_0_var(--color-line)]"><tr className="whitespace-nowrap">
+              <th className="w-14 px-3 py-2 font-medium"><span className="sr-only">Photo</span></th>
               <th className="px-3 py-2 font-medium">Item code</th><th className="px-3 py-2 font-medium">Item</th>
               <th className="px-3 py-2 font-medium">Part no</th><th className="px-3 py-2 font-medium">Category</th>
               <th className="px-3 py-2 font-medium">Location</th><th className="px-3 py-2 text-right font-medium">In stock</th>
@@ -68,6 +80,7 @@ export default function Inventory() {
             <tbody>
               {data.map((i) => (
                 <tr key={i.id} className="cursor-pointer border-b border-line last:border-0 hover:bg-paper/60" onClick={() => navigate(`/inventory/${i.id}`)}>
+                  <td className="px-3 py-1.5" onClick={(e) => e.stopPropagation()}><PhotoCell item={i} onChanged={changed} /></td>
                   <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted">{i.code || "—"}</td>
                   <td className="px-3 py-2">
                     <Link to={`/inventory/${i.id}`} className="font-medium text-ink hover:underline" onClick={(e) => e.stopPropagation()}>{i.name}</Link>
@@ -77,7 +90,7 @@ export default function Inventory() {
                   <td className="px-3 py-2">{i.location || <span className="text-muted">—</span>}</td>
                   <td className="px-3 py-2 text-right font-semibold tabular-nums">{qtyText(i.on_hand)} <span className="font-normal text-muted">{i.unit}</span></td>
                   <td className="px-3 py-2 text-right tabular-nums text-muted">{i.min_qty ? qtyText(i.min_qty) : "—"}</td>
-                  <td className="px-3 py-2">{i.active ? <span className={`rounded px-2 py-0.5 text-xs font-semibold ${STATE_STYLES[i.state]}`}>{STATE_LABELS[i.state]}</span>
+                  <td className="whitespace-nowrap px-3 py-2">{i.active ? <span className={`rounded px-2 py-0.5 text-xs font-semibold ${STATE_STYLES[i.state]}`}>{STATE_LABELS[i.state]}</span>
                     : <span className="rounded bg-paper px-2 py-0.5 text-xs font-semibold text-muted">Inactive</span>}</td>
                   <td className="px-3 py-2 text-muted">{i.last_move ? dmy(i.last_move) : "—"}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
@@ -95,6 +108,24 @@ export default function Inventory() {
       {importing && <ImportDialog onClose={() => setImporting(false)} onDone={() => { setImporting(false); changed(); }} />}
     </>
   );
+}
+
+/** Size the list to the window: it scrolls inside, under a fixed heading, instead of running down the page. */
+function useFitToScreen(ready: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const below = window.innerWidth < 768 ? 88 : 24;  // phone tabs at the foot of the screen
+      el.style.maxHeight = `${Math.max(320, window.innerHeight - top - below)}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [ready]);
+  return ref;
 }
 
 export function ItemDialog({ item, categories, onClose, onSaved }:

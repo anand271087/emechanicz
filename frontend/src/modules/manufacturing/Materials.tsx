@@ -126,21 +126,28 @@ function Count({ list, onSaved, onCancel }: { list: MfgMaterial[]; onSaved: (l: 
   );
 }
 
-const BLANK: MfgMaterial = { name: "", grade: "", size: "" };
+type Row = MfgMaterial & { qtyText: string };
+const BLANK: Row = { name: "", grade: "", size: "", qtyText: "", unit: "Nos" };
 
-/** The manufacturing team's list: name, grade / part no and stock size. Each entry keeps its last stock count. */
+/** The manufacturing team's list: name, grade / part no, stock size and quantity. A new or changed quantity is dated
+ * today; an unchanged one keeps its last count. */
 function Editor({ list, onSaved, onCancel }: { list: MfgMaterial[]; onSaved: (l: MfgMaterial[]) => void; onCancel: () => void }) {
   const toast = useToast();
-  const [rows, setRows] = useState<MfgMaterial[]>(list.length ? list.map((m) => ({ ...BLANK, ...m })) : [BLANK]);
+  const [rows, setRows] = useState<Row[]>(list.length
+    ? list.map((m) => ({ ...BLANK, ...m, unit: m.unit || "Nos", qtyText: m.qty == null ? "" : String(m.qty) })) : [BLANK]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const setRow = (i: number, p: Partial<MfgMaterial>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  const setRow = (i: number, p: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
 
   async function save() {
+    const named = rows.filter((r) => r.name.trim());
+    const bad = named.find((r) => r.qtyText.trim() !== "" && !(Number(r.qtyText) >= 0));
+    if (bad) { setError(`The quantity of ${bad.name} must be a number, 0 or more.`); return; }
     setBusy(true);
     setError("");
     try {
-      const materials = rows.filter((r) => r.name.trim()).map((r) => ({ name: r.name, grade: r.grade, size: r.size, ...(r.shape ? { shape: r.shape } : {}) }));
+      const materials = named.map((r) => ({ name: r.name, grade: r.grade, size: r.size, ...(r.shape ? { shape: r.shape } : {}),
+        qty: r.qtyText.trim() === "" ? null : Number(r.qtyText), unit: r.unit ?? "" }));
       const saved = await put<MfgMaterial[]>(`${MFG}/materials`, { materials });
       toast("Materials list saved");
       onSaved(saved);
@@ -155,9 +162,10 @@ function Editor({ list, onSaved, onCancel }: { list: MfgMaterial[]; onSaved: (l:
     <Panel title="Edit the materials list" actions={<div className="flex gap-2">
       <Button variant="secondary" onClick={onCancel}>Cancel</Button>
       <Button busy={busy} onClick={save}>Save list</Button></div>}>
-      <div className="max-w-4xl space-y-1.5">
+      <p className="mb-3 text-sm text-muted">A quantity you enter or change here is saved as a count made today; leave it blank if it hasn't been counted.</p>
+      <div className="max-w-5xl space-y-1.5">
         <div className="flex gap-2 text-xs font-medium text-muted"><span className="flex-[3]">Name</span><span className="flex-[2]">Grade / part no</span>
-          <span className="flex-[2]">Size</span><span className="w-8" /></div>
+          <span className="flex-[2]">Size</span><span className="w-24">Qty</span><span className="w-24">Unit</span><span className="w-8" /></div>
         {rows.map((r, i) => (
           <div key={i} className="flex gap-2">
             <div className="min-w-0 flex-[3]">
@@ -169,11 +177,18 @@ function Editor({ list, onSaved, onCancel }: { list: MfgMaterial[]; onSaved: (l:
             <div className="min-w-0 flex-[2]">
               <Input aria-label={`Size of material ${i + 1}`} value={r.size} placeholder="e.g. 1220 × 2440 × 10 mm" onChange={(e) => setRow(i, { size: e.target.value })} />
             </div>
+            <div className="w-24 shrink-0">
+              <Input aria-label={`Quantity of material ${i + 1}`} inputMode="decimal" value={r.qtyText} placeholder="—" onChange={(e) => setRow(i, { qtyText: e.target.value })} />
+            </div>
+            <div className="w-24 shrink-0">
+              <Input aria-label={`Unit of material ${i + 1}`} value={r.unit ?? ""} list="mfg-units" onChange={(e) => setRow(i, { unit: e.target.value })} />
+            </div>
             <button type="button" aria-label={`Remove ${r.name || `material ${i + 1}`}`} className="w-8 text-lg text-muted hover:text-danger"
               onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button>
           </div>
         ))}
         <Button variant="secondary" onClick={() => setRows([...rows, BLANK])}>Add material</Button>
+        <datalist id="mfg-units">{["Nos", "Sheets", "Bars", "Kg", "Metres"].map((u) => <option key={u} value={u} />)}</datalist>
         {error && <ErrorNote message={error} />}
       </div>
     </Panel>

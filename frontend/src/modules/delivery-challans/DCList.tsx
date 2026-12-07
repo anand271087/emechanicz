@@ -21,10 +21,18 @@ export function TypeBadge({ type }: { type: DeliveryChallan["dc_type"] }) {
   );
 }
 
+/** Outward (we send) or inward (we receive), on the list when both are shown. */
+function WayBadge({ direction }: { direction: Direction }) {
+  return direction === "inward"
+    ? <span className="whitespace-nowrap rounded-full bg-sent-soft px-2.5 py-0.5 text-xs font-semibold text-sent">Inward</span>
+    : <span className="whitespace-nowrap rounded-full bg-fixture-soft px-2.5 py-0.5 text-xs font-semibold text-navy">Outward</span>;
+}
+
 export default function DCList() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const direction = (params.get("direction") === "inward" ? "inward" : "outward") as Direction;
+  const raw = params.get("direction");
+  const direction: Direction | "" = raw === "inward" || raw === "outward" ? raw : "";
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [type, setType] = useState("");
@@ -40,6 +48,8 @@ export default function DCList() {
   [direction, query, type, ret]);
 
   const inward = direction === "inward";
+  const outward = direction === "outward";
+  const setDirection = (d: string) => setParams(d ? { direction: d } : {}, { replace: true });
   return (
     <>
       <PageHeader title="Delivery challans" actions={<>
@@ -47,16 +57,12 @@ export default function DCList() {
         <Button variant={inward ? "secondary" : "primary"} onClick={() => navigate("/delivery-challans/new?direction=outward")}>New outward DC</Button>
       </>} />
 
-      <div className="mb-4 inline-flex rounded-full border border-line bg-white p-1" role="tablist">
-        {(["outward", "inward"] as const).map((d) => (
-          <button key={d} role="tab" aria-selected={direction === d} type="button" onClick={() => setParams({ direction: d })}
-            className={`rounded-full px-5 py-1.5 text-sm font-semibold transition ${direction === d ? "bg-navy text-white" : "text-navy hover:bg-fixture-soft"}`}>
-            {d === "outward" ? "Outward (we send)" : "Inward (we receive)"}
-          </button>
-        ))}
-      </div>
-
       <div className="mb-4 flex flex-wrap gap-2">
+        <Select value={direction} onChange={(e) => setDirection(e.target.value)} aria-label="Outward or inward" className="sm:w-48">
+          <option value="">Outward and inward</option>
+          <option value="outward">Outward (we send)</option>
+          <option value="inward">Inward (we receive)</option>
+        </Select>
         <Input type="search" placeholder="Search DC no, party, PO no or item" value={search} onChange={(e) => setSearch(e.target.value)}
           className="sm:max-w-sm" aria-label="Search challans" />
         <Select value={type} onChange={(e) => setType(e.target.value)} aria-label="Type" className="sm:w-48">
@@ -72,10 +78,10 @@ export default function DCList() {
 
       {error && <ErrorNote message={error} />}
       {loading && !data ? <Spinner /> : data && data.length === 0 ? (
-        query || type || ret ? <EmptyState title="No matching challans" body="Try another search or filter." /> : (
-          <EmptyState title={`No ${direction} challans yet`}
-            body={inward ? "Record material you receive, with photos or documents for reference." : "Make a delivery note for goods going to a customer or vendor."}
-            action={<Button onClick={() => navigate(`/delivery-challans/new?direction=${direction}`)}>New {direction} DC</Button>} />
+        query || type || ret || direction ? <EmptyState title="No matching challans" body="Try another search or filter." /> : (
+          <EmptyState title="No challans yet"
+            body="Make a delivery note for goods going to a customer or vendor, or record material you receive with photos or documents for reference."
+            action={<Button onClick={() => navigate("/delivery-challans/new?direction=outward")}>New outward DC</Button>} />
         )
       ) : data && (
         <div className="overflow-hidden rounded-lg border border-line bg-white">
@@ -83,12 +89,13 @@ export default function DCList() {
             <thead className="border-b border-line bg-fixture-soft text-sm text-navy">
               <tr>
                 <th className="px-4 py-2.5 font-semibold">DC no</th>
-                <th className="px-4 py-2.5 font-semibold">{inward ? "Received from" : "Delivered to"}</th>
+                {!direction && <th className="px-4 py-2.5 font-semibold">Way</th>}
+                <th className="px-4 py-2.5 font-semibold">{inward ? "Received from" : outward ? "Delivered to" : "Party"}</th>
                 <th className="px-4 py-2.5 font-semibold">Date</th>
-                <th className="px-4 py-2.5 font-semibold">{inward ? "Their DC / PO" : "PO no"}</th>
+                <th className="px-4 py-2.5 font-semibold">{inward ? "Their DC / PO" : outward ? "PO no" : "PO / their DC"}</th>
                 <th className="px-4 py-2.5 text-right font-semibold">Items</th>
                 <th className="px-4 py-2.5 font-semibold">Type</th>
-                {inward && <th className="px-4 py-2.5 text-right font-semibold">Refs</th>}
+                {!outward && <th className="px-4 py-2.5 text-right font-semibold">Refs</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -97,12 +104,13 @@ export default function DCList() {
                   <td className="whitespace-nowrap px-4 py-3 font-semibold text-navy">
                     <Link to={`/delivery-challans/${d.id}`} onClick={(e) => e.stopPropagation()}>{d.dc_no}</Link>
                   </td>
+                  {!direction && <td className="px-4 py-3"><WayBadge direction={d.direction} /></td>}
                   <td className="px-4 py-3 font-medium">{d.party_name}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-muted">{formatDate(d.dc_date)}</td>
-                  <td className="px-4 py-3 text-sm text-muted">{[inward && d.party_dc_no, d.po_no].filter(Boolean).join(" · ") || "—"}</td>
+                  <td className="px-4 py-3 text-sm text-muted">{[d.direction === "inward" && d.party_dc_no, d.po_no].filter(Boolean).join(" · ") || "—"}</td>
                   <td className="px-4 py-3 text-right text-sm">{d.items.length} · qty {d.total_qty}</td>
                   <td className="px-4 py-3"><span className="flex flex-wrap gap-1"><TypeBadge type={d.dc_type} /><ReturnBadge status={d.return_status} /></span></td>
-                  {inward && <td className="px-4 py-3 text-right text-sm">{d.files.length || "—"}</td>}
+                  {!outward && <td className="px-4 py-3 text-right text-sm">{d.direction === "inward" ? d.files.length || "—" : ""}</td>}
                 </tr>
               ))}
             </tbody>
@@ -112,7 +120,8 @@ export default function DCList() {
               <li key={d.id}>
                 <Link to={`/delivery-challans/${d.id}`} className="block px-4 py-3 active:bg-paper">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-navy">{d.dc_no}</span><TypeBadge type={d.dc_type} />
+                    <span className="font-semibold text-navy">{d.dc_no}</span>
+                    <span className="flex gap-1">{!direction && <WayBadge direction={d.direction} />}<TypeBadge type={d.dc_type} /></span>
                   </div>
                   <p className="mt-1 font-medium">{d.party_name}</p>
                   <div className="mt-0.5 flex justify-between text-sm text-muted">

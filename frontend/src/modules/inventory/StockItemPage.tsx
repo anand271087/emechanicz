@@ -7,6 +7,7 @@ import { useLoad } from "../../lib/useLoad";
 import { dmy } from "../people/peopleLogic";
 import { canOpen, MODULES } from "../registry";
 import { ItemDialog } from "./Inventory";
+import { PhotosPanel } from "./ItemPhotos";
 import { qtyText, signed, STATE_LABELS, STATE_STYLES, type ManualKind, type StockItemDetail, type StockMove } from "./invLogic";
 import MoveDialog, { type InvOptions } from "./MoveDialog";
 
@@ -78,6 +79,10 @@ export default function StockItemPage() {
           {item.notes && <p className="w-full text-sm text-muted">{item.notes}</p>}
         </div>
       </div>
+
+      <Panel title={`Photos${item.images.length ? ` (${item.images.length})` : ""}`} className="mb-5">
+        <PhotosPanel item={item} mayRemove={(img) => isAdmin || img.uploaded_by === me} onChanged={changed} />
+      </Panel>
 
       <Panel title="Movements">
         {item.moves.length === 0 ? <p className="text-sm text-muted">Nothing yet. Use Stock in for what's on the shelf today (or Opening stock).</p> : (

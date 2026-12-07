@@ -31,9 +31,16 @@ def template():
                     headers={"Content-Disposition": 'attachment; filename="Stock items template.xlsx"'})
 
 
+STATE_NAMES = {"attention": "Needs buying", "low": "Running low", "out": "Out of stock", "inactive": "Inactive"}
+
+
 @router.get("/export.xlsx")
-def export(db=Depends(get_db)):
-    return Response(svc.export_xlsx(db), media_type=XLSX, headers={"Content-Disposition": 'attachment; filename="Stock.xlsx"'})
+def export(search: str = "", category: str = "", state: str = "", db=Depends(get_db)):
+    """The items shown for the list's filters (show / category / search); all active items when none is set."""
+    parts = [STATE_NAMES.get(state, ""), svc.safe_name(category) if category.strip() else "", svc.safe_name(search) if search.strip() else ""]
+    name = " - ".join(["Stock", *[p for p in parts if p]])
+    return Response(svc.export_xlsx(db, search, category, state), media_type=XLSX,
+                    headers={"Content-Disposition": f'attachment; filename="{name}.xlsx"'})
 
 
 @router.post("/import/read")
@@ -92,3 +99,25 @@ options_router = APIRouter(prefix="/api/v1/stock-options", tags=["inventory"])
 @options_router.get("")
 def stock_options(db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     return svc.options(db)
+
+
+@router.post("/items/{iid}/images", status_code=201)
+async def upload_images(iid: str, files: list[UploadFile] = File(...), db=Depends(get_db),
+                        user: CurrentUser = Depends(get_current_user)):
+    """Photos of the part (JPG, PNG, WebP, GIF), up to 10 MB each."""
+    for f in files:
+        svc.add_image(db, iid, f.filename or "photo", await f.read(svc.MAX_IMAGE_BYTES + 1), user)
+    return svc.fetch_item(db, iid)
+
+
+@router.get("/items/{iid}/images/{img_id}")
+def get_image(iid: str, img_id: str, thumb: bool = False, download: bool = False, db=Depends(get_db)):
+    meta, content = svc.read_image(db, iid, img_id, thumb)
+    how = "attachment" if download else "inline"
+    return Response(content, media_type=meta["content_type"],
+                    headers={"Content-Disposition": f'{how}; filename="{meta["name"]}"', "Cache-Control": "private, max-age=86400"})
+
+
+@router.delete("/items/{iid}/images/{img_id}")
+def delete_image(iid: str, img_id: str, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    return svc.delete_image(db, iid, img_id, user)

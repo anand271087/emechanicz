@@ -107,7 +107,7 @@ def build(db, user: CurrentUser) -> dict:
 def _machine_jobs(db, pid: str, today: date) -> dict | None:
     """CNC / lathe jobs assigned to this person: open ones (late, then urgent, then nearest needed-by), counts as on
     the dashboard, and jobs completed per week / month / year. None when they have never been given a job."""
-    from app.services.machine_jobs import OPEN
+    from app.services.machine_jobs import OPEN, find_material, materials
     t = today.isoformat()
     rows = db.table("machine_jobs").select("id, machine, job_no, part_name, material, grade, size, qty, unit, status, work_status, urgent, "
                                            "needed_by, project_name, completed_on, projects(title), customers(company_name)") \
@@ -118,6 +118,12 @@ def _machine_jobs(db, pid: str, today: date) -> dict | None:
     for r in open_:
         r["late"] = bool(r.get("needed_by") and r["needed_by"] < t)
     open_.sort(key=lambda r: (not r["late"], not r.get("urgent"), r.get("needed_by") or "9999", r["job_no"]))
+    listed = materials(db) if open_ else []
+
+    def stock(r: dict) -> dict | None:
+        """What the store has of the job's material at the last weekly count (None if it isn't listed)."""
+        m = find_material(listed, r.get("material") or "", r.get("grade") or "")
+        return m and {"qty": m.get("qty"), "unit": m.get("unit") or "Nos", "counted_on": m.get("counted_on"), "size": m.get("size", "")}
     return {
         "open": len(open_), "cnc": sum(r["machine"] == "cnc" for r in open_), "lathe": sum(r["machine"] == "lathe" for r in open_),
         "accepted": sum(r["status"] == "accepted" for r in open_), "on_hold": sum(r["status"] == "on_hold" for r in open_),
@@ -127,7 +133,7 @@ def _machine_jobs(db, pid: str, today: date) -> dict | None:
                   "material": r.get("material") or "", "grade": r.get("grade") or "", "size": r.get("size") or "", "qty": float(r["qty"]),
                   "unit": r.get("unit") or "Nos", "status": r["status"],
                   "work_status": r.get("work_status") or "not_started", "urgent": bool(r.get("urgent")), "late": r["late"],
-                  "needed_by": r.get("needed_by"),
+                  "needed_by": r.get("needed_by"), "stock": stock(r),
                   "project": (r.get("projects") or {}).get("title") or r.get("project_name") or "",
                   "customer": (r.get("customers") or {}).get("company_name", "")} for r in open_],
     }

@@ -15,6 +15,7 @@ from openpyxl.styles import Font, PatternFill
 
 from app.deps import CurrentUser
 from app.schemas.inventory import IssueRequestIn, StockItemIn, StockMoveIn
+from app.services.customer_pos import safe_name
 from app.services.ref_no import today_ist
 from app.services.users import creator_name, directory
 from app.services.vendor_import import _cell, _norm, _rows
@@ -71,10 +72,11 @@ def list_items(db, search: str = "", category: str = "", state: str = "") -> lis
     for m in moves:
         qty[m["item_id"]] = qty.get(m["item_id"], Decimal(0)) + _q(m["qty"])
         last[m["item_id"]] = max(last.get(m["item_id"], ""), m["on_date"])
+    images = _images_by_item(db)
     out = []
     s = search.strip().lower()
     for it in items:
-        row = _shape_item(it, qty.get(it["id"], Decimal(0)), last.get(it["id"]))
+        row = {**_shape_item(it, qty.get(it["id"], Decimal(0)), last.get(it["id"])), "images": images.get(it["id"], [])}
         if s and s not in " ".join([it["code"], it["name"], it.get("part_no", ""), it.get("category", ""), it.get("location", "")]).lower():
             continue
         if category and _key(it.get("category", "")) != _key(category):
@@ -143,7 +145,8 @@ def fetch_item(db, iid: str) -> dict:
         balance += _q(m["qty"])
         shaped.append({**_shape_move(m, ctx), "balance": _f(balance)})
     shaped.reverse()  # newest first
-    return {**_shape_item(item, balance, moves[-1]["on_date"] if moves else None), "moves": shaped}
+    return {**_shape_item(item, balance, moves[-1]["on_date"] if moves else None), "moves": shaped,
+            "images": _images_by_item(db, iid).get(iid, [])}
 
 
 def _unique(db, body: StockItemIn, exclude: str | None = None) -> None:
@@ -175,7 +178,100 @@ def delete_item(db, iid: str) -> None:
         raise HTTPException(409, "This item has stock movements. Mark it inactive instead.")
     for t in ("po_items", "dc_items"):  # on delete set null
         db.table(t).update({"stock_item_id": None}).eq("stock_item_id", iid).execute()
+    imgs = db.table("stock_item_images").select("path, thumb_path").eq("item_id", iid).execute().data
+    db.table("stock_item_images").delete().eq("item_id", iid).execute()
     db.table("stock_items").delete().eq("id", iid).execute()
+    _remove_stored(db, [p for i in imgs for p in (i["path"], i["thumb_path"])])
+
+
+# ---- photos ----------------------------------------------------------------------------------------
+
+IMG_BUCKET = "stock-item-images"
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+THUMB_PX = 480  # long side of the list thumbnail (shown at 40 px, and up to 240 px on hover)
+IMAGE_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "GIF": "image/gif", "BMP": "image/bmp"}
+
+
+def _images_by_item(db, iid: str | None = None) -> dict[str, list[dict]]:
+    q = db.table("stock_item_images").select("id, item_id, name, size, uploaded_by, created_at")
+    rows = (q.eq("item_id", iid) if iid else q).execute().data
+    out: dict[str, list[dict]] = {}
+    for r in sorted(rows, key=lambda r: (r.get("created_at") or "", r["id"])):
+        out.setdefault(r["item_id"], []).append({k: r.get(k) for k in ("id", "name", "size", "uploaded_by", "created_at")})
+    return out
+
+
+def _remove_stored(db, paths: list[str]) -> None:
+    if paths:
+        try:
+            db.storage.from_(IMG_BUCKET).remove(paths)
+        except Exception:  # the record is gone; a leftover file in the private bucket harms nothing
+            pass
+
+
+def _thumbnail(name: str, content: bytes) -> tuple[str, bytes]:
+    """The photo's type (read from the bytes, not the name) and a small JPEG of it; 422 if it isn't a picture."""
+    from PIL import Image, ImageOps, UnidentifiedImageError
+    try:
+        img = Image.open(io.BytesIO(content))
+        kind = IMAGE_TYPES.get(img.format or "")
+        if not kind:
+            raise UnidentifiedImageError
+        img = ImageOps.exif_transpose(img)  # phone photos come rotated by a tag
+        img.thumbnail((THUMB_PX, THUMB_PX))
+        if img.mode not in ("RGB", "L"):
+            back = Image.new("RGB", img.size, "white")
+            back.paste(img.convert("RGBA"), mask=img.convert("RGBA").getchannel("A"))
+            img = back
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, "JPEG", quality=82)
+    except (UnidentifiedImageError, OSError, ValueError):
+        raise HTTPException(422, f"{name} isn't a picture we can read. Use a JPG, PNG, WebP or GIF photo.")
+    return kind, buf.getvalue()
+
+
+def add_image(db, iid: str, name: str, content: bytes, user: CurrentUser) -> None:
+    _fetch(db, iid)
+    if not content:
+        raise HTTPException(400, f"{name or 'The photo'} is empty.")
+    if len(content) > MAX_IMAGE_BYTES:
+        raise HTTPException(413, f"{name} is larger than 10 MB.")
+    kind, thumb = _thumbnail(name, content)
+    clean = safe_name(name)
+    key = uuid.uuid4().hex
+    path, thumb_path = f"{iid}/{key}-{clean}", f"{iid}/{key}-thumb.jpg"
+    store = db.storage.from_(IMG_BUCKET)
+    store.upload(path, content, {"content-type": kind, "upsert": "false"})
+    try:
+        store.upload(thumb_path, thumb, {"content-type": "image/jpeg", "upsert": "false"})
+        db.table("stock_item_images").insert({"item_id": iid, "name": clean, "path": path, "thumb_path": thumb_path,
+                                              "size": len(content), "content_type": kind, "uploaded_by": user.id,
+                                              "created_at": _now()}).execute()
+    except Exception:
+        _remove_stored(db, [path, thumb_path])
+        raise
+
+
+def _image(db, iid: str, img_id: str) -> dict:
+    rows = db.table("stock_item_images").select("*").eq("id", img_id).eq("item_id", iid).execute().data
+    if not rows:
+        raise HTTPException(404, "Photo not found")
+    return rows[0]
+
+
+def read_image(db, iid: str, img_id: str, thumb: bool = False) -> tuple[dict, bytes]:
+    r = _image(db, iid, img_id)
+    content = db.storage.from_(IMG_BUCKET).download(r["thumb_path"] if thumb else r["path"])
+    return ({**r, "content_type": "image/jpeg"} if thumb else r), content
+
+
+def delete_image(db, iid: str, img_id: str, user: CurrentUser) -> dict:
+    r = _image(db, iid, img_id)
+    if not (user.role == "admin" or r.get("uploaded_by") == user.id):
+        raise HTTPException(403, "Only whoever added the photo (or an admin) can delete it.")
+    db.table("stock_item_images").delete().eq("id", img_id).execute()
+    _remove_stored(db, [r["path"], r["thumb_path"]])
+    return fetch_item(db, iid)
 
 
 # ---- manual movements ------------------------------------------------------------------------------
@@ -379,9 +475,10 @@ def template_xlsx() -> bytes:
     return _book([["FAS-M6-20", "M6x20 SS hex bolt", "912-M6x20 / Unbrako", "Nos", "Fasteners", "Rack A1", 100, 250, ""]])
 
 
-def export_xlsx(db) -> bytes:
+def export_xlsx(db, search: str = "", category: str = "", state: str = "") -> bytes:
+    """The items the list shows for the same filters (all active items when none), in the template's columns."""
     rows = [[i["code"], i["name"], i.get("part_no", ""), i["unit"], i.get("category", ""), i.get("location", ""), float(i.get("min_qty") or 0),
-             i["on_hand"], i.get("notes", "")] for i in list_items(db)]
+             i["on_hand"], i.get("notes", "")] for i in list_items(db, search, category, state)]
     return _book(rows)
 
 

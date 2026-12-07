@@ -4,9 +4,23 @@ export type ManualKind = "opening" | "in" | "issue" | "return" | "adjust";
 
 export interface StockOption { id: string; code: string; name: string; unit: string; on_hand: number }
 
+export interface ItemImage { id: string; name: string; size: number; uploaded_by: string | null; created_at: string | null }
+
 export interface StockItem {
   id: string; code: string; name: string; part_no: string; unit: string; category: string; location: string; min_qty: number;
-  notes: string; active: boolean; on_hand: number; state: StockState; last_move: string | null;
+  notes: string; active: boolean; on_hand: number; state: StockState; last_move: string | null; images: ItemImage[];
+}
+
+export const MAX_IMAGE_MB = 10;
+/** A message naming the first photo over the size limit, or "". */
+export function tooBigImage(files: File[]): string {
+  const big = files.find((f) => f.size > MAX_IMAGE_MB * 1024 * 1024);
+  return big ? `${big.name} is larger than ${MAX_IMAGE_MB} MB.` : "";
+}
+
+/** The list's query string for its filters; the Excel download uses the same one, so it holds what the list shows. */
+export function listQuery(state: string, category: string, search: string): string {
+  return new URLSearchParams({ state, category, search: search.trim() }).toString();
 }
 
 export interface StockMove {

@@ -252,6 +252,20 @@ def materials(db) -> list[dict]:
 STOCK_KEYS = ("qty", "unit", "counted_on", "counted_by")
 
 
+def find_material(listed: list[dict], name: str, grade: str = "") -> dict | None:
+    """The listed material a job points to: an exact name + grade match, else the only entry with that name
+    (as findMaterial in mfgLogic.ts)."""
+    n, g = _mkey(name, grade)
+    if not n:
+        return None
+    same = [m for m in listed if _mkey(m.get("name", ""))[0] == n]
+    if g:
+        exact = next((m for m in same if _mkey("", m.get("grade", ""))[1] == g), None)
+        if exact:
+            return exact
+    return same[0] if len(same) == 1 else None
+
+
 def _mkey(name: str, grade: str = "") -> tuple[str, str]:
     return (" ".join((name or "").split()).lower(), " ".join((grade or "").split()).lower())
 
@@ -268,15 +282,24 @@ def save_materials(db, items: list, user: CurrentUser) -> list[dict]:
     if not can_manage(user):
         raise HTTPException(403, "Only the manufacturing team can change the materials list.")
     before = {_mkey(m.get("name", ""), m.get("grade", "")): m for m in materials(db)}
-    out, seen = [], set()
+    out, seen, by = [], set(), None
     for m in items:
         key = _mkey(m.name, m.grade)
         if key in seen:
             raise HTTPException(422, f"{m.name}{f' ({m.grade})' if m.grade else ''} is in the list twice.")
         seen.add(key)
         old = before.get(key, {})
-        out.append({"name": m.name, "grade": m.grade, "size": m.size, **({"shape": m.shape} if m.shape else {}),
-                    **{k: old[k] for k in STOCK_KEYS if k in old}})
+        stock = {k: old[k] for k in STOCK_KEYS if k in old}
+        if m.qty is not None:
+            qty = round(m.qty, 3)
+            qty = int(qty) if qty == int(qty) else qty
+            unit = " ".join(m.unit.split()) or old.get("unit") or "Nos"
+            if old.get("qty") != qty or old.get("unit") != unit:  # a new or changed quantity is a count made today
+                if by is None:
+                    person = my_person(db, user)
+                    by = person["name"] if person else creator_name(directory(db), user.id)
+                stock = {"qty": qty, "unit": unit, "counted_on": today_ist().isoformat(), "counted_by": by}
+        out.append({"name": m.name, "grade": m.grade, "size": m.size, **({"shape": m.shape} if m.shape else {}), **stock})
     _store_materials(db, out)
     return out
 
