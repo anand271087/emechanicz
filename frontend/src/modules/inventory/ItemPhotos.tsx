@@ -1,43 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { photoPath as base, usePhoto } from "./photos";
 import { createPortal } from "react-dom";
 import { useToast } from "../../components/ui";
-import { apiFetch, del, downloadFile, uploadFiles } from "../../lib/api";
+import { del, downloadFile, uploadFiles } from "../../lib/api";
 import type { ItemImage, StockItem } from "./invLogic";
 import { MAX_IMAGE_MB, tooBigImage } from "./invLogic";
-
-const base = (itemId: string, img: string) => `/api/v1/inventory/items/${itemId}/images/${img}`;
-
-/** Photos are private, so they come through the API with the sign-in token: each is fetched once and kept as a
- * blob URL for the session. */
-const cache = new Map<string, Promise<string>>();
-function blobUrl(path: string): Promise<string> {
-  let p = cache.get(path);
-  if (!p) {
-    p = apiFetch(path).then(async (r) => URL.createObjectURL(await r.blob()));
-    p.catch(() => cache.delete(path));
-    cache.set(path, p);
-  }
-  return p;
-}
-
-/** The URL of a photo once loaded; with `lazy`, only after it has scrolled into view. */
-function usePhoto(path: string | null, lazy = false) {
-  const ref = useRef<HTMLElement | null>(null);
-  const [seen, setSeen] = useState(!lazy);
-  const [got, setGot] = useState<{ path: string; url: string } | null>(null);
-  useEffect(() => {
-    if (seen || !ref.current) return;
-    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setSeen(true); io.disconnect(); } }, { rootMargin: "200px" });
-    io.observe(ref.current);
-    return () => io.disconnect();
-  }, [seen]);
-  useEffect(() => {
-    let live = true;
-    if (path && seen) blobUrl(path).then((u) => { if (live) setGot({ path, url: u }); }).catch(() => undefined);
-    return () => { live = false; };
-  }, [path, seen]);
-  return { ref, url: got && got.path === path ? got.url : null };
-}
 
 /** The list's photo cell: the first photo (hover for a larger view, click to open them all), or a button to add one. */
 export function PhotoCell({ item, onChanged }: { item: StockItem; onChanged: () => void }) {
@@ -65,7 +32,7 @@ export function PhotoCell({ item, onChanged }: { item: StockItem; onChanged: () 
 }
 
 /** A larger view beside the thumbnail while the mouse is over it. */
-function HoverPreview({ url, at, name, count }: { url: string; at: DOMRect; name: string; count: number }) {
+export function HoverPreview({ url, at, name, count }: { url: string; at: DOMRect; name: string; count: number }) {
   const W = 256;
   const left = at.right + 12 + W > window.innerWidth ? at.left - W - 12 : at.right + 12;
   const top = Math.max(8, Math.min(at.top + at.height / 2 - W / 2, window.innerHeight - W - 48));
@@ -78,11 +45,14 @@ function HoverPreview({ url, at, name, count }: { url: string; at: DOMRect; name
 }
 
 /** Full-size photos of an item, one at a time (← → keys), with download. */
-export function PhotoViewer({ item, images, start = 0, onClose }: { item: Pick<StockItem, "id" | "name">; images: ItemImage[]; start?: number; onClose: () => void }) {
+export function PhotoViewer({ item, images, start = 0, onClose, path = base }: {
+  item: Pick<StockItem, "id" | "name">; images: Pick<ItemImage, "id" | "name">[]; start?: number; onClose: () => void;
+  path?: (itemId: string, img: string) => string;
+}) {
   const [i, setI] = useState(start);
   const ref = useRef<HTMLDialogElement>(null);
   const img = images[Math.min(i, images.length - 1)];
-  const { url } = usePhoto(img ? base(item.id, img.id) : null);
+  const { url } = usePhoto(img ? path(item.id, img.id) : null);
   const toast = useToast();
   const step = (d: number) => setI((n) => (n + d + images.length) % images.length);
   useEffect(() => { ref.current?.showModal(); }, []);
@@ -97,7 +67,7 @@ export function PhotoViewer({ item, images, start = 0, onClose }: { item: Pick<S
           <span className="font-normal text-muted"> · {img.name}{images.length > 1 ? ` (${i + 1} of ${images.length})` : ""}</span></p>
         <span className="flex shrink-0 items-center gap-2">
           <button type="button" className="rounded-md bg-navy px-2.5 py-1 text-xs font-semibold text-white hover:bg-navy/90"
-            onClick={() => downloadFile(`${base(item.id, img.id)}?download=true`).catch((e) => toast((e as Error).message, "error"))}>Download</button>
+            onClick={() => downloadFile(`${path(item.id, img.id)}?download=true`).catch((e) => toast((e as Error).message, "error"))}>Download</button>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-muted hover:bg-paper">✕</button>
         </span>
       </header>

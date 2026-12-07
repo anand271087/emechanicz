@@ -3,7 +3,8 @@ import { useSearchParams } from "react-router-dom";
 import { Button, EmptyState, ErrorNote, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, useToast } from "../../components/ui";
 import { api, del, post, put, uploadFiles } from "../../lib/api";
 import { useLoad } from "../../lib/useLoad";
-import { guessItem, optionLabel, qtyText as stockQty, type StockOption } from "../inventory/invLogic";
+import { guessItem, qtyText as stockQty, type StockOption } from "../inventory/invLogic";
+import StockPicker from "../inventory/StockPicker";
 import { dmy } from "../people/peopleLogic";
 import {
   counts, groupRequests, lineProblems, linkLabel, matches, MAX_DATASHEET_MB, MR_LABELS, MR_STYLES, openDatasheet, qtyText,
@@ -523,10 +524,7 @@ function IssueDialog({ me, row, onClose, onSaved }: { me: MrMe; row: MaterialReq
           <p className="text-sm text-muted">Asked by {row.requester_name}{row.project_title ? ` for ${row.project_title}` : ""}: {qtyText(Number(row.qty))} {row.unit}.
             Issuing closes the request as received.</p>
           <Field label="Stock item">
-            {(fid) => <Select id={fid} value={picked} onChange={(e) => setItemId(e.target.value)}>
-              <option value="">Pick the item…</option>
-              {options.map((o) => <option key={o.id} value={o.id}>{optionLabel(o)}</option>)}
-            </Select>}
+            {(fid) => <StockPicker id={fid} label="Stock item" options={options} value={picked} emptyLabel="Pick the item…" onChange={setItemId} />}
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={`Quantity${item ? ` (${item.unit})` : ""}`}>{(fid) => <Input id={fid} inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} />}</Field>

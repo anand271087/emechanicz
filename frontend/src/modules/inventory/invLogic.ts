@@ -2,7 +2,16 @@ export type StockState = "ok" | "low" | "out";
 export type MoveKind = "opening" | "in" | "po_receipt" | "issue" | "return" | "dc_out" | "dc_return" | "adjust";
 export type ManualKind = "opening" | "in" | "issue" | "return" | "adjust";
 
-export interface StockOption { id: string; code: string; name: string; unit: string; on_hand: number }
+export interface StockOption {
+  id: string; code: string; name: string; unit: string; on_hand: number; part_no?: string; images?: { id: string; name: string }[];
+}
+
+/** Options whose code, name or part no hold every word typed, in list order. */
+export function filterOptions(options: StockOption[], text: string): StockOption[] {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return options;
+  return options.filter((o) => { const hay = `${o.code} ${o.name} ${o.part_no ?? ""}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+}
 
 export interface ItemImage { id: string; name: string; size: number; uploaded_by: string | null; created_at: string | null }
 

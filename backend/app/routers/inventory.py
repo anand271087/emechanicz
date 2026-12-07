@@ -121,3 +121,10 @@ def get_image(iid: str, img_id: str, thumb: bool = False, download: bool = False
 @router.delete("/items/{iid}/images/{img_id}")
 def delete_image(iid: str, img_id: str, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     return svc.delete_image(db, iid, img_id, user)
+
+
+@options_router.get("/{iid}/images/{img_id}")
+def stock_option_image(iid: str, img_id: str, thumb: bool = False, download: bool = False, db=Depends(get_db),
+                       user: CurrentUser = Depends(get_current_user)):
+    """A stock item's photo for the pickers, to any signed-in member (the same as the Inventory route)."""
+    return get_image(iid, img_id, thumb, download, db)

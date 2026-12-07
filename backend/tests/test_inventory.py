@@ -251,3 +251,17 @@ def test_item_photos_upload_view_and_delete():
     # Deleting the item takes its photos with it.
     assert c.delete(f"{I}/items/{it['id']}").status_code == 204
     assert db.tables["stock_item_images"] == [] and db.storage.buckets[svc.IMG_BUCKET] == {}
+
+
+def test_stock_options_carry_photos_for_any_member():
+    c, db = make_client(role="user", modules=["inventory"], user_id="u1")
+    it = item(c, "Proximity sensor", code="SEN-01", part_no="E2E-X5 / Omron")
+    img = c.post(f"{I}/items/{it['id']}/images", files=[("files", ("front.png", _png()))]).json()["images"][0]
+    from app.deps import CurrentUser, get_current_user
+    c.app.dependency_overrides[get_current_user] = lambda: CurrentUser(id="u2", modules=["leave"])  # no Inventory
+    assert c.get(f"{I}/items/{it['id']}/images/{img['id']}").status_code == 403
+    opt = c.get("/api/v1/stock-options").json()[0]
+    assert opt["part_no"] == "E2E-X5 / Omron" and opt["images"] == [{"id": img["id"], "name": "front.png"}]
+    r = c.get(f"/api/v1/stock-options/{it['id']}/images/{img['id']}", params={"thumb": True})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert c.get(f"/api/v1/stock-options/{it['id']}/images/nope").status_code == 404

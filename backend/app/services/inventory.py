@@ -95,8 +95,10 @@ def list_items(db, search: str = "", category: str = "", state: str = "") -> lis
 def options(db) -> list[dict]:
     """Active items for pickers (PO receipts, DC lines, material requests), with what's in stock."""
     qty = on_hand(db)
-    items = [i for i in db.table("stock_items").select("id, code, name, unit, active").execute().data if i.get("active", True)]
-    return sorted(({"id": i["id"], "code": i["code"], "name": i["name"], "unit": i["unit"], "on_hand": _f(qty.get(i["id"], Decimal(0)))}
+    images = _images_by_item(db)
+    items = [i for i in db.table("stock_items").select("id, code, name, part_no, unit, active").execute().data if i.get("active", True)]
+    return sorted(({"id": i["id"], "code": i["code"], "name": i["name"], "part_no": i.get("part_no") or "", "unit": i["unit"],
+                    "on_hand": _f(qty.get(i["id"], Decimal(0))), "images": [{"id": m["id"], "name": m["name"]} for m in images.get(i["id"], [])]}
                    for i in items), key=lambda i: _key(i["name"]))
 
 

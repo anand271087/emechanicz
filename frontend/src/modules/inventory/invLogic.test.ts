@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessItem, listQuery, optionLabel, preview, qtyText, signed } from "./invLogic";
+import { filterOptions, guessItem, listQuery, optionLabel, preview, qtyText, signed } from "./invLogic";
 
 const opts = [{ id: "1", code: "FAS-01", name: "M6 bolt", unit: "Nos", on_hand: 40 }, { id: "2", code: "", name: "Relay 24V", unit: "Nos", on_hand: 2.5 }];
 
@@ -32,5 +32,16 @@ describe("listQuery", () => {
   it("carries the same filters to the list and the download", () => {
     expect(listQuery("low", "Fasteners & bolts", " M6 ")).toBe("state=low&category=Fasteners+%26+bolts&search=M6");
     expect(listQuery("", "", "")).toBe("state=&category=&search=");
+  });
+});
+
+describe("filterOptions", () => {
+  const opts = [{ id: "1", code: "SEN-01", name: "Proximity sensor", unit: "Nos", on_hand: 3, part_no: "E2E-X5 / Omron" },
+    { id: "2", code: "FAS-01", name: "M6 bolt", unit: "Nos", on_hand: 40 }];
+  it("matches every word against code, name and part no", () => {
+    expect(filterOptions(opts, "omron sensor").map((o) => o.id)).toEqual(["1"]);
+    expect(filterOptions(opts, " fas ").map((o) => o.id)).toEqual(["2"]);
+    expect(filterOptions(opts, "")).toHaveLength(2);
+    expect(filterOptions(opts, "bolt omron")).toEqual([]);
   });
 });
