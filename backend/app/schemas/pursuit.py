@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field, field_validator
 
 PursuitSource = Literal["email", "phone", "visit", "tender", "referral", "repeat", "other"]
 StepAction = Literal["done", "skip", "reopen"]
+EnquiryType = Literal["", "functional_fixture", "toggle_fixture", "ict_fixture", "program_development",
+                      "ate_with_program", "custom_rack", "buy_and_sell", "rack_build", "rework", "other"]
 
 
 def _required(v: str, msg: str) -> str:
@@ -21,6 +23,7 @@ class PursuitIn(BaseModel):
     contact_phone: str = ""
     contact_email: str = ""
     source: PursuitSource = "email"
+    enquiry_type: EnquiryType = ""
     received_on: date
     quote_due_on: date | None = None
     owner_name: str = ""

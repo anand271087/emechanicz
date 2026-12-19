@@ -9,7 +9,7 @@ import { formatSize } from "../customer-pos/cpoLogic";
 import { DOWNLOAD_ICON } from "../customer-pos/FileDrop";
 import { PursuitBadge } from "./PursuitList";
 import {
-  FILE_KIND_LABELS, openPursuitFile, SOURCE_LABELS, standing, STEP_HINT, stepOf, tooBig,
+  ENQUIRY_TYPE_LABELS, FILE_KIND_LABELS, openPursuitFile, SOURCE_LABELS, standing, STEP_HINT, stepOf, tooBig,
   type FileKind, type Pursuit, type PursuitOptions, type Step, type StepKey,
 } from "./pursuitLogic";
 
@@ -359,6 +359,8 @@ export default function PursuitView() {
           <Panel title="Details">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
               <dt className="text-muted">Customer</dt><dd className="font-medium">{p.party}</dd>
+              {p.customers?.state && (<><dt className="text-muted">Region</dt><dd>{p.customers.state}</dd></>)}
+              <dt className="text-muted">Type of work</dt><dd>{p.enquiry_type ? ENQUIRY_TYPE_LABELS[p.enquiry_type] : "—"}</dd>
               {p.contact_name && (<><dt className="text-muted">Contact</dt><dd>{p.contact_name}</dd></>)}
               {p.contact_phone && (<><dt className="text-muted">Phone</dt><dd><a href={`tel:${p.contact_phone}`} className="text-navy hover:underline">{p.contact_phone}</a></dd></>)}
               {p.contact_email && (<><dt className="text-muted">Email</dt><dd className="break-all"><a href={`mailto:${p.contact_email}`} className="text-navy hover:underline">{p.contact_email}</a></dd></>)}

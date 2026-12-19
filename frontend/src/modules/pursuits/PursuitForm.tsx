@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Button, ErrorNote, Field, Input, PageHeader, Panel, Select, Spinner, Textarea, useToast } from "../../components/ui";
+import { Button, ErrorNote, Field, Input, Modal, PageHeader, Panel, Select, Spinner, Textarea, useToast } from "../../components/ui";
 import { api, post, put, uploadFiles } from "../../lib/api";
 import { formatSize } from "../customer-pos/cpoLogic";
 import { FileDrop } from "../customer-pos/FileDrop";
 import type { Currency } from "../../lib/inr";
-import { FILE_KIND_LABELS, SOURCE_LABELS, tooBig, type FileKind, type Pursuit, type PursuitOptions, type PursuitSource } from "./pursuitLogic";
+import { contactsOf, type Customer } from "../../lib/types";
+import CustomerForm from "../customers/CustomerForm";
+import {
+  ENQUIRY_TYPE_LABELS, FILE_KIND_LABELS, SOURCE_LABELS, tooBig,
+  type EnquiryType, type FileKind, type Pursuit, type PursuitCustomer, type PursuitOptions, type PursuitSource,
+} from "./pursuitLogic";
 
 interface Form {
   title: string;
@@ -15,6 +20,7 @@ interface Form {
   contact_phone: string;
   contact_email: string;
   source: PursuitSource;
+  enquiry_type: EnquiryType;
   received_on: string;
   quote_due_on: string;
   owner_name: string;
@@ -25,6 +31,8 @@ interface Form {
 
 const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const NEW = "__new";
+const ADD = "__add";
+const OTHER = "__other";
 
 /** Add a customer enquiry, or change its details. */
 export default function PursuitForm() {
@@ -34,6 +42,9 @@ export default function PursuitForm() {
   const [form, setForm] = useState<Form | null>(null);
   const [customers, setCustomers] = useState<PursuitOptions["customers"]>([]);
   const [isNew, setIsNew] = useState(false);
+  const [hadProspect, setHadProspect] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [typedContact, setTypedContact] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [docs, setDocs] = useState<{ file: File; kind: FileKind }[]>([]);
@@ -46,15 +57,16 @@ export default function PursuitForm() {
         if (id) {
           const p = await api<Pursuit>(`/api/v1/pursuits/${id}`);
           setIsNew(!p.customer_id);
+          setHadProspect(!p.customer_id);
           setForm({
             title: p.title, customer_id: p.customer_id ?? "", prospect_name: p.prospect_name, contact_name: p.contact_name,
-            contact_phone: p.contact_phone, contact_email: p.contact_email, source: p.source, received_on: p.received_on,
+            contact_phone: p.contact_phone, contact_email: p.contact_email, source: p.source, enquiry_type: p.enquiry_type ?? "", received_on: p.received_on,
             quote_due_on: p.quote_due_on ?? "", owner_name: p.owner_name, est_value: p.est_value != null ? String(p.est_value) : "",
             currency: p.currency, description: p.description,
           });
         } else {
           setForm({
-            title: "", customer_id: "", prospect_name: "", contact_name: "", contact_phone: "", contact_email: "", source: "email",
+            title: "", customer_id: "", prospect_name: "", contact_name: "", contact_phone: "", contact_email: "", source: "email", enquiry_type: "",
             received_on: todayIso(), quote_due_on: "", owner_name: "", est_value: "", currency: "INR", description: "",
           });
         }
@@ -67,11 +79,22 @@ export default function PursuitForm() {
   if (loadError) return <ErrorNote message={loadError} />;
   if (!form) return <Spinner />;
   const set = (patch: Partial<Form>) => setForm({ ...form, ...patch });
+  const chosen = customers.find((c) => c.id === form.customer_id);
+  const people = chosen ? contactsOf(chosen) : [];
+  const pickedIdx = people.findIndex((x) => x.name === form.contact_name);
+  /** Picking a customer fills the contact from its main person. */
+  const pickCustomer = (c: PursuitCustomer | undefined, extra: Partial<Form> = {}) => {
+    const first = c ? contactsOf(c)[0] : undefined;
+    setTypedContact(false);
+    setForm({ ...form, ...extra, customer_id: c?.id ?? "", contact_name: first?.name ?? "", contact_phone: first?.phone ?? "",
+      contact_email: first?.email ?? "" });
+  };
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!form) return;
     if (!form.title.trim()) return toast("Say in a few words what the customer wants");
+    if (!form.enquiry_type) return toast("Pick the type of work");
     if (!isNew && !form.customer_id) return toast("Pick the customer, or choose New company");
     if (isNew && !form.prospect_name.trim()) return toast("Type the company name");
     const value = form.est_value.trim() ? Number(form.est_value.replace(/,/g, "")) : null;
@@ -112,11 +135,13 @@ export default function PursuitForm() {
             <Field label="Customer">{(fid) => (
               <Select id={fid} value={isNew ? NEW : form.customer_id} onChange={(e) => {
                 const v = e.target.value;
+                if (v === ADD) return setAdding(true);
                 setIsNew(v === NEW);
-                set({ customer_id: v === NEW ? "" : v });
+                pickCustomer(v === NEW ? undefined : customers.find((c) => c.id === v));
               }}>
                 <option value="">Pick the customer…</option>
-                <option value={NEW}>New company (not in the customer list)</option>
+                <option value={ADD}>+ Add a new customer…</option>
+                {hadProspect && <option value={NEW}>Typed company (not in the customer list)</option>}
                 {customers.map((c) => <option key={c.id} value={c.id}>{c.company_name}</option>)}
               </Select>
             )}</Field>
@@ -125,8 +150,24 @@ export default function PursuitForm() {
                 <Input id={fid} value={form.prospect_name} onChange={(e) => set({ prospect_name: e.target.value })} />
               )}</Field>
             )}
+            {chosen && (chosen.state || chosen.address) && (
+              <p className="-mt-1 text-sm text-muted">{[chosen.address.split("\n").join(", "), chosen.state].filter(Boolean).join(" · ")}</p>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Contact person">{(fid) => <Input id={fid} value={form.contact_name} onChange={(e) => set({ contact_name: e.target.value })} />}</Field>
+              <Field label="Contact person">{(fid) => people.length > 0 && !typedContact ? (
+                <Select id={fid} value={pickedIdx >= 0 ? String(pickedIdx) : form.contact_name ? OTHER : ""} onChange={(e) => {
+                  if (e.target.value === OTHER) { setTypedContact(true); return set({ contact_name: "", contact_phone: "", contact_email: "" }); }
+                  const x = people[Number(e.target.value)];
+                  set({ contact_name: x?.name ?? "", contact_phone: x?.phone ?? "", contact_email: x?.email ?? "" });
+                }}>
+                  {pickedIdx < 0 && !form.contact_name && <option value="">Pick a person…</option>}
+                  {people.map((x, i) => <option key={i} value={i}>{x.name || "(no name)"}{x.designation ? ` · ${x.designation}` : ""}</option>)}
+                  {pickedIdx < 0 && form.contact_name && <option value={OTHER}>{form.contact_name}</option>}
+                  <option value={OTHER}>Someone else…</option>
+                </Select>
+              ) : (
+                <Input id={fid} value={form.contact_name} onChange={(e) => set({ contact_name: e.target.value })} />
+              )}</Field>
               <Field label="Phone">{(fid) => <Input id={fid} type="tel" value={form.contact_phone} onChange={(e) => set({ contact_phone: e.target.value })} />}</Field>
             </div>
             <Field label="Email">{(fid) => <Input id={fid} type="email" value={form.contact_email} onChange={(e) => set({ contact_email: e.target.value })} />}</Field>
@@ -137,6 +178,12 @@ export default function PursuitForm() {
           <div className="grid gap-3">
             <Field label="What do they want?" hint="e.g. Leak test fixture for brake valve, 2 stations">{(fid) => (
               <Input id={fid} value={form.title} onChange={(e) => set({ title: e.target.value })} />
+            )}</Field>
+            <Field label="Type of work">{(fid) => (
+              <Select id={fid} value={form.enquiry_type} onChange={(e) => set({ enquiry_type: e.target.value as EnquiryType })}>
+                <option value="">Pick the type…</option>
+                {(Object.entries(ENQUIRY_TYPE_LABELS) as [EnquiryType, string][]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </Select>
             )}</Field>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Came by">{(fid) => (
@@ -195,6 +242,18 @@ export default function PursuitForm() {
           <p className="text-xs text-muted">Any type (PDF, Word, Excel, images, CAD, zip) · up to 50 MB each · uploaded when you save</p>
         </FileDrop>
       </Panel>
+      <Modal open={adding} onClose={() => setAdding(false)} title="Add a new customer">
+        {adding && (
+          <CustomerForm onCancel={() => setAdding(false)} onSaved={(c: Customer) => {
+            const added: PursuitCustomer = { ...c, state: c.state ?? "", contacts: c.contacts ?? [] };
+            setCustomers([...customers, added].sort((a, b) => a.company_name.localeCompare(b.company_name)));
+            setIsNew(false);
+            setAdding(false);
+            pickCustomer(added);
+            toast(`Added ${c.company_name} to the customer list`);
+          }} />
+        )}
+      </Modal>
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={() => navigate(id ? `/pursuits/${id}` : "/pursuits")}>Cancel</Button>
         <Button type="submit" busy={busy}>{id ? "Save" : "Add enquiry"}</Button>

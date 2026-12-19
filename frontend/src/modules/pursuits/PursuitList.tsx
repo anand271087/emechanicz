@@ -7,7 +7,7 @@ import { formatDate, formatMoney } from "../../lib/inr";
 import { useLoad } from "../../lib/useLoad";
 import ChecklistDialog from "./ChecklistDialog";
 import {
-  pipeline, standing, STATUS_LABELS, STATUS_STYLES, STEP_SHORT, type Pursuit, type PursuitStatus, type StepKey,
+  ENQUIRY_TYPE_LABELS, pipeline, stepOf, type EnquiryType, standing, STATUS_LABELS, STATUS_STYLES, STEP_SHORT, type Pursuit, type PursuitStatus, type StepKey,
 } from "./pursuitLogic";
 
 export function PursuitBadge({ status }: { status: PursuitStatus }) {
@@ -36,7 +36,10 @@ function NextFollowUp({ p }: { p: Pursuit }) {
   return <span className={p.follow_up_due ? "font-semibold text-danger" : ""}>{formatDate(p.next_follow_up)}{p.follow_up_due ? " · due" : ""}</span>;
 }
 
-const STATUSES: [string, string][] = [["open", "Open"], ["won", "Won"], ["lost", "Lost"], ["dropped", "Not pursued"], ["all", "All"]];
+/** "to_quote" is open enquiries whose quote is not submitted yet (filtered here, fetched as open). */
+const STATUSES: [string, string][] = [["open", "Open"], ["to_quote", "Quotation to be given"], ["lost", "Lost"], ["dropped", "Not pursued"], ["all", "All"]];
+
+const toQuote = (p: Pursuit) => p.status === "open" && stepOf(p, "quote")?.status === "pending";
 
 export default function PursuitList() {
   const navigate = useNavigate();
@@ -45,6 +48,7 @@ export default function PursuitList() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("open");
   const [step, setStep] = useState<StepKey | "">("");
+  const [kind, setKind] = useState<EnquiryType>("");
   const [editChecklist, setEditChecklist] = useState(false);
 
   useEffect(() => {
@@ -53,8 +57,8 @@ export default function PursuitList() {
   }, [search]);
 
   const { data, error, loading } = useLoad(
-    () => api<Pursuit[]>(`/api/v1/pursuits?status=${status}&search=${encodeURIComponent(query)}`), [status, query]);
-  const shown = data?.filter((p) => !step || p.current_step === step);
+    () => api<Pursuit[]>(`/api/v1/pursuits?status=${status === "to_quote" ? "open" : status}&kind=${kind}&search=${encodeURIComponent(query)}`), [status, kind, query]);
+  const shown = data?.filter((p) => (!step || p.current_step === step) && (status !== "to_quote" || toQuote(p)));
   const strip = pipeline(data ?? []);
   const due = data?.filter((p) => p.follow_up_due || p.quote_overdue).length ?? 0;
 
@@ -85,15 +89,19 @@ export default function PursuitList() {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Input type="search" placeholder="Search enquiry, customer, contact or quote" value={search} onChange={(e) => setSearch(e.target.value)}
           className="sm:max-w-sm" aria-label="Search enquiries" />
-        <Select value={status} onChange={(e) => { setStatus(e.target.value); setStep(""); }} aria-label="Show" className="sm:w-44">
+        <Select value={status} onChange={(e) => { setStatus(e.target.value); setStep(""); }} aria-label="Show" className="sm:w-60">
           {STATUSES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </Select>
+        <Select value={kind} onChange={(e) => setKind(e.target.value as EnquiryType)} aria-label="Type of work" className="sm:w-52">
+          <option value="">Type of work</option>
+          {(Object.entries(ENQUIRY_TYPE_LABELS) as [EnquiryType, string][]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </Select>
         {due > 0 && status === "open" && <span className="rounded-full bg-danger-soft px-3 py-1 text-sm font-semibold text-danger">{due} need attention</span>}
       </div>
 
       {error && <ErrorNote message={error} />}
       {loading && !data ? <Spinner /> : shown && shown.length === 0 ? (
-        query || status !== "open" || step ? <EmptyState title="No matching enquiries" body="Try another search or filter." /> : (
+        query || status !== "open" || step || kind ? <EmptyState title="No matching enquiries" body="Try another search or filter." /> : (
           <EmptyState title="No open enquiries" body="Add each customer enquiry here and take it step by step to a quote."
             action={<Button onClick={() => navigate("/pursuits/new")}>New enquiry</Button>} />
         )
@@ -116,10 +124,12 @@ export default function PursuitList() {
                   <td className="px-4 py-3">
                     <Link to={`/pursuits/${p.id}`} className="font-semibold text-navy" onClick={(e) => e.stopPropagation()}>{p.title}</Link>
                     <span className="block text-xs text-muted">{p.enq_no} · {formatDate(p.received_on)}{p.owner_name ? ` · ${p.owner_name}` : ""}</span>
+                    {p.enquiry_type && <span className="mt-1 inline-block rounded bg-paper px-1.5 py-0.5 text-[11px] font-semibold text-navy">{ENQUIRY_TYPE_LABELS[p.enquiry_type]}</span>}
                   </td>
                   <td className="px-4 py-3 text-sm">
                     <span className="font-medium">{p.party}</span>
                     {!p.customer_id && <span className="block text-xs text-muted">New company</span>}
+                    {p.customers?.state && <span className="block text-xs text-muted">{p.customers.state}</span>}
                     {p.contact_name && <span className="block text-muted">{p.contact_name}</span>}
                   </td>
                   <td className="px-4 py-3 text-sm">

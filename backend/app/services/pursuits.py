@@ -22,7 +22,7 @@ from app.services.users import directory
 BUCKET = "pursuit-files"
 MAX_FILE_BYTES = 50 * 1024 * 1024
 FILE_KINDS = ("requirement", "drawing", "bom", "other")
-SELECT = ("*, customers(id, company_name), quotes(id, ref_no, status, quote_date, subtotal, currency), "
+SELECT = ("*, customers(id, company_name, state), quotes(id, ref_no, status, quote_date, subtotal, currency), "
           "customer_pos(id, po_no, po_date), pursuit_notes(*), pursuit_files(*)")
 
 # (key, name, optional): the order a pursuit goes through.
@@ -125,7 +125,7 @@ def fetch(db, pid: str) -> dict:
     return _shape(rows[0], today_ist(), _has_sheet(db, rows[0].get("quote_id")))
 
 
-def list_pursuits(db, status: str = "open", search: str = "", step: str = "") -> list[dict]:
+def list_pursuits(db, status: str = "open", search: str = "", step: str = "", kind: str = "") -> list[dict]:
     q = db.table("pursuits").select(SELECT).order("received_on", desc=True)
     if status and status != "all":
         q = q.eq("status", status)
@@ -138,6 +138,8 @@ def list_pursuits(db, status: str = "open", search: str = "", step: str = "") ->
     for row in rows:
         p = _shape(row, today, row.get("quote_id") in sheets)
         if step and p["current_step"] != step:
+            continue
+        if kind and p.get("enquiry_type", "") != kind:
             continue
         if search:
             hay = " ".join([p["enq_no"], p["title"], p["party"], p["contact_name"], p["owner_name"], p["description"],
@@ -152,7 +154,8 @@ def list_pursuits(db, status: str = "open", search: str = "", step: str = "") ->
 
 
 def options(db) -> dict:
-    customers = db.table("customers").select("id, company_name").order("company_name").execute().data
+    customers = db.table("customers").select("id, company_name, contact_person, phone, email, contacts, state, address") \
+        .order("company_name").execute().data
     quotes = db.table("quotes").select("id, ref_no, status, quote_date, subtotal, currency, customer_id, customers(company_name)") \
         .order("created_at", desc=True).limit(300).execute().data
     return {"customers": customers,
@@ -174,7 +177,7 @@ def _row(db, body: PursuitIn) -> dict:
     return {"title": body.title, "customer_id": customer_id,
             "prospect_name": "" if customer_id else body.prospect_name.strip(),
             "contact_name": body.contact_name.strip(), "contact_phone": body.contact_phone.strip(),
-            "contact_email": body.contact_email.strip(), "source": body.source,
+            "contact_email": body.contact_email.strip(), "source": body.source, "enquiry_type": body.enquiry_type,
             "received_on": body.received_on.isoformat(),
             "quote_due_on": body.quote_due_on.isoformat() if body.quote_due_on else None,
             "owner_name": body.owner_name.strip(), "est_value": body.est_value, "currency": body.currency,

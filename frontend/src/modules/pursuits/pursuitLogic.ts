@@ -1,11 +1,21 @@
 import { apiFetch } from "../../lib/api";
 import type { Currency } from "../../lib/inr";
+import type { CustomerContact } from "../../lib/types";
 
 export type PursuitStatus = "open" | "won" | "lost" | "dropped";
 export type StepKey = "enquiry" | "requirements" | "go_no_go" | "concept" | "bom" | "approval" | "quote" | "follow_up" | "result";
 export type StepStatus = "pending" | "done" | "skipped";
 export type PursuitSource = "email" | "phone" | "visit" | "tender" | "referral" | "repeat" | "other";
 export type FileKind = "requirement" | "drawing" | "bom" | "other";
+export type EnquiryType = "" | "functional_fixture" | "toggle_fixture" | "ict_fixture" | "program_development" | "ate_with_program"
+  | "custom_rack" | "buy_and_sell" | "rack_build" | "rework" | "other";
+
+/** The kinds of work an enquiry can be for, in the order the dropdown shows them. Keep in step with EnquiryType in the backend schema. */
+export const ENQUIRY_TYPE_LABELS: Record<Exclude<EnquiryType, "">, string> = {
+  functional_fixture: "Functional Fixture", toggle_fixture: "Toggle Fixture", ict_fixture: "ICT Fixture",
+  program_development: "Program Development", ate_with_program: "ATE with Program", custom_rack: "Custom Rack",
+  buy_and_sell: "Buy and Sell", rack_build: "Rack Build", rework: "Rework", other: "Others",
+};
 
 export interface Step {
   key: StepKey;
@@ -32,6 +42,7 @@ export interface Pursuit {
   contact_phone: string;
   contact_email: string;
   source: PursuitSource;
+  enquiry_type: EnquiryType;
   received_on: string;
   quote_due_on: string | null;
   owner_name: string;
@@ -46,7 +57,7 @@ export interface Pursuit {
   quote_id: string | null;
   customer_po_id: string | null;
   created_by: string | null;
-  customers: { id: string; company_name: string } | null;
+  customers: { id: string; company_name: string; state?: string } | null;
   quotes: { id: string; ref_no: string; status: "draft" | "sent"; quote_date: string; subtotal: number; currency: Currency } | null;
   customer_pos: { id: string; po_no: string; po_date: string | null } | null;
   current_step: StepKey | null;
@@ -62,8 +73,13 @@ export interface Pursuit {
 
 export interface QuoteOption { id: string; ref_no: string; status: "draft" | "sent"; quote_date: string; subtotal: number; currency: Currency; customer_id: string; customer: string }
 
+export interface PursuitCustomer {
+  id: string; company_name: string; contact_person: string; phone: string; email: string; state: string; address: string;
+  contacts?: CustomerContact[];
+}
+
 export interface PursuitOptions {
-  customers: { id: string; company_name: string }[];
+  customers: PursuitCustomer[];
   quotes: QuoteOption[];
   steps: { key: StepKey; name: string; optional: boolean }[];
   checklist: string[];

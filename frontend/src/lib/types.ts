@@ -6,9 +6,21 @@ export interface Customer {
   phone: string;
   address: string;
   gst_no: string;
+  /** Indian state / union territory (or "Outside India"); empty if not given. */
+  state?: string;
+  /** Everyone we deal with there; the first is the main contact (contact_person / phone / email). */
+  contacts?: CustomerContact[];
 }
 
+export interface CustomerContact { name: string; designation: string; phone: string; email: string }
+
 export type CustomerIn = Omit<Customer, "id">;
+
+/** A customer's contact people; older customers have only the main contact. */
+export function contactsOf(c: Pick<Customer, "contact_person" | "phone" | "email" | "contacts">): CustomerContact[] {
+  if (c.contacts && c.contacts.length) return c.contacts;
+  return c.contact_person || c.phone || c.email ? [{ name: c.contact_person, designation: "", phone: c.phone, email: c.email }] : [];
+}
 
 export interface QuoteItemIn {
   sl_no: number;

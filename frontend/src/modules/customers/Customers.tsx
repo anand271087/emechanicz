@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, EmptyState, ErrorNote, Input, Modal, PageHeader, Spinner, useToast } from "../../components/ui";
 import { api, del } from "../../lib/api";
-import type { Customer } from "../../lib/types";
+import { contactsOf, type Customer } from "../../lib/types";
 import { useLoad } from "../../lib/useLoad";
 import CustomerForm from "./CustomerForm";
 
@@ -13,7 +13,7 @@ export default function Customers() {
 
   const s = search.toLowerCase();
   const shown = (data ?? []).filter((c) =>
-    !s || c.company_name.toLowerCase().includes(s) || c.contact_person.toLowerCase().includes(s));
+    !s || [c.company_name, c.state ?? "", ...contactsOf(c).map((p) => p.name)].some((t) => t.toLowerCase().includes(s)));
 
   async function remove(c: Customer) {
     if (!confirm(`Delete ${c.company_name}? This can't be undone.`)) return;
@@ -29,7 +29,7 @@ export default function Customers() {
   return (
     <>
       <PageHeader title="Customer list" actions={<Button onClick={() => setEditing("new")}>Add customer</Button>} />
-      <Input type="search" placeholder="Search customers" value={search} onChange={(e) => setSearch(e.target.value)}
+      <Input type="search" placeholder="Search company, state or person" value={search} onChange={(e) => setSearch(e.target.value)}
         className="mb-4 sm:max-w-sm" aria-label="Search customers" />
 
       {error && <ErrorNote message={error} />}
@@ -42,7 +42,11 @@ export default function Customers() {
           {shown.map((c) => (
             <li key={c.id} className="flex flex-col rounded-lg border border-line bg-white p-4">
               <p className="font-semibold text-navy">{c.company_name}</p>
-              {c.contact_person && <p className="text-sm">{c.contact_person}</p>}
+              {c.state && <p className="text-xs font-medium text-muted">{c.state}</p>}
+              {contactsOf(c).length > 0 && (
+                <p className="mt-1 text-sm">{contactsOf(c)[0].name || "—"}
+                  {contactsOf(c).length > 1 && <span className="text-muted" title={contactsOf(c).slice(1).map((p) => p.name).join(", ")}> +{contactsOf(c).length - 1} more</span>}</p>
+              )}
               <div className="mt-2 space-y-0.5 text-sm text-muted">
                 {c.email && <p className="truncate"><a href={`mailto:${c.email}`} className="hover:text-navy">{c.email}</a></p>}
                 {c.phone && <p><a href={`tel:${c.phone}`} className="hover:text-navy">{c.phone}</a></p>}

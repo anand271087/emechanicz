@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.deps import get_current_user, get_db
-from app.schemas.customer import CustomerIn
+from app.schemas.customer import INDIAN_STATES, OUTSIDE_INDIA, CustomerIn
 
 router = APIRouter(prefix="/api/v1/customers", tags=["customers"],
                    dependencies=[Depends(get_current_user)])
@@ -15,14 +15,20 @@ def list_customers(search: str = "", db=Depends(get_db)):
     return q.execute().data
 
 
+@router.get("/states")
+def states():
+    """Indian states and union territories, for the customer's region."""
+    return [*INDIAN_STATES, OUTSIDE_INDIA]
+
+
 @router.post("", status_code=201)
 def create_customer(body: CustomerIn, db=Depends(get_db)):
-    return db.table("customers").insert(body.model_dump()).execute().data[0]
+    return db.table("customers").insert(body.row()).execute().data[0]
 
 
 @router.put("/{cid}")
 def update_customer(cid: str, body: CustomerIn, db=Depends(get_db)):
-    rows = db.table("customers").update(body.model_dump()).eq("id", cid).execute().data
+    rows = db.table("customers").update(body.row()).eq("id", cid).execute().data
     if not rows:
         raise HTTPException(404, "Customer not found")
     return rows[0]

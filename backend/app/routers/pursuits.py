@@ -9,8 +9,8 @@ router = APIRouter(prefix="/api/v1/pursuits", tags=["pursuit"], dependencies=[De
 
 
 @router.get("")
-def list_pursuits(status: str = "open", search: str = "", step: str = "", db=Depends(get_db)):
-    return svc.list_pursuits(db, status, search, step)
+def list_pursuits(status: str = "open", search: str = "", step: str = "", kind: str = "", db=Depends(get_db)):
+    return svc.list_pursuits(db, status, search, step, kind)
 
 
 @router.get("/options")

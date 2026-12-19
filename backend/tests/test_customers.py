@@ -56,3 +56,23 @@ def test_delete_customer():
     cid = c.post("/api/v1/customers", json={"company_name": "Yale"}).json()["id"]
     assert c.delete(f"/api/v1/customers/{cid}").status_code == 204
     assert c.get("/api/v1/customers").json() == []
+
+
+def test_state_and_several_contacts_first_is_main():
+    c, db = make_client(role="admin")
+    assert c.post("/api/v1/customers", json={"company_name": "X", "state": "Karnatka"}).status_code == 422
+    r = c.post("/api/v1/customers", json={
+        "company_name": "Yale Electronics", "state": "Karnataka", "address": "Peenya, Bengaluru",
+        "contacts": [{"name": " ", "phone": ""}, {"name": "Mr. Rao", "designation": "Purchase", "phone": "98450", "email": "rao@y.test"},
+                     {"name": "Ms. Iyer", "designation": "Quality"}]})
+    assert r.status_code == 201, r.text
+    got = r.json()
+    assert got["state"] == "Karnataka" and [p["name"] for p in got["contacts"]] == ["Mr. Rao", "Ms. Iyer"]
+    assert (got["contact_person"], got["phone"], got["email"]) == ("Mr. Rao", "98450", "rao@y.test")
+    assert "Tamil Nadu" in c.get("/api/v1/customers/states").json()
+
+
+def test_old_form_without_contact_list_keeps_main_contact():
+    c, db = make_client(role="admin")
+    got = c.post("/api/v1/customers", json={"company_name": "Old Style", "contact_person": "Mr. A", "phone": "1"}).json()
+    assert got["contacts"] == [{"name": "Mr. A", "designation": "", "phone": "1", "email": ""}] and got["state"] == ""

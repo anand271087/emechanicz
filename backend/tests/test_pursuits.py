@@ -152,3 +152,21 @@ def test_checklist_admin_only_and_price_check():
     assert [x["unit_price"] for x in got["po_lines"]] == [1450, 1500]
     assert got["po_lines"][0]["vendor"] == "Omron Dealer"
     assert got["stock"] == [{"code": "ELE-002", "name": "Proximity sensor M12", "part_no": "E2E-X4", "unit": "Nos", "on_hand": 3.0}]
+
+
+def test_enquiry_type_saved_checked_and_filtered():
+    c, _ = _setup()
+    assert c.post(BASE, json={"title": "X", "customer_id": "c1", "received_on": "2026-12-10", "enquiry_type": "bogus"}).status_code == 422
+    p = _new(c, enquiry_type="ict_fixture")
+    assert p["enquiry_type"] == "ict_fixture"
+    _new(c, enquiry_type="rework")
+    assert [x["id"] for x in c.get(f"{BASE}?kind=ict_fixture").json()] == [p["id"]]
+
+
+def test_options_bring_customer_contacts_and_state():
+    c, db = _setup()
+    db.tables["customers"][0].update(state="Karnataka", contacts=[{"name": "Mr. Rao"}], contact_person="Mr. Rao",
+                                     phone="", email="", address="")
+    got = next(x for x in c.get(f"{BASE}/options").json()["customers"] if x["id"] == "c1")
+    assert got["state"] == "Karnataka" and got["contacts"][0]["name"] == "Mr. Rao"
+    assert _new(c)["customers"]["state"] == "Karnataka"
