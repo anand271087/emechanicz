@@ -60,6 +60,8 @@ export default function PursuitView() {
   const [note, setNote] = useState({ noted_on: todayIso(), text: "", next_on: "" });
   const [kind, setKind] = useState<FileKind>("requirement");
   const [docsOpen, setDocsOpen] = useState(true);
+  const [dropping, setDropping] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
   const [delivery, setDelivery] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const target = useRef<{ kind: FileKind; question: string }>({ kind: "requirement", question: "" });
@@ -76,6 +78,9 @@ export default function PursuitView() {
   const quoteDone = stepOf(p, "quote")?.status === "done";
   /** "Delivery expected by" is shown under Follow-ups, not with the other questions. */
   const di = reqs.findIndex((r) => r.key === "delivery");
+  /** Ticked documents (only ones still on the enquiry). */
+  const sel = picked.filter((fid) => files.some((f) => f.id === fid));
+  const togglePick = (fid: string) => setPicked(sel.includes(fid) ? sel.filter((x) => x !== fid) : [...sel, fid]);
   const questionOf = (f: PursuitFile) => (f.question ? reqs.find((r) => r.key === f.question)?.q : undefined);
 
   async function run(key: string, fn: () => Promise<unknown>, done?: string) {
@@ -119,6 +124,22 @@ export default function PursuitView() {
       await reload();
       setDelivery(null);
     }, "Delivery date saved");
+  };
+
+  const downloadPicked = () => run("dl-picked", async () => {
+    for (const fid of sel) await downloadFile(`/api/v1/pursuits/${p.id}/files/${fid}`);
+  });
+  const deletePicked = () => {
+    if (!confirm(`Delete ${sel.length} selected file${sel.length === 1 ? "" : "s"}?`)) return;
+    run("rm-picked", async () => {
+      const failed: string[] = [];
+      for (const fid of sel) {
+        try { await del(`/api/v1/pursuits/${p.id}/files/${fid}`); } catch { failed.push(files.find((f) => f.id === fid)?.name ?? fid); }
+      }
+      setPicked([]);
+      await reload();
+      if (failed.length) throw new Error(`Not deleted (only who uploaded it or an admin can): ${failed.join(", ")}`);
+    }, "Selected files deleted");
   };
 
   /** Opens the file picker; the files go up as `kind`, attached to a question when one is given. */
@@ -274,9 +295,40 @@ export default function PursuitView() {
             </div>
           </Panel>
 
-          <section className="rounded-lg border border-line bg-white" aria-label="Documents from the customer">
+          {/* Files dropped anywhere on the panel upload as the kind picked below. */}
+          <section aria-label="Documents from the customer"
+            onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false); }}
+            onDrop={(e) => {
+              if (!e.dataTransfer.files.length) return;
+              e.preventDefault(); setDropping(false);
+              target.current = { kind, question: "" };
+              upload([...e.dataTransfer.files]);
+            }}
+            className={`rounded-lg border bg-white ${dropping ? "border-2 border-dashed border-navy bg-fixture-soft" : "border-line"}`}>
             <header className={`flex items-center justify-between gap-2 px-4 py-2.5 ${docsOpen ? "border-b border-line" : ""}`}>
               <h2 className="font-semibold text-navy">Documents from the customer ({files.length})</h2>
+              <span className="flex-1" />
+              {docsOpen && files.length > 0 && (
+                <span className="flex items-center gap-2 text-sm">
+                  <label className="flex cursor-pointer items-center gap-1.5 text-muted">
+                    <input type="checkbox" className="size-4 accent-navy" checked={sel.length === files.length}
+                      ref={(el) => { if (el) el.indeterminate = sel.length > 0 && sel.length < files.length; }}
+                      onChange={(e) => setPicked(e.target.checked ? files.map((f) => f.id) : [])} />
+                    {sel.length ? `${sel.length} selected` : "Select all"}
+                  </label>
+                  {sel.length > 0 && <>
+                    <button type="button" disabled={busy !== ""} onClick={downloadPicked}
+                      className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-xs font-semibold text-navy hover:bg-paper disabled:opacity-50">
+                      {DOWNLOAD_ICON}Download
+                    </button>
+                    <button type="button" disabled={busy !== ""} onClick={deletePicked}
+                      className="rounded-md border border-line px-2 py-0.5 text-xs font-semibold text-danger hover:bg-danger-soft disabled:opacity-50">
+                      ✕ Delete
+                    </button>
+                  </>}
+                </span>
+              )}
               <button type="button" aria-expanded={docsOpen} title={docsOpen ? "Hide documents" : "Show documents"}
                 aria-label={docsOpen ? "Hide documents" : "Show documents"} onClick={() => setDocsOpen(!docsOpen)}
                 className="grid size-7 place-items-center rounded-md border border-line text-lg leading-none font-semibold text-navy hover:bg-paper">
@@ -287,7 +339,9 @@ export default function PursuitView() {
             {files.length > 0 && (
               <ul className="mb-2 divide-y divide-line">
                 {files.map((f) => (
-                  <li key={f.id} className="flex items-center gap-2 py-1">
+                  <li key={f.id} className={`flex items-center gap-2 py-1 ${sel.includes(f.id) ? "bg-fixture-soft/50" : ""}`}>
+                    <input type="checkbox" className="size-4 shrink-0 accent-navy" aria-label={`Select ${f.name}`}
+                      checked={sel.includes(f.id)} onChange={() => togglePick(f.id)} />
                     <span className="w-20 shrink-0 rounded-md bg-paper px-1 py-0.5 text-center text-[11px] font-semibold text-navy">{KIND_CHIP[f.kind]}</span>
                     <div className="flex min-w-0 flex-1 items-baseline gap-2">
                       <button type="button" className="max-w-[50%] shrink-0 truncate text-left text-sm font-medium text-navy hover:underline"
@@ -313,8 +367,8 @@ export default function PursuitView() {
               <Select aria-label="Kind of file" value={kind} onChange={(e) => setKind(e.target.value as FileKind)} className="sm:w-60 py-1! text-sm!">
                 {(Object.entries(FILE_KIND_LABELS) as [FileKind, string][]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </Select>
-              <Button variant="secondary" busy={busy === "upload-"} onClick={() => pick(kind)}>Upload documents</Button>
-              <span className="hidden text-xs xl:inline text-muted">Any type, up to 50 MB each</span>
+              <Button variant="secondary" busy={busy === "upload-"} onClick={() => pick(kind)} title="Pick several files at once with Ctrl / ⌘ + click">Upload documents</Button>
+              <span className="text-xs text-muted">Pick several (Ctrl / ⌘ + click) or drop here · 50 MB each</span>
             </div>
             </div>}
           </section>

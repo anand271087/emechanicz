@@ -174,7 +174,7 @@ export default function PursuitForm() {
         onDrop={(e) => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files.length) addDocs([...e.dataTransfer.files]); }}
         className={`mb-3 flex flex-wrap items-center gap-2 rounded-lg border-2 border-dashed px-3 py-2 ${dragOver ? "border-navy bg-fixture-soft" : "border-line bg-white"}`}>
         <span className="font-semibold text-navy">Documents</span>
-        {docs.length === 0 && <span className="text-sm text-muted">Enquiry mail, specification, drawings, photos or 3D models · drop here · any type, 50 MB each{id ? " · files already added are on the enquiry page" : ""}</span>}
+        {docs.length === 0 && <span className="text-sm text-muted">Enquiry mail, specification, drawings, photos or 3D models · pick several at once (Ctrl / ⌘ + click) or drop them here · any type, 50 MB each{id ? " · files already added are on the enquiry page" : ""}</span>}
         {docs.map((d, i) => (
           <span key={i} className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-line bg-paper py-0.5 pr-1 pl-2 text-sm">
             <span className="max-w-48 truncate font-medium" title={`${d.file.name} · ${formatSize(d.file.size)}`}>{d.file.name}</span>

@@ -5,6 +5,7 @@ import { api, del } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { formatDate, formatMoney } from "../../lib/inr";
 import { useLoad } from "../../lib/useLoad";
+import { canOpen, MODULES } from "../registry";
 import ChecklistDialog from "./ChecklistDialog";
 import FollowUpLight from "./FollowUpLight";
 import StatusSelect from "./StatusSelect";
@@ -49,7 +50,9 @@ const toQuote = (p: Pursuit) => p.status === "open" && stepOf(p, "quote")?.statu
 
 export default function PursuitList() {
   const navigate = useNavigate();
-  const { isAdmin, session } = useAuth();
+  const { isAdmin, session, modules } = useAuth();
+  const quotesModule = MODULES.find((m) => m.path === "/quotes");
+  const canQuote = !!quotesModule && canOpen(quotesModule, isAdmin, modules);
   const toast = useToast();
   const [deleting, setDeleting] = useState("");
   const [search, setSearch] = useState("");
@@ -100,7 +103,17 @@ export default function PursuitList() {
   return (
     <>
       <PageHeader title="New Requirement" actions={<>
-        {isAdmin && <Button variant="secondary" onClick={() => setEditChecklist(true)}>Requirement questions</Button>}
+        {isAdmin && (
+          <button type="button" onClick={() => setEditChecklist(true)} title="Requirement questions" aria-label="Requirement questions"
+            className="grid size-10 place-items-center rounded-md border border-line bg-white text-navy hover:bg-paper">
+            {/* a checklist */}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-5" aria-hidden="true">
+              <path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" />
+            </svg>
+          </button>
+        )}
+        {/* A quotation straight away, without entering an enquiry first. */}
+        {canQuote && <Button variant="secondary" onClick={() => navigate("/quotes/new")}>Generate quotation</Button>}
         <Button onClick={() => navigate("/pursuits/new")}>New enquiry</Button>
       </>}>
         <p className="text-muted">Customer enquiries from requirements to quote, follow-up and won or lost.</p>
