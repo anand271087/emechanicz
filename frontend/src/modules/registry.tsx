@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /** Module keys an admin can grant per team member. Keep in step with MODULE_KEYS in backend/app/deps.py. */
 export type ModuleKey =
-  | "quotations" | "purchase_orders" | "customer_pos" | "inventory" | "delivery_challans" | "manufacturing"
+  | "quotations" | "pursuits" | "purchase_orders" | "customer_pos" | "inventory" | "delivery_challans" | "manufacturing"
   | "documents" | "subvendor_projects" | "projects" | "leave" | "tasks" | "dashboard";
 
 export const MODULE_GROUPS = ["Sales", "Purchase", "Manufacturing", "Operations", "People", "Admin"] as const;
@@ -27,6 +27,7 @@ export interface CrmModule {
 /** Names shown next to the access checkboxes in Settings → Team members. */
 export const ACCESS_LABELS: Record<ModuleKey, string> = {
   quotations: "Quotations",
+  pursuits: "Pursuit (enquiries to quote)",
   customer_pos: "Customer POs",
   purchase_orders: "Vendor Purchase Orders",
   subvendor_projects: "Vendor Projects",
@@ -51,6 +52,9 @@ export const MODULES: CrmModule[] = [
   { path: "/quotes", label: "Quotations", group: "Sales", access: ["quotations"], ready: true,
     description: "Create, download and email quotations.",
     icon: icon("M7 3h7l5 5v13H7zM14 3v5h5M10 12h6M10 16h6") },
+  { path: "/pursuits", label: "Pursuit", group: "Sales", access: ["pursuits"], ready: true,
+    description: "Customer enquiries step by step: requirements, go / no-go, concept drawing, BOM and pricing, quote, follow-up, won or lost.",
+    icon: icon("M3 12h4l3-8 4 16 3-8h4") },
   { path: "/customer-pos", label: "Customer POs", group: "Sales", access: ["customer_pos"], ready: true,
     description: "Purchase orders received from customers: upload and download the PO files, see what we bought for each.",
     icon: icon("M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4") },

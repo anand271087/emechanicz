@@ -1,0 +1,135 @@
+import { apiFetch } from "../../lib/api";
+import type { Currency } from "../../lib/inr";
+
+export type PursuitStatus = "open" | "won" | "lost" | "dropped";
+export type StepKey = "enquiry" | "requirements" | "go_no_go" | "concept" | "bom" | "approval" | "quote" | "follow_up" | "result";
+export type StepStatus = "pending" | "done" | "skipped";
+export type PursuitSource = "email" | "phone" | "visit" | "tender" | "referral" | "repeat" | "other";
+export type FileKind = "requirement" | "drawing" | "bom" | "other";
+
+export interface Step {
+  key: StepKey;
+  name: string;
+  optional: boolean;
+  status: StepStatus;
+  on: string | null;
+  by: string;
+  note: string;
+  auto: boolean;
+}
+
+export interface PursuitNote { id: string; noted_on: string; text: string; next_on: string | null; author_name: string; created_by: string | null }
+export interface PursuitFile { id: string; kind: FileKind; name: string; size: number; content_type: string; uploaded_by: string | null; created_at: string }
+
+export interface Pursuit {
+  id: string;
+  enq_no: string;
+  title: string;
+  customer_id: string | null;
+  prospect_name: string;
+  party: string;
+  contact_name: string;
+  contact_phone: string;
+  contact_email: string;
+  source: PursuitSource;
+  received_on: string;
+  quote_due_on: string | null;
+  owner_name: string;
+  est_value: number | null;
+  currency: Currency;
+  description: string;
+  requirements?: { q: string; a: string }[];
+  steps: Step[];
+  status: PursuitStatus;
+  outcome_note: string;
+  closed_on: string | null;
+  quote_id: string | null;
+  customer_po_id: string | null;
+  created_by: string | null;
+  customers: { id: string; company_name: string } | null;
+  quotes: { id: string; ref_no: string; status: "draft" | "sent"; quote_date: string; subtotal: number; currency: Currency } | null;
+  customer_pos: { id: string; po_no: string; po_date: string | null } | null;
+  current_step: StepKey | null;
+  done_count: number;
+  next_follow_up: string | null;
+  follow_up_due: boolean;
+  quote_overdue: boolean;
+  notes?: PursuitNote[];
+  files?: PursuitFile[];
+  latest_note?: PursuitNote | null;
+  file_count?: number;
+}
+
+export interface QuoteOption { id: string; ref_no: string; status: "draft" | "sent"; quote_date: string; subtotal: number; currency: Currency; customer_id: string; customer: string }
+
+export interface PursuitOptions {
+  customers: { id: string; company_name: string }[];
+  quotes: QuoteOption[];
+  steps: { key: StepKey; name: string; optional: boolean }[];
+  checklist: string[];
+}
+
+export const STATUS_LABELS: Record<PursuitStatus, string> = { open: "Open", won: "Won", lost: "Lost", dropped: "Not pursued" };
+export const STATUS_STYLES: Record<PursuitStatus, string> = {
+  open: "bg-fixture-soft text-navy", won: "bg-sent-soft text-sent", lost: "bg-danger-soft text-danger", dropped: "bg-paper text-muted",
+};
+export const SOURCE_LABELS: Record<PursuitSource, string> = {
+  email: "Email", phone: "Phone call", visit: "Customer visit", tender: "Tender / RFQ portal", referral: "Referral",
+  repeat: "Repeat customer", other: "Other",
+};
+export const FILE_KIND_LABELS: Record<FileKind, string> = {
+  requirement: "Requirement / customer file", drawing: "Concept drawing", bom: "BOM / costing", other: "Other",
+};
+
+/** Short names for the step chips and the pipeline strip, in flow order. */
+export const STEP_SHORT: Record<StepKey, string> = {
+  enquiry: "Enquiry", requirements: "Requirements", go_no_go: "Go / no-go", concept: "Concept drawing", bom: "BOM & pricing",
+  approval: "Price approval", quote: "Quote submitted", follow_up: "Follow-up", result: "Won / lost",
+};
+export const STEP_ORDER = Object.keys(STEP_SHORT) as StepKey[];
+
+/** What the person should do on the current step, shown above its buttons. */
+export const STEP_HINT: Record<StepKey, string> = {
+  enquiry: "Record the enquiry.",
+  requirements: "Fill in the requirement checklist below, then mark the requirements gathered.",
+  go_no_go: "Decide whether we quote for this enquiry.",
+  concept: "Upload the concept drawing if the customer needs one, or skip this step.",
+  bom: "Prepare the BOM and cost sheet on the quotation. Use Check our prices for parts we have bought before.",
+  approval: "An admin checks the cost sheet and approves the price.",
+  quote: "Send the quotation to the customer. This step completes itself when the linked quotation is marked sent.",
+  follow_up: "Keep following up until the customer decides. Add each call or mail below.",
+  result: "Record whether we won or lost the order.",
+};
+
+export function stepOf(p: Pick<Pursuit, "steps">, key: StepKey): Step | undefined {
+  return p.steps.find((s) => s.key === key);
+}
+
+/** Text of where the enquiry stands, e.g. "Step 3 of 9: Go / no-go". */
+export function standing(p: Pick<Pursuit, "status" | "current_step" | "steps" | "closed_on">): string {
+  if (p.status !== "open") return STATUS_LABELS[p.status];
+  if (!p.current_step) return "All steps done";
+  return `Step ${STEP_ORDER.indexOf(p.current_step) + 1} of ${p.steps.length}: ${STEP_SHORT[p.current_step]}`;
+}
+
+/** Counts of open enquiries by their current step, in flow order, for the pipeline strip. */
+export function pipeline(rows: Pick<Pursuit, "status" | "current_step">[]): { key: StepKey; count: number }[] {
+  const counts = new Map<StepKey, number>();
+  for (const r of rows) if (r.status === "open" && r.current_step) counts.set(r.current_step, (counts.get(r.current_step) ?? 0) + 1);
+  return STEP_ORDER.filter((k) => k !== "enquiry").map((key) => ({ key, count: counts.get(key) ?? 0 }));
+}
+
+export const MAX_FILE_MB = 50;
+export function tooBig(files: File[]): string {
+  const big = files.find((f) => f.size > MAX_FILE_MB * 1024 * 1024);
+  return big ? `${big.name} is larger than ${MAX_FILE_MB} MB.` : "";
+}
+
+export async function openPursuitFile(pursuitId: string, file: PursuitFile): Promise<void> {
+  const tab = window.open("", "_blank");
+  const res = await apiFetch(`/api/v1/pursuits/${pursuitId}/files/${file.id}?inline=true`);
+  const url = URL.createObjectURL(await res.blob());
+  if (tab) tab.location.href = url;
+  else window.location.href = url;
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

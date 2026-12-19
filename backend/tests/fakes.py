@@ -48,6 +48,11 @@ RELATIONS = {
     ("material_requests", "purchase_orders"): ("one", "po_id"),
     ("material_requests", "customers"): ("one", "customer_id"),
     ("material_requests", "mr_files"): ("many", "request_id"),
+    ("pursuits", "customers"): ("one", "customer_id"),
+    ("pursuits", "quotes"): ("one", "quote_id"),
+    ("pursuits", "customer_pos"): ("one", "customer_po_id"),
+    ("pursuits", "pursuit_notes"): ("many", "pursuit_id"),
+    ("pursuits", "pursuit_files"): ("many", "pursuit_id"),
     ("machine_jobs", "customers"): ("one", "customer_id"),
     ("machine_jobs", "projects"): ("one", "project_id"),
     ("machine_jobs", "people"): ("one", "assigned_person_id"),
@@ -332,7 +337,8 @@ class FakeDB:
                        "vendor_projects": [], "vp_parts": [], "vp_notes": [], "vp_files": [],
                        "people": [], "leave_requests": [], "holidays": [],
                        "projects": [], "project_items": [], "project_stages": [], "project_assignments": [],
-                       "tasks": [], "task_logs": [], "material_requests": [], "mr_files": [], "machine_jobs": [], "mj_notes": [], "mj_files": [], "stock_items": [], "stock_moves": [], "stock_item_images": []}
+                       "tasks": [], "task_logs": [], "material_requests": [], "mr_files": [], "machine_jobs": [], "mj_notes": [], "mj_files": [], "stock_items": [], "stock_moves": [], "stock_item_images": [],
+                       "pursuits": [], "pursuit_notes": [], "pursuit_files": []}
         self.fail_on = None
         self.auth = FakeAuth()
         self.storage = FakeStorage()
@@ -368,6 +374,7 @@ class FakeDB:
                                                 {"name": "Assembly", "steps": []},
                                                 {"name": "Shipment", "steps": ["Packing"]}]},
             {"key": "roles", "value": [{"name": "Engineer", "modules": ["projects", "leave", "tasks"], "can_assign_tasks": False}]},
+            {"key": "pursuit_checklist", "value": ["Part to be tested", "Number of fixtures", "Delivery expected by"]},
         ]
 
 

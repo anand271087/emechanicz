@@ -1,0 +1,154 @@
+from tests.fakes import make_client
+
+BASE = "/api/v1/pursuits"
+
+
+def _setup(role="admin", user_id="u1"):
+    c, db = make_client(role=role, modules=["pursuits"], user_id=user_id)
+    db.tables["customers"].append({"id": "c1", "company_name": "Azoox"})
+    db.tables["customers"].append({"id": "c2", "company_name": "Other Co"})
+    return c, db
+
+
+def _new(c, **kw):
+    body = {"title": "Leak test fixture", "customer_id": "c1", "received_on": "2026-12-10", "est_value": 250000, **kw}
+    r = c.post(BASE, json=body)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def step(p, key):
+    return next(s for s in p["steps"] if s["key"] == key)
+
+
+def test_module_key_is_required():
+    c, _ = make_client(role="user", modules=["quotations"])
+    assert c.get(BASE).status_code == 403
+
+
+def test_create_numbers_and_seeds_checklist_and_first_step():
+    c, db = _setup()
+    p = _new(c)
+    assert p["enq_no"] == "ETS/ENQ/001/26-27"
+    assert [r["q"] for r in p["requirements"]] == ["Part to be tested", "Number of fixtures", "Delivery expected by"]
+    assert step(p, "enquiry")["status"] == "done"
+    assert p["current_step"] == "requirements" and p["status"] == "open" and p["party"] == "Azoox"
+    assert _new(c)["enq_no"] == "ETS/ENQ/002/26-27"
+
+
+def test_new_company_typed_or_customer_needed():
+    c, _ = _setup()
+    assert c.post(BASE, json={"title": "X", "received_on": "2026-12-10"}).status_code == 422
+    p = _new(c, customer_id=None, prospect_name="New Prospect Pvt Ltd")
+    assert p["party"] == "New Prospect Pvt Ltd" and p["customer_id"] is None
+
+
+def test_requirements_then_go_no_go_and_drop():
+    c, _ = _setup()
+    p = _new(c)
+    items = [{"q": r["q"], "a": ""} for r in p["requirements"]]
+    assert c.put(f"{BASE}/{p['id']}/requirements", json={"items": items, "done": True}).status_code == 422
+    items[0]["a"] = "Brake valve, 3 variants"
+    p = c.put(f"{BASE}/{p['id']}/requirements", json={"items": items, "done": True}).json()
+    assert step(p, "requirements")["status"] == "done" and p["current_step"] == "go_no_go"
+    assert c.put(f"{BASE}/{p['id']}/steps/go_no_go", json={"action": "done", "go": False}).status_code == 422
+    p = c.put(f"{BASE}/{p['id']}/steps/go_no_go", json={"action": "done", "go": False, "note": "Not our field"}).json()
+    assert p["status"] == "dropped" and p["current_step"] is None
+    p = c.post(f"{BASE}/{p['id']}/reopen").json()
+    assert p["status"] == "open" and p["current_step"] == "go_no_go"
+
+
+def test_only_optional_steps_skip_and_only_admin_approves():
+    c, db = _setup(role="user")
+    p = _new(c)
+    assert c.put(f"{BASE}/{p['id']}/steps/bom", json={"action": "skip"}).status_code == 422
+    assert c.put(f"{BASE}/{p['id']}/steps/concept", json={"action": "skip"}).json()["steps"][3]["status"] == "skipped"
+    assert c.put(f"{BASE}/{p['id']}/steps/approval", json={"action": "done"}).status_code == 403
+    assert c.put(f"{BASE}/{p['id']}/steps/result", json={"action": "done"}).status_code == 422
+
+
+def test_linked_quote_fills_bom_and_quote_steps():
+    c, db = _setup()
+    p = _new(c)
+    db.tables["quotes"].append({"id": "q1", "ref_no": "ETS/P302/26-27", "customer_id": "c1", "status": "draft",
+                                "quote_date": "2026-12-12", "subtotal": 240000, "currency": "INR", "created_at": "x"})
+    db.tables["quotes"].append({"id": "q2", "ref_no": "ETS/P303/26-27", "customer_id": "c2", "status": "draft",
+                                "quote_date": "2026-12-12", "subtotal": 1, "currency": "INR", "created_at": "y"})
+    assert c.put(f"{BASE}/{p['id']}/quote", json={"quote_id": "q2"}).status_code == 422
+    p = c.put(f"{BASE}/{p['id']}/quote", json={"quote_id": "q1"}).json()
+    assert step(p, "bom")["status"] == "pending" and step(p, "quote")["status"] == "pending"
+    db.tables["quote_pricing"].append({"quote_id": "q1", "sheet": {}})
+    db.tables["quotes"][0]["status"] = "sent"
+    p = c.get(f"{BASE}/{p['id']}").json()
+    assert step(p, "bom")["auto"] and step(p, "quote")["status"] == "done"
+    listed = c.get(f"{BASE}?status=open").json()[0]
+    assert step(listed, "bom")["status"] == "done" and listed["quotes"]["ref_no"] == "ETS/P302/26-27"
+
+
+def test_won_with_po_creates_customer_po_and_lost_needs_reason():
+    c, db = _setup()
+    p = _new(c)
+    assert c.post(f"{BASE}/{p['id']}/outcome", json={"result": "lost"}).status_code == 422
+    p = c.post(f"{BASE}/{p['id']}/outcome", json={"result": "won", "po_no": "PO-77", "po_date": "2026-12-18"}).json()
+    assert p["status"] == "won" and step(p, "result")["status"] == "done"
+    cpo = db.tables["customer_pos"][0]
+    assert cpo["po_no"] == "PO-77" and cpo["customer_id"] == "c1" and cpo["amount"] == 250000
+    assert p["customer_po_id"] == cpo["id"] and cpo["project_name"] == "Leak test fixture"
+    assert c.post(f"{BASE}/{p['id']}/outcome", json={"result": "lost", "note": "x"}).status_code == 422
+    # A typed company must be added to the customer list before its PO is recorded.
+    q = _new(c, customer_id=None, prospect_name="New Co")
+    assert c.post(f"{BASE}/{q['id']}/outcome", json={"result": "won", "po_no": "1"}).status_code == 422
+    assert c.post(f"{BASE}/{q['id']}/outcome", json={"result": "won"}).json()["status"] == "won"
+
+
+def test_follow_ups_and_due_flag_and_filters():
+    c, db = _setup()
+    p = _new(c)
+    assert c.post(f"{BASE}/{p['id']}/notes", json={"noted_on": "2026-12-12", "text": "Called",
+                                                   "next_on": "2026-12-11"}).status_code == 422
+    p = c.post(f"{BASE}/{p['id']}/notes", json={"noted_on": "2026-12-12", "text": "Sent drawing",
+                                                "next_on": "2026-12-13"}).json()
+    assert p["next_follow_up"] == "2026-12-13" and p["follow_up_due"] is True  # today is after 13 Dec 2026
+    assert len(c.get(f"{BASE}?step=requirements").json()) == 1
+    assert c.get(f"{BASE}?step=bom").json() == []
+    assert len(c.get(f"{BASE}?search=leak azoox").json()) == 1
+    assert c.get(f"{BASE}?status=won").json() == []
+
+
+def test_delete_only_by_creator_or_admin_and_files():
+    c, db = _setup(role="user", user_id="u1")
+    p = _new(c)
+    r = c.post(f"{BASE}/{p['id']}/files?kind=drawing", files=[("files", ("concept.pdf", b"%PDF-1", "application/pdf"))])
+    assert r.status_code == 201 and r.json()["files"][0]["kind"] == "drawing"
+    assert c.post(f"{BASE}/{p['id']}/files?kind=bad", files=[("files", ("a.pdf", b"x", "application/pdf"))]).status_code == 422
+    other, _ = make_client(role="user", modules=["pursuits"], user_id="u2")
+    from app import deps  # the clients share one app: point it back at the first database
+    other.app.dependency_overrides[deps.get_db] = lambda: db
+    assert other.delete(f"{BASE}/{p['id']}").status_code == 403
+    c2, _ = make_client(role="user", modules=["pursuits"], user_id="u1")
+    c2.app.dependency_overrides[deps.get_db] = lambda: db
+    assert c2.delete(f"{BASE}/{p['id']}").status_code == 204
+    assert db.tables["pursuits"] == [] and not db.storage.buckets.get("pursuit-files")
+
+
+def test_checklist_admin_only_and_price_check():
+    c, db = _setup(role="user")
+    assert c.put(f"{BASE}/checklist", json={"questions": ["A"]}).status_code == 403
+    a, adb = _setup(role="admin")
+    assert a.put(f"{BASE}/checklist", json={"questions": [" A ", "a", "B", ""]}).json() == ["A", "B"]
+    adb.tables["vendors"].append({"id": "v1", "name": "Omron Dealer"})
+    adb.tables["purchase_orders"] += [
+        {"id": "po1", "po_no": "ETS/PO/001/26-27", "po_date": "2026-11-01", "status": "sent", "vendor_id": "v1"},
+        {"id": "po2", "po_no": "ETS/PO/002/26-27", "po_date": "2026-12-01", "status": "approved", "vendor_id": "v1"},
+        {"id": "po3", "po_no": "ETS/PO/003/26-27", "po_date": "2026-12-05", "status": "cancelled", "vendor_id": "v1"}]
+    adb.tables["po_items"] += [
+        {"po_id": "po1", "description": "Proximity sensor M12", "part_no": "E2E-X4", "unit": "Nos", "qty": 2, "unit_price": 1500},
+        {"po_id": "po2", "description": "Proximity sensor M12", "part_no": "E2E-X4", "unit": "Nos", "qty": 4, "unit_price": 1450},
+        {"po_id": "po3", "description": "Proximity sensor M12", "part_no": "E2E-X4", "unit": "Nos", "qty": 1, "unit_price": 9}]
+    adb.tables["stock_items"].append({"id": "s1", "code": "ELE-002", "name": "Proximity sensor M12", "part_no": "E2E-X4",
+                                      "unit": "Nos", "active": True})
+    adb.tables["stock_moves"].append({"item_id": "s1", "qty": 3})
+    got = a.get(f"{BASE}/price-check?q=sensor e2e").json()
+    assert [x["unit_price"] for x in got["po_lines"]] == [1450, 1500]
+    assert got["po_lines"][0]["vendor"] == "Omron Dealer"
+    assert got["stock"] == [{"code": "ELE-002", "name": "Proximity sensor M12", "part_no": "E2E-X4", "unit": "Nos", "on_hand": 3.0}]

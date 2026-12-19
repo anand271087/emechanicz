@@ -1,0 +1,88 @@
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+PursuitSource = Literal["email", "phone", "visit", "tender", "referral", "repeat", "other"]
+StepAction = Literal["done", "skip", "reopen"]
+
+
+def _required(v: str, msg: str) -> str:
+    if not v.strip():
+        raise ValueError(msg)
+    return v.strip()
+
+
+class PursuitIn(BaseModel):
+    title: str
+    customer_id: str | None = None
+    prospect_name: str = ""
+    contact_name: str = ""
+    contact_phone: str = ""
+    contact_email: str = ""
+    source: PursuitSource = "email"
+    received_on: date
+    quote_due_on: date | None = None
+    owner_name: str = ""
+    est_value: float | None = Field(None, ge=0)
+    currency: Literal["INR", "USD"] = "INR"
+    description: str = ""
+
+    @field_validator("title")
+    @classmethod
+    def title_required(cls, v: str) -> str:
+        return _required(v, "Say in a few words what the customer wants")
+
+
+class RequirementIn(BaseModel):
+    q: str
+    a: str = ""
+
+
+class RequirementsIn(BaseModel):
+    items: list[RequirementIn]
+    done: bool = False
+
+
+class StepIn(BaseModel):
+    action: StepAction
+    note: str = ""
+    go: bool | None = None  # the go / no-go decision: False drops the enquiry (needs a note)
+
+
+class QuoteLinkIn(BaseModel):
+    quote_id: str | None = None
+
+
+class OutcomeIn(BaseModel):
+    result: Literal["won", "lost"]
+    note: str = ""
+    po_no: str = ""
+    po_date: date | None = None
+    amount: float | None = Field(None, ge=0)
+
+
+class PursuitNoteIn(BaseModel):
+    noted_on: date
+    text: str
+    next_on: date | None = None
+
+    @field_validator("text")
+    @classmethod
+    def text_required(cls, v: str) -> str:
+        return _required(v, "Write what happened")
+
+
+class ChecklistIn(BaseModel):
+    questions: list[str]
+
+    @field_validator("questions")
+    @classmethod
+    def clean(cls, v: list[str]) -> list[str]:
+        out = []
+        for q in (x.strip() for x in v):
+            if q and q.lower() not in (o.lower() for o in out):
+                out.append(q)
+        if not out:
+            raise ValueError("Keep at least one question")
+        return out

@@ -28,6 +28,9 @@ import Vendors from "./modules/purchase-orders/Vendors";
 import ImportPOs from "./modules/purchase-orders/ImportPOs";
 import Leave from "./modules/people/Leave";
 import People from "./modules/people/People";
+import PursuitForm from "./modules/pursuits/PursuitForm";
+import PursuitList from "./modules/pursuits/PursuitList";
+import PursuitView from "./modules/pursuits/PursuitView";
 import VPForm from "./modules/vendor-projects/VPForm";
 import VPList from "./modules/vendor-projects/VPList";
 import VPView from "./modules/vendor-projects/VPView";
@@ -85,6 +88,10 @@ export default function App() {
                 <Route path="/projects/:id" element={<ProjectView />} />
                 <Route path="/projects/:id/edit" element={<ProjectForm />} />
                 <Route path="/people" element={<People />} />
+                <Route path="/pursuits" element={<PursuitList />} />
+                <Route path="/pursuits/new" element={<PursuitForm />} />
+                <Route path="/pursuits/:id" element={<PursuitView />} />
+                <Route path="/pursuits/:id/edit" element={<PursuitForm />} />
                 <Route path="/subvendor-projects" element={<VPList />} />
                 <Route path="/subvendor-projects/new" element={<VPForm />} />
                 <Route path="/subvendor-projects/:id" element={<VPView />} />

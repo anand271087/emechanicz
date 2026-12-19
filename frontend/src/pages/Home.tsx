@@ -26,6 +26,8 @@ const CARDS: Card[] = [
   { path: "/quotes", title: "Quotation", tagline: "Price it. Send it. Win the order.", open: "All quotations",
     action: { label: "New quotation", path: "/quotes/new" }, links: ["/customers", "/items"],
     tint: "text-[#2f6fb3]" },
+  { path: "/pursuits", title: "Pursuit", tagline: "From enquiry to quote to order, step by step.", open: "All enquiries",
+    action: { label: "New enquiry", path: "/pursuits/new" }, tint: "text-[#8e44ad]" },
   { path: "/purchase-orders", title: "PO Generation", tagline: "Raise vendor POs. Keep their quotes with them.", open: "All vendor POs",
     action: { label: "New vendor PO", path: "/purchase-orders/new" }, links: ["/purchase-orders/new?step=quote", "/purchase-orders/import"],
     tint: "text-[#e09a1f]" },

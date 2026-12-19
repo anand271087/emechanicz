@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { pipeline, standing, STEP_ORDER, type Step } from "./pursuitLogic";
+
+const steps = STEP_ORDER.map((key) => ({ key, status: "pending" } as Step));
+
+describe("pursuit helpers", () => {
+  it("says where an open enquiry stands, or its outcome", () => {
+    expect(standing({ status: "open", current_step: "go_no_go", steps, closed_on: null })).toBe("Step 3 of 9: Go / no-go");
+    expect(standing({ status: "won", current_step: null, steps, closed_on: "2026-12-18" })).toBe("Won");
+    expect(standing({ status: "dropped", current_step: null, steps, closed_on: "2026-12-18" })).toBe("Not pursued");
+  });
+
+  it("counts open enquiries by current step, in flow order", () => {
+    const got = pipeline([
+      { status: "open", current_step: "bom" }, { status: "open", current_step: "bom" },
+      { status: "open", current_step: "requirements" }, { status: "won", current_step: null },
+    ]);
+    expect(got[0]).toEqual({ key: "requirements", count: 1 });
+    expect(got.find((x) => x.key === "bom")?.count).toBe(2);
+    expect(got.map((x) => x.key)).not.toContain("enquiry");
+  });
+});

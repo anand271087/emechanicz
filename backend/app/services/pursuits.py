@@ -1,0 +1,421 @@
+"""Pursuit (presales): customer enquiries walked through fixed steps from enquiry to won or lost.
+
+Steps are stored per enquiry as {key: {status, on, by, note}}; a missing key is pending. Some steps also
+complete themselves from linked records: BOM and pricing once the linked quotation has a cost sheet, Quote
+submitted once it is sent, Won or lost once the enquiry is closed. A won enquiry with a PO number becomes a
+customer PO (Flow 2 starts from there).
+"""
+import re
+import uuid
+from datetime import date, datetime, timezone
+
+from fastapi import HTTPException
+
+from app.deps import CurrentUser
+from app.schemas.pursuit import ChecklistIn, OutcomeIn, PursuitIn, PursuitNoteIn, RequirementsIn, StepIn
+from app.services.app_settings import get_setting, set_setting
+from app.services.customer_pos import content_type_for, safe_name
+from app.services.leave import my_person
+from app.services.ref_no import financial_year, today_ist
+from app.services.users import directory
+
+BUCKET = "pursuit-files"
+MAX_FILE_BYTES = 50 * 1024 * 1024
+FILE_KINDS = ("requirement", "drawing", "bom", "other")
+SELECT = ("*, customers(id, company_name), quotes(id, ref_no, status, quote_date, subtotal, currency), "
+          "customer_pos(id, po_no, po_date), pursuit_notes(*), pursuit_files(*)")
+
+# (key, name, optional): the order a pursuit goes through.
+STEPS = [
+    ("enquiry", "Enquiry received", False),
+    ("requirements", "Requirements gathered", False),
+    ("go_no_go", "Go / no-go", False),
+    ("concept", "Concept drawing", True),
+    ("bom", "BOM and pricing", False),
+    ("approval", "Price approval", False),
+    ("quote", "Quote submitted", False),
+    ("follow_up", "Follow-up", True),
+    ("result", "Won or lost", False),
+]
+STEP_KEYS = [k for k, _, _ in STEPS]
+OPTIONAL = {k for k, _, opt in STEPS if opt}
+MANUAL = {"requirements", "go_no_go", "concept", "bom", "approval", "quote", "follow_up"}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def my_name(db, user: CurrentUser) -> str:
+    person = my_person(db, user)
+    if person:
+        return person["name"]
+    return directory(db).get(user.id) or (user.email.split("@")[0] if user.email else "Team member")
+
+
+def checklist(db) -> list[str]:
+    return list(get_setting(db, "pursuit_checklist") or [])
+
+
+def save_checklist(db, body: ChecklistIn) -> list[str]:
+    set_setting(db, "pursuit_checklist", body.questions)
+    return body.questions
+
+
+def _next_no(db, today: date) -> str:
+    fy = financial_year(today)
+    pat = re.compile(rf"ETS/ENQ/(\d+)/{re.escape(fy)}")
+    nums = [int(m.group(1)) for r in db.table("pursuits").select("enq_no").execute().data
+            if (m := pat.fullmatch(r["enq_no"]))]
+    return f"ETS/ENQ/{max(nums, default=0) + 1:03d}/{fy}"
+
+
+def _has_sheet(db, quote_id: str | None) -> bool:
+    return bool(quote_id and db.table("quote_pricing").select("quote_id").eq("quote_id", quote_id).execute().data)
+
+
+def _steps(row: dict, sheet: bool) -> list[dict]:
+    """Every step with its status: done / skipped / pending, the automatic ones filled in from links."""
+    saved = row.get("steps") or {}
+    quote = row.get("quotes") or {}
+    out = []
+    for key, name, optional in STEPS:
+        s = dict(saved.get(key) or {})
+        auto = None
+        if key == "bom" and sheet and not s:
+            auto = {"status": "done", "note": f"Cost sheet on {quote.get('ref_no', 'the quotation')}"}
+        elif key == "quote" and quote.get("status") == "sent" and not s:
+            auto = {"status": "done", "on": quote.get("quote_date"), "note": f"{quote.get('ref_no')} sent"}
+        elif key == "result" and row["status"] in ("won", "lost"):
+            auto = {"status": "done", "on": row.get("closed_on"), "note": row.get("outcome_note", "")}
+        if auto:
+            s = {**auto, "auto": True}
+        out.append({"key": key, "name": name, "optional": optional, "status": s.get("status", "pending"),
+                    "on": s.get("on"), "by": s.get("by", ""), "note": s.get("note", ""), "auto": bool(s.get("auto"))})
+    return out
+
+
+def _shape(row: dict, today: date, sheet: bool) -> dict:
+    notes = sorted(row.pop("pursuit_notes", None) or [], key=lambda n: (n["noted_on"], n.get("created_at") or ""),
+                   reverse=True)
+    files = sorted(row.pop("pursuit_files", None) or [], key=lambda f: f.get("created_at") or "")
+    steps = _steps(row, sheet)
+    current = None
+    if row["status"] == "open":
+        # The first step still to do; follow-up (optional, ongoing) only once everything before the result is done.
+        current = next((s["key"] for s in steps if s["status"] == "pending" and s["key"] != "follow_up"), None)
+        if current == "result" and next(s for s in steps if s["key"] == "follow_up")["status"] == "pending":
+            current = "follow_up"
+    next_on = notes[0].get("next_on") if notes else None
+    due = date.fromisoformat(row["quote_due_on"]) if row.get("quote_due_on") else None
+    quote_done = next(s for s in steps if s["key"] == "quote")["status"] == "done"
+    is_open = row["status"] == "open"
+    return {**row, "notes": notes, "files": files, "steps": steps, "current_step": current,
+            "done_count": sum(s["status"] != "pending" for s in steps),
+            "next_follow_up": next_on,
+            "follow_up_due": bool(is_open and next_on and date.fromisoformat(next_on) <= today),
+            "quote_overdue": bool(is_open and due and not quote_done and due < today),
+            "party": (row.get("customers") or {}).get("company_name") or row.get("prospect_name", "")}
+
+
+def fetch(db, pid: str) -> dict:
+    rows = db.table("pursuits").select(SELECT).eq("id", pid).execute().data
+    if not rows:
+        raise HTTPException(404, "Enquiry not found")
+    return _shape(rows[0], today_ist(), _has_sheet(db, rows[0].get("quote_id")))
+
+
+def list_pursuits(db, status: str = "open", search: str = "", step: str = "") -> list[dict]:
+    q = db.table("pursuits").select(SELECT).order("received_on", desc=True)
+    if status and status != "all":
+        q = q.eq("status", status)
+    rows = q.limit(2000).execute().data
+    quote_ids = [r["quote_id"] for r in rows if r.get("quote_id")]
+    sheets = {r["quote_id"] for r in db.table("quote_pricing").select("quote_id").in_("quote_id", quote_ids).execute().data} \
+        if quote_ids else set()
+    today = today_ist()
+    out = []
+    for row in rows:
+        p = _shape(row, today, row.get("quote_id") in sheets)
+        if step and p["current_step"] != step:
+            continue
+        if search:
+            hay = " ".join([p["enq_no"], p["title"], p["party"], p["contact_name"], p["owner_name"], p["description"],
+                            (p.get("quotes") or {}).get("ref_no", "")]).lower()
+            if not all(w in hay for w in search.lower().split()):
+                continue
+        p["latest_note"] = p["notes"][0] if p["notes"] else None
+        p["file_count"] = len(p["files"])
+        del p["notes"], p["files"], p["requirements"]
+        out.append(p)
+    return out
+
+
+def options(db) -> dict:
+    customers = db.table("customers").select("id, company_name").order("company_name").execute().data
+    quotes = db.table("quotes").select("id, ref_no, status, quote_date, subtotal, currency, customer_id, customers(company_name)") \
+        .order("created_at", desc=True).limit(300).execute().data
+    return {"customers": customers,
+            "quotes": [{"id": q["id"], "ref_no": q["ref_no"], "status": q["status"], "quote_date": q["quote_date"],
+                        "subtotal": q["subtotal"], "currency": q.get("currency", "INR"), "customer_id": q["customer_id"],
+                        "customer": (q.get("customers") or {}).get("company_name", "")} for q in quotes],
+            "steps": [{"key": k, "name": n, "optional": o} for k, n, o in STEPS],
+            "checklist": checklist(db)}
+
+
+def _row(db, body: PursuitIn) -> dict:
+    customer_id = body.customer_id or None
+    if customer_id and not db.table("customers").select("id").eq("id", customer_id).execute().data:
+        raise HTTPException(422, "Customer not found")
+    if not customer_id and not body.prospect_name.strip():
+        raise HTTPException(422, "Pick the customer, or type the company name if they are new.")
+    if body.quote_due_on and body.quote_due_on < body.received_on:
+        raise HTTPException(422, "The quote due date is before the enquiry date.")
+    return {"title": body.title, "customer_id": customer_id,
+            "prospect_name": "" if customer_id else body.prospect_name.strip(),
+            "contact_name": body.contact_name.strip(), "contact_phone": body.contact_phone.strip(),
+            "contact_email": body.contact_email.strip(), "source": body.source,
+            "received_on": body.received_on.isoformat(),
+            "quote_due_on": body.quote_due_on.isoformat() if body.quote_due_on else None,
+            "owner_name": body.owner_name.strip(), "est_value": body.est_value, "currency": body.currency,
+            "description": body.description.strip()}
+
+
+def create(db, body: PursuitIn, user: CurrentUser) -> dict:
+    today = today_ist()
+    name = my_name(db, user)
+    row = _row(db, body)
+    row["owner_name"] = row["owner_name"] or name
+    row = db.table("pursuits").insert({
+        **row, "enq_no": _next_no(db, today), "created_by": user.id, "status": "open", "outcome_note": "",
+        "closed_on": None, "quote_id": None, "customer_po_id": None,
+        "requirements": [{"q": q, "a": ""} for q in checklist(db)],
+        "steps": {"enquiry": {"status": "done", "on": body.received_on.isoformat(), "by": name}},
+    }).execute().data[0]
+    return fetch(db, row["id"])
+
+
+def update(db, pid: str, body: PursuitIn) -> dict:
+    fetch(db, pid)
+    db.table("pursuits").update({**_row(db, body), "updated_at": _now()}).eq("id", pid).execute()
+    return fetch(db, pid)
+
+
+def _can_delete(p: dict, user: CurrentUser) -> bool:
+    return user.role == "admin" or p.get("created_by") == user.id
+
+
+def delete(db, pid: str, user: CurrentUser) -> None:
+    p = fetch(db, pid)
+    if not _can_delete(p, user):
+        raise HTTPException(403, "Only the person who added this enquiry or an admin can delete it.")
+    db.table("pursuits").delete().eq("id", pid).execute()
+    _remove_stored(db, [f["path"] for f in p["files"]])
+
+
+def _save_steps(db, pid: str, steps: dict, **extra) -> None:
+    db.table("pursuits").update({"steps": steps, "updated_at": _now(), **extra}).eq("id", pid).execute()
+
+
+def _raw_steps(db, pid: str) -> dict:
+    return dict(db.table("pursuits").select("steps").eq("id", pid).execute().data[0].get("steps") or {})
+
+
+def save_requirements(db, pid: str, body: RequirementsIn, user: CurrentUser) -> dict:
+    p = fetch(db, pid)
+    items = [{"q": i.q.strip(), "a": i.a.strip()} for i in body.items if i.q.strip()]
+    steps = _raw_steps(db, pid)
+    if body.done:
+        if not any(i["a"] for i in items):
+            raise HTTPException(422, "Answer at least one question before marking requirements gathered.")
+        steps["requirements"] = {"status": "done", "on": today_ist().isoformat(), "by": my_name(db, user)}
+    db.table("pursuits").update({"requirements": items, "steps": steps, "updated_at": _now()}).eq("id", p["id"]).execute()
+    return fetch(db, pid)
+
+
+def set_step(db, pid: str, key: str, body: StepIn, user: CurrentUser) -> dict:
+    p = fetch(db, pid)
+    if key not in MANUAL:
+        raise HTTPException(422, "That step is filled in by itself.")
+    if p["status"] in ("won", "lost") or (p["status"] == "dropped" and key != "go_no_go"):
+        raise HTTPException(422, "This enquiry is closed. Reopen it first.")
+    if key == "approval" and user.role != "admin":
+        raise HTTPException(403, "Only an admin can approve the price.")
+    if body.action == "skip" and key not in OPTIONAL:
+        raise HTTPException(422, "Only the concept drawing and follow-up steps can be skipped.")
+    steps = _raw_steps(db, pid)
+    extra = {}
+    if body.action == "reopen":
+        steps.pop(key, None)
+        if key == "go_no_go" and p["status"] == "dropped":
+            extra = {"status": "open", "closed_on": None, "outcome_note": ""}
+    else:
+        entry = {"status": "done" if body.action == "done" else "skipped", "on": today_ist().isoformat(),
+                 "by": my_name(db, user), "note": body.note.strip()}
+        if key == "go_no_go":
+            if body.go is None:
+                raise HTTPException(422, "Say whether we go ahead with this enquiry.")
+            entry["go"] = body.go
+            if not body.go:
+                if not body.note.strip():
+                    raise HTTPException(422, "Write why we are not going ahead.")
+                extra = {"status": "dropped", "closed_on": today_ist().isoformat(), "outcome_note": body.note.strip()}
+        steps[key] = entry
+    _save_steps(db, pid, steps, **extra)
+    return fetch(db, pid)
+
+
+def link_quote(db, pid: str, quote_id: str | None) -> dict:
+    p = fetch(db, pid)
+    if quote_id:
+        q = db.table("quotes").select("id, customer_id").eq("id", quote_id).execute().data
+        if not q:
+            raise HTTPException(422, "Quotation not found")
+        if p.get("customer_id") and q[0]["customer_id"] != p["customer_id"]:
+            raise HTTPException(422, "That quotation is for a different customer.")
+    db.table("pursuits").update({"quote_id": quote_id or None, "updated_at": _now()}).eq("id", pid).execute()
+    return fetch(db, pid)
+
+
+def set_outcome(db, pid: str, body: OutcomeIn, user: CurrentUser) -> dict:
+    p = fetch(db, pid)
+    if p["status"] != "open":
+        raise HTTPException(422, "This enquiry is already closed. Reopen it first.")
+    note = body.note.strip()
+    if body.result == "lost" and not note:
+        raise HTTPException(422, "Write why it was lost (price, delivery, went to a competitor…).")
+    today = today_ist()
+    extra = {"status": body.result, "closed_on": today.isoformat(), "outcome_note": note}
+    po_no = body.po_no.strip()
+    if body.result == "won" and po_no:
+        if not p.get("customer_id"):
+            raise HTTPException(422, "Add this company to the customer list and pick it on the enquiry before "
+                                     "recording its PO.")
+        saved = db.table("customer_pos").select("id, po_no").eq("customer_id", p["customer_id"]).execute().data
+        cpo = next((r["id"] for r in saved if " ".join(r["po_no"].lower().split()) == " ".join(po_no.lower().split())), None)
+        if not cpo:
+            cpo = db.table("customer_pos").insert({
+                "customer_id": p["customer_id"], "po_no": po_no,
+                "po_date": (body.po_date or today).isoformat(), "project_name": p["title"],
+                "quote_id": p.get("quote_id"), "amount": body.amount if body.amount is not None else p.get("est_value"),
+                "currency": p.get("currency", "INR"), "status": "received", "notes": f"From enquiry {p['enq_no']}",
+                "created_by": user.id}).execute().data[0]["id"]
+        extra["customer_po_id"] = cpo
+    db.table("pursuits").update({**extra, "updated_at": _now()}).eq("id", pid).execute()
+    return fetch(db, pid)
+
+
+def reopen(db, pid: str) -> dict:
+    p = fetch(db, pid)
+    if p["status"] == "open":
+        return p
+    steps = _raw_steps(db, pid)
+    if p["status"] == "dropped":
+        steps.pop("go_no_go", None)
+    db.table("pursuits").update({"status": "open", "closed_on": None, "outcome_note": "", "steps": steps,
+                                 "updated_at": _now()}).eq("id", pid).execute()
+    return fetch(db, pid)
+
+
+# ---- follow-ups -------------------------------------------------------------------------------
+
+def add_note(db, pid: str, body: PursuitNoteIn, user: CurrentUser) -> dict:
+    fetch(db, pid)
+    if body.next_on and body.next_on < body.noted_on:
+        raise HTTPException(422, "The next follow-up is before this one.")
+    db.table("pursuit_notes").insert({"pursuit_id": pid, "noted_on": body.noted_on.isoformat(), "text": body.text,
+                                      "next_on": body.next_on.isoformat() if body.next_on else None,
+                                      "author_name": my_name(db, user), "created_by": user.id}).execute()
+    db.table("pursuits").update({"updated_at": _now()}).eq("id", pid).execute()
+    return fetch(db, pid)
+
+
+def delete_note(db, pid: str, nid: str, user: CurrentUser) -> dict:
+    note = next((n for n in fetch(db, pid)["notes"] if n["id"] == nid), None)
+    if not note:
+        raise HTTPException(404, "Follow-up not found")
+    if user.role != "admin" and note.get("created_by") != user.id:
+        raise HTTPException(403, "Only the person who wrote it or an admin can delete it.")
+    db.table("pursuit_notes").delete().eq("id", nid).execute()
+    return fetch(db, pid)
+
+
+# ---- prices we already know ------------------------------------------------------------------
+
+def price_check(db, q: str) -> dict:
+    """Last prices paid on vendor POs and stock items matching every word of q (description or part no)."""
+    words = q.lower().split()
+    if not words:
+        return {"po_lines": [], "stock": []}
+
+    def hit(*texts) -> bool:
+        hay = " ".join(t or "" for t in texts).lower()
+        return all(w in hay for w in words)
+
+    pos = {p["id"]: p for p in db.table("purchase_orders").select(
+        "id, po_no, po_date, status, vendors(name)").neq("status", "cancelled").execute().data}
+    lines = [i for i in db.table("po_items").select("po_id, description, part_no, unit, qty, unit_price").execute().data
+             if i["po_id"] in pos and hit(i["description"], i["part_no"])]
+    lines.sort(key=lambda i: pos[i["po_id"]].get("po_date") or "", reverse=True)
+    po_lines = [{"description": i["description"], "part_no": i["part_no"], "unit": i["unit"], "qty": i["qty"],
+                 "unit_price": i["unit_price"], "po_no": pos[i["po_id"]]["po_no"], "po_date": pos[i["po_id"]].get("po_date"),
+                 "vendor": (pos[i["po_id"]].get("vendors") or {}).get("name", "")} for i in lines[:15]]
+    from app.services.inventory import on_hand  # local import: inventory imports many services
+    qty = on_hand(db)
+    stock = [{"code": s["code"], "name": s["name"], "part_no": s.get("part_no", ""), "unit": s["unit"],
+              "on_hand": float(qty.get(s["id"], 0))}
+             for s in db.table("stock_items").select("id, code, name, part_no, unit, active").execute().data
+             if s.get("active", True) and hit(s["code"], s["name"], s.get("part_no"))][:15]
+    return {"po_lines": po_lines, "stock": stock}
+
+
+# ---- files ------------------------------------------------------------------------------------
+
+def _remove_stored(db, paths: list[str]) -> None:
+    if paths:
+        try:
+            db.storage.from_(BUCKET).remove(paths)
+        except Exception:  # the record is gone; a leftover file in the private bucket harms nothing
+            pass
+
+
+def add_file(db, pid: str, name: str, content: bytes, content_type: str | None, user_id: str,
+             kind: str = "requirement") -> None:
+    fetch(db, pid)
+    if kind not in FILE_KINDS:
+        raise HTTPException(422, "Unknown file kind")
+    if not content:
+        raise HTTPException(400, f"{name or 'The file'} is empty.")
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(413, f"{name} is larger than 50 MB.")
+    clean = safe_name(name)
+    ctype = content_type_for(clean, content_type)
+    path = f"{pid}/{uuid.uuid4().hex}-{clean}"
+    db.storage.from_(BUCKET).upload(path, content, {"content-type": ctype, "upsert": "false"})
+    try:
+        db.table("pursuit_files").insert({"pursuit_id": pid, "kind": kind, "name": clean, "path": path,
+                                          "size": len(content), "content_type": ctype,
+                                          "uploaded_by": user_id}).execute()
+    except Exception:
+        _remove_stored(db, [path])
+        raise
+
+
+def _file(db, pid: str, fid: str) -> dict:
+    rows = db.table("pursuit_files").select("*").eq("id", fid).eq("pursuit_id", pid).execute().data
+    if not rows:
+        raise HTTPException(404, "File not found")
+    return rows[0]
+
+
+def read_file(db, pid: str, fid: str) -> tuple[dict, bytes]:
+    f = _file(db, pid, fid)
+    return f, db.storage.from_(BUCKET).download(f["path"])
+
+
+def delete_file(db, pid: str, fid: str, user: CurrentUser) -> None:
+    f = _file(db, pid, fid)
+    if user.role != "admin" and f.get("uploaded_by") != user.id:
+        raise HTTPException(403, "Only the person who added the file or an admin can delete it.")
+    db.table("pursuit_files").delete().eq("id", fid).execute()
+    _remove_stored(db, [f["path"]])
