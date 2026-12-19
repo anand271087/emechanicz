@@ -76,7 +76,7 @@ def _row(db, body: CustomerPoIn) -> dict:
     return {"customer_id": body.customer_id, "po_no": body.po_no,
             "po_date": body.po_date.isoformat() if body.po_date else None,
             "project_name": body.project_name.strip(), "description": body.description.strip(),
-            "quote_id": body.quote_id or None, "amount": body.amount, "currency": body.currency,
+            "quote_id": body.quote_id or None, "amount": body.amount, "quantity": body.quantity, "currency": body.currency,
             "status": body.status, "notes": body.notes.strip()}
 
 
@@ -92,6 +92,12 @@ def create(db, body: CustomerPoIn, user_id: str) -> dict:
         raise HTTPException(409, f"PO {body.po_no} from this customer is already saved")
     new = db.table("customer_pos").insert({**row, "created_by": user_id}).execute().data[0]
     return fetch(db, new["id"])
+
+
+def set_status(db, cid: str, status: str) -> dict:
+    fetch(db, cid)
+    db.table("customer_pos").update({"status": status}).eq("id", cid).execute()
+    return fetch(db, cid)
 
 
 def update(db, cid: str, body: CustomerPoIn) -> dict:

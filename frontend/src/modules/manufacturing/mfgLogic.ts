@@ -69,8 +69,15 @@ export interface MfgMaterial {
   name: string; grade: string; size: string;
   /** Older entries only: no longer asked for on the Materials page. */
   shape?: "plate" | "rod";
+  /** The machine whose list it is on (CNC boards, lathe bars); unset = both. */
+  machine?: Machine | null;
   /** The inventory lead's last count: quantity on hand, its unit, the day counted and who counted. */
   qty?: number | null; unit?: string; counted_on?: string | null; counted_by?: string;
+}
+
+/** The materials on one machine's list: its own and those kept for both. */
+export function forMachine<T extends Pick<MfgMaterial, "machine">>(list: T[], machine: Machine): T[] {
+  return list.filter((m) => !m.machine || m.machine === machine);
 }
 
 /** Days between counts of the materials on hand: the inventory lead updates them weekly. */

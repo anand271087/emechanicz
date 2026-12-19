@@ -4,6 +4,8 @@ import { Button, EmptyState, ErrorNote, Field, Input, Modal, PageHeader, Select,
 import { api, del, post, put, uploadFiles } from "../../lib/api";
 import { useLoad } from "../../lib/useLoad";
 import { guessItem, qtyText as stockQty, type StockOption } from "../inventory/invLogic";
+import { PhotoThumb } from "../inventory/ItemPhotos";
+import { optionPhoto } from "../inventory/photos";
 import StockPicker from "../inventory/StockPicker";
 import { dmy } from "../people/peopleLogic";
 import {
@@ -70,6 +72,17 @@ function Datasheets({ row }: { row: MaterialRequest }) {
         <button key={f.id} type="button" className="text-navy hover:underline"
           onClick={() => openDatasheet(row.id, f).catch((e) => toast((e as Error).message, "error"))}>📄 {f.name}</button>
       ))}
+    </div>
+  );
+}
+
+/** Which stock item the line is, and (while it is still open) how much the store has of it. */
+function StockNote({ stock, open }: { stock: NonNullable<MaterialRequest["stock"]>; open: boolean }) {
+  const label = `${stock.code ? `${stock.code} · ` : ""}${stock.name}`;
+  if (stock.issued) return <div className="mt-0.5 text-xs text-muted">Issued from stock: {label}</div>;
+  return (
+    <div className="mt-0.5 text-xs text-muted">
+      Stock item {label}{open && <> · <b className={stock.on_hand > 0 ? "text-sent" : "text-danger"}>{stockQty(stock.on_hand)} {stock.unit} in stock</b></>}
     </div>
   );
 }
@@ -148,9 +161,16 @@ function RequestList({ me, scope, version, onEdit, onChanged }:
                       <tr key={r.id} className="border-t border-line align-top">
                         <td className="px-3 py-2 tabular-nums text-muted">{r.line_no}</td>
                         <td className="px-3 py-2">
-                          <div className="font-medium text-ink">{r.item}</div>
-                          {details(r) && <div className="text-muted">{details(r)}</div>}
-                          <Datasheets row={r} />
+                          <div className="flex items-start gap-3">
+                            {r.stock && r.stock.images.length > 0 &&
+                              <PhotoThumb itemId={r.stock.id} name={r.stock.name} images={r.stock.images} path={optionPhoto} size="size-12" />}
+                            <div className="min-w-0">
+                              <div className="font-medium text-ink">{r.item}</div>
+                              {details(r) && <div className="text-muted">{details(r)}</div>}
+                              <Datasheets row={r} />
+                              {r.stock && <StockNote stock={r.stock} open={r.status === "to_procure" || r.status === "ordered"} />}
+                            </div>
+                          </div>
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{qtyText(Number(r.qty))} {r.unit}</td>
                         <td className="px-3 py-2">
@@ -499,7 +519,8 @@ function IssueDialog({ me, row, onClose, onSaved }: { me: MrMe; row: MaterialReq
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   if (loadError) return null;
-  const picked = itemId ?? (options ? guessItem(options, row.item, [row.part_no, row.size, row.grade, row.specification].join(" "))?.id ?? "" : "");
+  const linked = row.stock && options?.some((o) => o.id === row.stock!.id) ? row.stock.id : null;
+  const picked = itemId ?? linked ?? (options ? guessItem(options, row.item, [row.part_no, row.size, row.grade, row.specification].join(" "))?.id ?? "" : "");
   const item = options?.find((o) => o.id === picked);
   const q = Number(qty);
 

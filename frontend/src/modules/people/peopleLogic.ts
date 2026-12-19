@@ -3,6 +3,7 @@
 export interface Person {
   id: string;
   name: string;
+  employee_code: string;
   team: string;
   designation: string;
   phone: string;
@@ -10,6 +11,7 @@ export interface Person {
   address: string;
   dob: string | null;
   emergency_contact: string;
+  blood_group: string;
   joining_date: string | null;
   user_id: string | null;
   active: boolean;
@@ -19,22 +21,22 @@ export interface Person {
 export type PersonIn = Omit<Person, "id">;
 
 export const emptyPerson: PersonIn = {
-  name: "", team: "", designation: "", phone: "", email: "", address: "", dob: null, emergency_contact: "",
+  name: "", employee_code: "", team: "", designation: "", phone: "", email: "", address: "", dob: null, emergency_contact: "", blood_group: "",
   joining_date: null, user_id: null, active: true, notes: "",
 };
 
-export type PersonColumn = "name" | "team" | "designation" | "phone";
+export type PersonColumn = "employee_code" | "name" | "team" | "designation" | "phone";
 export type PersonFilters = Partial<Record<PersonColumn | "status", string>>;
 
 /** Search every text column, then per-column filters; status "active" / "left" / "" (all). */
 export function filterPeople<T extends PersonIn>(list: T[], search: string, filters: PersonFilters): T[] {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   return list.filter((p) => {
-    const hay = [p.name, p.team, p.designation, p.phone, p.email, p.address, p.emergency_contact].join(" ").toLowerCase();
+    const hay = [p.employee_code ?? "", p.name, p.team, p.designation, p.phone, p.email, p.address, p.emergency_contact].join(" ").toLowerCase();
     if (!words.every((w) => hay.includes(w))) return false;
     if (filters.status === "active" && !p.active) return false;
     if (filters.status === "left" && p.active) return false;
-    return (["name", "team", "designation", "phone"] as const).every((c) => {
+    return (["employee_code", "name", "team", "designation", "phone"] as const).every((c) => {
       const want = (filters[c] ?? "").trim().toLowerCase();
       return !want || (p[c] ?? "").toLowerCase().includes(want);
     });

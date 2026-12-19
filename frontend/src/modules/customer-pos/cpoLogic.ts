@@ -22,6 +22,7 @@ export interface CustomerPo {
   description: string;
   quote_id: string | null;
   amount: number | null;
+  quantity?: number | null;
   currency: Currency;
   status: CpoStatus;
   notes: string;
@@ -83,4 +84,21 @@ export async function openFile(cpoId: string, file: CpoFile): Promise<void> {
   if (tab) tab.location.href = url;
   else window.location.href = url;
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Quantity as written: whole numbers without decimals, Indian grouping. */
+export function formatQty(q: number): string {
+  return q.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+}
+
+export type CpoSort = "added" | "date_desc" | "date_asc";
+
+/** Orders the list: as added (newest first, the server's order) or by PO date; POs with no date go last. */
+export function sortCpos<T extends { po_date?: string | null }>(list: T[], sort: CpoSort): T[] {
+  if (sort === "added") return list;
+  const dir = sort === "date_desc" ? -1 : 1;
+  return [...list].sort((a, b) => {
+    if (!a.po_date || !b.po_date) return a.po_date ? -1 : b.po_date ? 1 : 0;
+    return a.po_date < b.po_date ? -dir : a.po_date > b.po_date ? dir : 0;
+  });
 }

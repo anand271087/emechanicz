@@ -19,6 +19,7 @@ export function CustomerPODialog({ cpo, initialFiles = [], onClose, onSaved }:
   const [form, setForm] = useState({
     customer_id: cpo?.customer_id ?? "", po_no: cpo?.po_no ?? guessPoNo(initialFiles), po_date: cpo?.po_date ?? todayIso(),
     project_name: cpo?.project_name ?? "", amount: cpo?.amount == null ? "" : String(cpo.amount),
+    quantity: cpo?.quantity == null ? "" : String(cpo.quantity),
     currency: (cpo?.currency ?? "INR") as Currency, status: (cpo?.status ?? "received") as CpoStatus,
     description: cpo?.description ?? "", notes: cpo?.notes ?? "",
   });
@@ -35,16 +36,18 @@ export function CustomerPODialog({ cpo, initialFiles = [], onClose, onSaved }:
 
   const big = tooBig(files);
   const amount = form.amount.trim() === "" ? null : Number(form.amount.replace(/,/g, ""));
+  const quantity = form.quantity.trim() === "" ? null : Number(form.quantity.replace(/,/g, ""));
   const problems = [
     ...(!form.customer_id ? ["pick the customer"] : []),
     ...(!form.po_no.trim() ? ["enter the customer's PO number"] : []),
     ...(amount !== null && (Number.isNaN(amount) || amount < 0) ? ["the PO value must be a number"] : []),
+    ...(quantity !== null && (Number.isNaN(quantity) || quantity < 0) ? ["the quantity must be a number"] : []),
   ];
 
   async function submit() {
     setBusy(true);
     setError("");
-    const body = { ...form, po_no: form.po_no.trim(), po_date: form.po_date || null, amount };
+    const body = { ...form, po_no: form.po_no.trim(), po_date: form.po_date || null, amount, quantity };
     try {
       let saved = cpo ? await put<CustomerPo>(`/api/v1/customer-pos/${cpo.id}`, body)
         : await post<CustomerPo>("/api/v1/customer-pos", body);
@@ -110,6 +113,9 @@ export function CustomerPODialog({ cpo, initialFiles = [], onClose, onSaved }:
               <Input id={id} inputMode="decimal" value={form.amount} onChange={set("amount")} placeholder="Before GST" />
             </div>
           )}
+        </Field>
+        <Field label="Quantity (optional)" hint="Total units ordered">
+          {(id) => <Input id={id} inputMode="decimal" value={form.quantity} onChange={set("quantity")} />}
         </Field>
         <Field label="Status">
           {(id) => (

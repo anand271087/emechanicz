@@ -8,25 +8,33 @@ import { MAX_IMAGE_MB, tooBigImage } from "./invLogic";
 
 /** The list's photo cell: the first photo (hover for a larger view, click to open them all), or a button to add one. */
 export function PhotoCell({ item, onChanged }: { item: StockItem; onChanged: () => void }) {
-  const first = item.images[0];
-  const { ref, url } = usePhoto(first ? `${base(item.id, first.id)}?thumb=true` : null, true);
+  if (!item.images.length) return <AddPhoto itemId={item.id} name={item.name} onChanged={onChanged} compact />;
+  return <PhotoThumb itemId={item.id} name={item.name} images={item.images} />;
+}
+
+/** A stock item's first photo as a small square: hover for a larger view, click to open all its photos. `path` picks
+ * the Inventory route (default) or the stock-options one open to every member. */
+export function PhotoThumb({ itemId, name, images, path = base, size = "size-10" }: {
+  itemId: string; name: string; images: Pick<ItemImage, "id" | "name">[]; path?: (itemId: string, img: string) => string; size?: string;
+}) {
+  const first = images[0];
+  const { ref, url } = usePhoto(first ? `${path(itemId, first.id)}?thumb=true` : null, true);
   const [hover, setHover] = useState<DOMRect | null>(null);
   const [open, setOpen] = useState(false);
-
-  if (!first) return <AddPhoto itemId={item.id} name={item.name} onChanged={onChanged} compact />;
+  if (!first) return null;
   return (
     <>
-      <button type="button" ref={(el) => { ref.current = el; }} aria-label={`Photos of ${item.name}`}
-        className="relative block size-10 overflow-hidden rounded-md border border-line bg-paper hover:border-navy focus-visible:border-navy"
+      <button type="button" ref={(el) => { ref.current = el; }} aria-label={`Photos of ${name}`}
+        className={`relative block ${size} shrink-0 overflow-hidden rounded-md border border-line bg-paper hover:border-navy focus-visible:border-navy`}
         onMouseEnter={(e) => setHover(e.currentTarget.getBoundingClientRect())} onMouseLeave={() => setHover(null)}
         onFocus={(e) => setHover(e.currentTarget.getBoundingClientRect())} onBlur={() => setHover(null)}
-        onClick={() => { setHover(null); setOpen(true); }}>
+        onClick={(e) => { e.stopPropagation(); setHover(null); setOpen(true); }}>
         {url ? <img src={url} alt="" className="size-full object-cover" /> : <span className="block size-full animate-pulse bg-line/60" />}
-        {item.images.length > 1 &&
-          <span className="absolute bottom-0 right-0 rounded-tl bg-navy/85 px-1 text-[10px] font-semibold leading-4 text-white">{item.images.length}</span>}
+        {images.length > 1 &&
+          <span className="absolute bottom-0 right-0 rounded-tl bg-navy/85 px-1 text-[10px] font-semibold leading-4 text-white">{images.length}</span>}
       </button>
-      {hover && url && createPortal(<HoverPreview url={url} at={hover} name={item.name} count={item.images.length} />, document.body)}
-      {open && <PhotoViewer item={item} images={item.images} onClose={() => setOpen(false)} />}
+      {hover && url && createPortal(<HoverPreview url={url} at={hover} name={name} count={images.length} />, document.body)}
+      {open && <PhotoViewer item={{ id: itemId, name }} images={images} path={path} onClose={() => setOpen(false)} />}
     </>
   );
 }

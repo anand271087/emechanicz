@@ -299,7 +299,8 @@ def save_materials(db, items: list, user: CurrentUser) -> list[dict]:
                     person = my_person(db, user)
                     by = person["name"] if person else creator_name(directory(db), user.id)
                 stock = {"qty": qty, "unit": unit, "counted_on": today_ist().isoformat(), "counted_by": by}
-        out.append({"name": m.name, "grade": m.grade, "size": m.size, **({"shape": m.shape} if m.shape else {}), **stock})
+        out.append({"name": m.name, "grade": m.grade, "size": m.size, **({"shape": m.shape} if m.shape else {}),
+                    **({"machine": m.machine} if m.machine else {}), **stock})
     _store_materials(db, out)
     return out
 

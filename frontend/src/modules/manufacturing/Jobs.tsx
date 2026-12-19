@@ -5,7 +5,7 @@ import { api, post, put, uploadFiles } from "../../lib/api";
 import { useLoad } from "../../lib/useLoad";
 import { dmy } from "../people/peopleLogic";
 import {
-  counts, deptOf, deptText, findMaterial, isMachine, JOB_LABELS, MAIN_FILE, mainFiles, WORK_LABELS, WORK_STYLES, JOB_STYLES, MACHINES, matches, MAX_FILE_MB, qtyText, SHAPES, sizeText, stockText, tooBig,
+  counts, deptOf, deptText, findMaterial, forMachine, isMachine, JOB_LABELS, MAIN_FILE, mainFiles, WORK_LABELS, WORK_STYLES, JOB_STYLES, MACHINES, matches, MAX_FILE_MB, qtyText, SHAPES, sizeText, stockText, tooBig,
   type Job, type Machine, type MfgMe, type Shape, type Team,
 } from "./mfgLogic";
 
@@ -176,7 +176,8 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<Form>) => setF({ ...f, ...patch });
   const q = Number(f.qty);
-  const stock = findMaterial(me.materials, f.material, f.grade);
+  const mats = forMachine(me.materials, machine);  // this machine's list only
+  const stock = findMaterial(mats, f.material, f.grade);
   const dept = deptOf(me.departments ?? {}, f.requester_name);
 
   function pickProject(id: string) {
@@ -262,24 +263,24 @@ export function JobDialog({ me, machine, job, onClose, onSaved }:
             <Field label="Board / material name">
               {(fid) => <Input id={fid} value={f.material} list="mfg-materials" placeholder="Pick from the list or type, e.g. Bakelite board"
                 onChange={(e) => {
-                  const hit = findMaterial(me.materials, e.target.value);
-                  const any = me.materials.find((m) => m.name.toLowerCase() === e.target.value.trim().toLowerCase());
+                  const hit = findMaterial(mats, e.target.value);
+                  const any = mats.find((m) => m.name.toLowerCase() === e.target.value.trim().toLowerCase());
                   set({ material: e.target.value, ...(any?.shape ? { shape: any.shape } : {}), ...(hit && !f.grade.trim() ? { grade: hit.grade } : {}) });
                 }} />}
             </Field>
             <Field label="Grade / part no">
               {(fid) => <Input id={fid} value={f.grade} list="mfg-grades" placeholder="e.g. 6061-T6, SS304"
                 onChange={(e) => {
-                  const hit = findMaterial(me.materials, f.material, e.target.value);
+                  const hit = findMaterial(mats, f.material, e.target.value);
                   set({ grade: e.target.value, ...(hit?.shape ? { shape: hit.shape } : {}) });
                 }} />}
             </Field>
           </div>
-          <datalist id="mfg-materials">{[...new Set(me.materials.map((m) => m.name))].map((n) => {
-            const grades = me.materials.filter((m) => m.name === n).map((m) => m.grade).filter(Boolean);
+          <datalist id="mfg-materials">{[...new Set(mats.map((m) => m.name))].map((n) => {
+            const grades = mats.filter((m) => m.name === n).map((m) => m.grade).filter(Boolean);
             return <option key={n} value={n}>{grades.join(", ")}</option>;
           })}</datalist>
-          <datalist id="mfg-grades">{me.materials.filter((m) => m.grade && (!f.material.trim() || m.name.toLowerCase() === f.material.trim().toLowerCase()))
+          <datalist id="mfg-grades">{mats.filter((m) => m.grade && (!f.material.trim() || m.name.toLowerCase() === f.material.trim().toLowerCase()))
             .map((m) => <option key={`${m.name}|${m.grade}`} value={m.grade}>{m.size ? `${m.name} · ${m.size}` : m.name}</option>)}</datalist>
           {stock && (stock.size || stockText(stock)) && (
             <p className="mt-1 text-xs text-muted">

@@ -102,6 +102,46 @@ def options(db) -> list[dict]:
                    for i in items), key=lambda i: _key(i["name"]))
 
 
+def request_stock(db, rows: list[dict]) -> dict[str, dict]:
+    """The stock item behind each material request line, by request id: the item it was issued from, else the one
+    whose part no or code is the line's part no, else the one with the line's name (case and spaces ignored). Only
+    exact matches, so a line never shows another part's photo. Each with its stock on hand and photos."""
+    if not rows:
+        return {}
+    items = db.table("stock_items").select("id, code, name, part_no, unit, active").execute().data
+    if not items:
+        return {}
+    by_id = {i["id"]: i for i in items}
+    by_part: dict[str, dict] = {}
+    by_name: dict[str, dict] = {}
+    for i in items:
+        if not i.get("active", True):
+            continue
+        for k in (i.get("part_no"), i.get("code")):
+            if k and _key(k):
+                by_part.setdefault(_key(k), i)
+        by_name.setdefault(_key(i["name"]), i)
+    issued = {m["material_request_id"]: m["item_id"] for m in
+              db.table("stock_moves").select("item_id, material_request_id").in_("material_request_id", [r["id"] for r in rows]).execute().data
+              if m.get("material_request_id") and m["item_id"] in by_id}
+    found = {}
+    for r in rows:
+        if r["id"] in issued:
+            found[r["id"]] = (by_id[issued[r["id"]]], True)
+            continue
+        hit = (by_part.get(_key(r.get("part_no") or "")) if _key(r.get("part_no") or "") else None) or by_name.get(_key(r.get("item") or ""))
+        if hit:
+            found[r["id"]] = (hit, False)
+    if not found:
+        return {}
+    ids = {i["id"] for i, _ in found.values()}
+    qty = on_hand(db, ids)
+    images = _images_by_item(db)
+    return {rid: {"id": i["id"], "code": i["code"], "name": i["name"], "unit": i["unit"], "on_hand": _f(qty.get(i["id"], Decimal(0))),
+                  "issued": was_issued, "images": [{"id": m["id"], "name": m["name"]} for m in images.get(i["id"], [])]}
+            for rid, (i, was_issued) in found.items()}
+
+
 def form_options(db) -> dict:
     """Open projects and active people for the issue / return form, and the categories in use."""
     projects = [{"id": p["id"], "title": p["title"], "customer": (p.get("customers") or {}).get("company_name", "")}

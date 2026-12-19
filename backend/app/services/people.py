@@ -13,13 +13,14 @@ from openpyxl.styles import Font, PatternFill
 from app.schemas.leave import PersonIn
 from app.services.vendor_import import _cell, _norm, _rows
 
-COLUMNS = [("Name", "name"), ("Team", "team"), ("Designation", "designation"), ("Phone", "phone"),
-           ("Email", "email"), ("Address", "address"), ("Date of birth", "dob"),
+COLUMNS = [("Name", "name"), ("Employee ID", "employee_code"), ("Team", "team"), ("Designation", "designation"), ("Phone", "phone"),
+           ("Email", "email"), ("Address", "address"), ("Date of birth", "dob"), ("Blood group", "blood_group"),
            ("Emergency contact", "emergency_contact"), ("Joining date", "joining_date"), ("Notes", "notes")]
-WIDTHS = [26, 16, 20, 16, 26, 44, 14, 30, 14, 24]
+WIDTHS = [26, 16, 16, 20, 16, 26, 44, 14, 11, 30, 14, 24]
 HEADINGS = {
     "name": ["name", "employeename", "personname", "fullname", "staffname", "resource", "resourcename"],
-    "team": ["team", "department", "dept"],
+    "employee_code": ["employeeid", "empid", "employeecode", "empcode", "employeeno", "empno", "staffid", "staffno"],
+    "team": ["team", "department", "dept", "group"],
     "designation": ["designation", "role", "title", "position"],
     "phone": ["phone", "mobile", "phoneno", "mobileno", "contactno", "contactnumber", "phonenumber"],
     "email": ["email", "emailid", "mail"],
@@ -28,6 +29,7 @@ HEADINGS = {
     "emergency_contact": ["emergencycontact", "emergencycontactnumber", "emergencyno", "emergencycontactno",
                           "emergencynumber", "emergency"],
     "joining_date": ["joiningdate", "dateofjoining", "doj", "joinedon", "joined"],
+    "blood_group": ["bloodgroup", "blood", "bg"],
     "notes": ["notes", "remarks"],
 }
 DATE_FIELDS = ("dob", "joining_date")
@@ -57,8 +59,8 @@ def _row(body: PersonIn) -> dict:
     d = body.model_dump()
     for f in DATE_FIELDS:
         d[f] = d[f].isoformat() if d[f] else None
-    for f in ("team", "designation", "phone", "email", "address", "emergency_contact", "notes"):
-        d[f] = d[f].strip()
+    for f in ("employee_code", "team", "designation", "phone", "email", "address", "blood_group", "emergency_contact", "notes"):
+        d[f] = " ".join(d[f].split()) if f in ("employee_code", "team", "blood_group") else d[f].strip()
     return d
 
 
@@ -141,7 +143,7 @@ def read_people(content: bytes, filename: str) -> tuple[list[dict], list[str]]:
                     problems.append(f"Row {n} ({name}): couldn't read {f.replace('_', ' ')} \"{_cell(v)}\"; left as it was")
                     del p[f]
             else:
-                p[f] = _cell(v)
+                p[f] = " ".join(_cell(v).split()) if f in ("employee_code", "team", "blood_group") else _cell(v)
         out.append(p)
     if not out:
         raise HTTPException(400, "No people found under the header row.")
@@ -199,8 +201,8 @@ def _dmy(iso: str | None) -> str:
 
 
 def template_xlsx() -> bytes:
-    return _sheet([["Sample Person", "Design", "Design Engineer", "9800000000", "sample@example.com",
-                    "12, 2nd Main, Bangalore 560016", "21-05-1995", "Parent: 9800000001", "01-06-2024",
+    return _sheet([["Sample Person", "ETS010624001", "Design", "Design Engineer", "9800000000", "sample@example.com",
+                    "12, 2nd Main, Bangalore 560016", "21-05-1995", "O+", "Parent: 9800000001", "01-06-2024",
                     "Delete this sample row"]])
 
 

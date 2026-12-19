@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import Response
 
 from app.deps import CurrentUser, get_current_user, get_db
-from app.schemas.customer_po import CustomerPoIn
+from app.schemas.customer_po import CustomerPoIn, CustomerPoStatusIn
 from app.services import customer_pos as svc
 
 router = APIRouter(prefix="/api/v1/customer-pos", tags=["customer POs"], dependencies=[Depends(get_current_user)])
@@ -26,6 +26,11 @@ def get(cid: str, db=Depends(get_db)):
 @router.put("/{cid}")
 def update(cid: str, body: CustomerPoIn, db=Depends(get_db)):
     return svc.update(db, cid, body)
+
+
+@router.patch("/{cid}/status")
+def set_status(cid: str, body: CustomerPoStatusIn, db=Depends(get_db)):
+    return svc.set_status(db, cid, body.status)
 
 
 @router.delete("/{cid}", status_code=204)

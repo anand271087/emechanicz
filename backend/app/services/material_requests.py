@@ -82,7 +82,9 @@ def list_requests(db, user: CurrentUser, scope: str = "mine", status: str = "", 
     elif status:
         rows = [r for r in rows if r["status"] == status]
     names = directory(db)
-    out = [_shape(r, names) for r in rows]
+    from app.services.inventory import request_stock  # inventory imports nothing from here; kept local all the same
+    stock = request_stock(db, rows)
+    out = [{**_shape(r, names), "stock": stock.get(r["id"])} for r in rows]
     # Open lines first, urgent and earliest-needed first; then the rest, newest first.
     rank = {"to_procure": 0, "ordered": 1, "received": 2, "cancelled": 3}
     # Lines of one request stay together, in their serial order.

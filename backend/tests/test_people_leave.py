@@ -58,7 +58,8 @@ def test_parse_date_forms():
 def test_import_template_export_round_trip_and_overwrite():
     c, db = make_client(role="admin")
     t = load_workbook(io.BytesIO(c.get(f"{P}/template.xlsx").content)).active
-    assert [x.value for x in t[1]][:3] == ["Name", "Team", "Designation"]
+    assert [x.value for x in t[1]][:4] == ["Name", "Employee ID", "Team", "Designation"]
+    assert "Blood group" in [x.value for x in t[1]]
 
     sheet = xlsx([["Employee name", "Dept", "Mobile", "DOB", "Date of joining", "Emergency contact number"],
                   ["Ravi Kumar", "Design", 9800000000, datetime(1995, 5, 21), "01-06-2024", "Father 9800000001"],
@@ -80,6 +81,26 @@ def test_import_template_export_round_trip_and_overwrite():
     ravi = next(p for p in db.tables["people"] if p["name"] == "Ravi Kumar")
     assert ravi["team"] == "" and ravi["phone"] == "" and ravi["dob"] == "1995-05-21"
     assert c.post(f"{P}/import", files={"file": ("p.pdf", b"x")}).status_code == 400
+
+
+def test_import_reads_the_hr_employee_list():
+    c, db = make_client(role="admin")
+    sheet = xlsx([["SL NO", "NAME", "EMPLOYEE ID", "DATE OF JOINING", "ADDRESS", "CONTACT NUMBER", "BLOOD GROUP", "GROUP", "E-MAIL ID"],
+                  [1, "Rajkumar P", "ETS010113001", datetime(2013, 1, 1), "Thippasandra, Bangalore 560075", 9844561185, "O+", "Assembly",
+                   "raj@example.com"],
+                  [2, "Shiva Surya", " ETS091023019 ", datetime(2023, 10, 9), "", 7899821592, "O+", "CNC ", ""]])
+    r = c.post(f"{P}/import", files={"file": ("staff.xlsx", sheet)}, data={"mode": "merge"}).json()
+    assert r["added"] == ["Rajkumar P", "Shiva Surya"] and r["problems"] == []
+    raj, shiva = sorted(db.tables["people"], key=lambda p: p["name"])
+    assert (raj["employee_code"], raj["blood_group"], raj["team"], raj["phone"], raj["email"], raj["joining_date"]) == \
+        ("ETS010113001", "O+", "Assembly", "9844561185", "raj@example.com", "2013-01-01")
+    assert (shiva["employee_code"], shiva["team"]) == ("ETS091023019", "CNC")
+    # Both fields go back out in the export and can be edited on the record.
+    back = load_workbook(io.BytesIO(c.get(f"{P}/export.xlsx").content)).active
+    head = [x.value for x in back[1]]
+    assert back[2][head.index("Employee ID")].value == "ETS010113001" and back[2][head.index("Blood group")].value == "O+"
+    saved = c.put(f"{P}/{raj['id']}", json={"name": "Rajkumar P", "employee_code": " ETS010113001 ", "blood_group": "B+"}).json()
+    assert (saved["employee_code"], saved["blood_group"]) == ("ETS010113001", "B+")
 
 
 # ---- leave ------------------------------------------------------------------------------------

@@ -9,6 +9,7 @@ LEAVE_TYPES = ("family_emergency", "sick", "casual", "others")
 
 class PersonIn(BaseModel):
     name: str
+    employee_code: str = Field("", max_length=40)  # e.g. ETS010113001
     team: str = ""
     designation: str = ""
     phone: str = ""
@@ -16,6 +17,7 @@ class PersonIn(BaseModel):
     address: str = ""
     dob: date | None = None
     emergency_contact: str = ""
+    blood_group: str = Field("", max_length=10)
     joining_date: date | None = None
     user_id: str | None = None
     active: bool = True

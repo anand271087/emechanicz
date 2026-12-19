@@ -91,3 +91,22 @@ def test_unknown_customer_and_safe_names():
     assert safe_name("C:\\Users\\me\\PO #12/34 – final.pdf") == "34 _ final.pdf"
     assert safe_name("../../etc/passwd") == "passwd"
     assert safe_name("") == "file"
+
+
+def test_quantity_is_saved_and_must_not_be_negative():
+    c, _, cust = setup()
+    cpo = new(c, cust, quantity=12)
+    assert cpo["quantity"] == 12
+    assert new(c, cust, po_no="4500099999")["quantity"] is None
+    r = c.post("/api/v1/customer-pos", json={"customer_id": cust, "po_no": "X1", "quantity": -1})
+    assert r.status_code == 422
+
+
+def test_status_can_be_changed_from_the_list():
+    c, _, cust = setup()
+    cpo = new(c, cust)
+    r = c.patch(f"/api/v1/customer-pos/{cpo['id']}/status", json={"status": "on_hold"})
+    assert r.status_code == 200 and r.json()["status"] == "on_hold"
+    assert r.json()["po_no"] == "4500012345"
+    assert c.patch(f"/api/v1/customer-pos/{cpo['id']}/status", json={"status": "lost"}).status_code == 422
+    assert c.patch("/api/v1/customer-pos/nope/status", json={"status": "closed"}).status_code == 404

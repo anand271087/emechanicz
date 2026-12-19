@@ -10,7 +10,7 @@ import { PoStatusBadge } from "../purchase-orders/POList";
 import type { PurchaseOrder } from "../purchase-orders/poLogic";
 import { CustomerPODialog } from "./CustomerPODialog";
 import { CpoStatusBadge } from "./CustomerPOList";
-import { fileKind, formatSize, KIND_STYLES, openFile, tooBig, type CustomerPo } from "./cpoLogic";
+import { formatQty, fileKind, formatSize, KIND_STYLES, openFile, tooBig, type CustomerPo } from "./cpoLogic";
 import { DOWNLOAD_ICON, FileDrop } from "./FileDrop";
 
 export default function CustomerPOView() {
@@ -108,6 +108,7 @@ export default function CustomerPOView() {
             <dt className="text-muted">PO no</dt><dd>{cpo.po_no}</dd>
             <dt className="text-muted">PO date</dt><dd>{cpo.po_date ? formatDate(cpo.po_date) : "—"}</dd>
             <dt className="text-muted">Project</dt><dd>{cpo.project_name || "—"}</dd>
+            <dt className="text-muted">Quantity</dt><dd>{cpo.quantity == null ? "—" : formatQty(cpo.quantity)}</dd>
             <dt className="text-muted">PO value</dt><dd>{cpo.amount == null ? "—" : formatMoney(cpo.amount, cpo.currency)}</dd>
             {cpo.purchase_count > 0 && (<>
               <dt className="text-muted">Bought</dt>

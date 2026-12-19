@@ -123,21 +123,21 @@ export default function People() {
           action={<Button onClick={() => setEditing("new")}>Add person</Button>} />
       ) : data && (
         <div className="max-h-[calc(100dvh-14rem)] overflow-auto rounded-lg border border-line bg-white">
-          <table className="w-full min-w-[52rem] table-fixed text-left text-sm">
+          <table className="w-full min-w-[60rem] table-fixed text-left text-sm">
             <colgroup>
-              <col className="w-[4%]" /><col className="w-[22%]" /><col className="w-[14%]" /><col className="w-[16%]" />
-              <col className="w-[13%]" /><col className="w-[11%]" /><col className="w-[11%]" /><col className="w-[9%]" />
+              <col className="w-[4%]" /><col className="w-[12%]" /><col className="w-[19%]" /><col className="w-[12%]" /><col className="w-[14%]" />
+              <col className="w-[11%]" /><col className="w-[9%]" /><col className="w-[10%]" /><col className="w-[9%]" />
             </colgroup>
             <thead className="sticky top-0 z-10 bg-fixture-soft text-navy shadow-[0_1px_0_var(--color-line)]">
               <tr>
-                {["#", "Name", "Team", "Designation", "Phone", "Joined", "Login"].map((h) => (
+                {["#", "Employee ID", "Name", "Team", "Designation", "Phone", "Joined", "Login"].map((h) => (
                   <th key={h} className="px-2 pb-1 pt-2.5 font-semibold">{h}</th>
                 ))}
                 <th className="px-2 pb-1 pt-2.5"><span className="sr-only">Actions</span></th>
               </tr>
               <tr>
                 <th />
-                {(["name", "team", "designation", "phone"] as const).map((col) => (
+                {(["employee_code", "name", "team", "designation", "phone"] as const).map((col) => (
                   <th key={col} className="px-1 pb-2 font-normal">
                     <input type="search" placeholder="Filter" aria-label={`Filter ${col}`} value={filters[col] ?? ""}
                       onChange={(e) => setFilters({ ...filters, [col]: e.target.value })} className={FILTER} />
@@ -151,7 +151,7 @@ export default function People() {
                 <PersonRow key={p.id} n={i + 1} person={p} login={loginName(p.user_id)} onSaved={replace}
                   onMore={() => setEditing(p)} onDelete={() => remove(p)} />
               ))}
-              {shown.length === 0 && <tr><td colSpan={8} className="px-4 py-6 text-center text-muted">Nobody matches these filters.</td></tr>}
+              {shown.length === 0 && <tr><td colSpan={9} className="px-4 py-6 text-center text-muted">Nobody matches these filters.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -192,7 +192,7 @@ function PersonRow({ n, person, login, onSaved, onMore, onDelete }:
     }
   }
 
-  const text = (k: "name" | "team" | "designation" | "phone", label: string, extra = "") => (
+  const text = (k: "employee_code" | "name" | "team" | "designation" | "phone", label: string, extra = "") => (
     <input aria-label={`${label}, ${person.name}`} value={draft[k]} className={`${CELL} ${extra}`}
       list={k === "team" ? "people-teams" : undefined}
       onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} onBlur={() => save(draft)}
@@ -202,6 +202,7 @@ function PersonRow({ n, person, login, onSaved, onMore, onDelete }:
   return (
     <tr className={`align-top hover:bg-paper/60 ${person.active ? "" : "opacity-60"}`}>
       <td className="px-2 py-3 text-muted">{n}</td>
+      <td className="px-1 py-1.5">{text("employee_code", "Employee ID", "font-mono text-xs")}</td>
       <td className="px-1 py-1.5">{text("name", "Name", "font-semibold")}</td>
       <td className="px-1 py-1.5">{text("team", "Team")}</td>
       <td className="px-1 py-1.5">{text("designation", "Designation")}</td>
@@ -244,6 +245,9 @@ function PersonDialog({ person, users, people, onClose, onSaved }:
     <Modal open onClose={onClose} title={person ? `Edit ${person.name}` : "Add person"}>
       <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="grid gap-3 sm:grid-cols-2">
         <Field label="Name" className="sm:col-span-2">{(id) => <Input id={id} required value={form.name} onChange={set("name")} autoFocus />}</Field>
+        <Field label="Employee ID">{(id) => <Input id={id} value={form.employee_code} placeholder="e.g. ETS010113001" onChange={set("employee_code")} />}</Field>
+        <Field label="Blood group">{(id) => <Input id={id} value={form.blood_group} list="blood-groups" onChange={set("blood_group")} />}</Field>
+        <datalist id="blood-groups">{["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((b) => <option key={b} value={b} />)}</datalist>
         <Field label="Team">{(id) => <Input id={id} list="people-teams" value={form.team} onChange={set("team")} />}</Field>
         <Field label="Designation">{(id) => <Input id={id} value={form.designation} onChange={set("designation")} />}</Field>
         <Field label="Phone">{(id) => <Input id={id} type="tel" value={form.phone} onChange={set("phone")} />}</Field>

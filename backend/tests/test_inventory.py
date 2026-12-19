@@ -265,3 +265,27 @@ def test_stock_options_carry_photos_for_any_member():
     r = c.get(f"/api/v1/stock-options/{it['id']}/images/{img['id']}", params={"thumb": True})
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
     assert c.get(f"/api/v1/stock-options/{it['id']}/images/nope").status_code == 404
+
+
+def test_material_request_lines_show_their_stock_item_and_photos():
+    c, db = make_client(role="admin", user_id="u9")
+    db.tables["people"].append({"id": "p1", "name": "Ravi", "user_id": "u9"})
+    relay = item(c, "Relay 24V", code="ELE-01", part_no="G2R-1 / Omron")
+    bolt = item(c, "M6 bolt", code="FAS-01")
+    item(c, "Old relay", part_no="G2R-1 / Omron", active=False)  # inactive items are never matched
+    c.post(f"{I}/moves", json={"item_id": relay["id"], "kind": "in", "qty": 6, "on_date": "2026-12-09"})
+    img = c.post(f"{I}/items/{relay['id']}/images", files=[("files", ("relay.png", _png()))]).json()["images"][0]
+    base = {"requested_by": "u9", "person_id": "p1", "qty": 1, "unit": "Nos", "status": "to_procure", "urgent": False}
+    db.tables["material_requests"] += [
+        {**base, "id": "m1", "item": "24 V relay", "part_no": " g2r-1 / OMRON"},  # part no, case and spaces ignored
+        {**base, "id": "m2", "item": "m6  BOLT"},                               # same name
+        {**base, "id": "m3", "item": "Bolt, M6", "part_no": "fas-01"},            # our item code typed as the part no
+        {**base, "id": "m4", "item": "Relay"},                                    # close is not enough
+        {**base, "id": "m5", "item": "Something else", "status": "to_procure"}]
+    c.post(f"{I}/moves", json={"item_id": bolt["id"], "kind": "in", "qty": 3, "on_date": "2026-12-09"})
+    assert c.post(f"{I}/requests/m5/issue", json={"item_id": bolt["id"], "qty": 1}).status_code == 200  # issued: that item
+    got = {r["id"]: r["stock"] for r in c.get("/api/v1/material-requests", params={"scope": "all"}).json()}
+    assert got["m1"] == {"id": relay["id"], "code": "ELE-01", "name": "Relay 24V", "unit": "Nos", "on_hand": 6, "issued": False,
+                         "images": [{"id": img["id"], "name": "relay.png"}]}
+    assert got["m2"]["id"] == bolt["id"] and got["m3"]["id"] == bolt["id"] and got["m4"] is None
+    assert got["m5"]["id"] == bolt["id"] and got["m5"]["issued"] is True

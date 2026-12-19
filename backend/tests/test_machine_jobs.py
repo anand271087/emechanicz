@@ -338,3 +338,15 @@ def test_inventory_lead_counts_materials_weekly():
     got = client.put(f"{M}/materials", json=lst2).json()
     assert (got[0]["qty"], got[0]["counted_on"]) == (9, TODAY.isoformat()) and got[0]["counted_by"] != "Ravi"
     assert client.put(f"{M}/materials", json={"materials": [{"name": "X", "qty": -1}]}).status_code == 422
+
+
+def test_materials_are_kept_per_machine():
+    client, db = make_client(role="user", modules=["manufacturing"], user_id="u9")
+    seed(db)
+    lst = {"materials": [{"name": "ESD - BLACK 8MM", "grade": "MATTE FINISH", "size": "1020 × 1220 mm", "machine": "cnc"},
+                         {"name": "Derlin white", "size": "5, 6, 10, 12 mm", "machine": "lathe", "qty": 4, "unit": "Bars"},
+                         {"name": "Aluminium plate"}]}
+    saved = client.put(f"{M}/materials", json=lst).json()
+    assert [m.get("machine") for m in saved] == ["cnc", "lathe", None]
+    assert client.get(f"{M}/me").json()["materials"][1]["machine"] == "lathe"
+    assert client.put(f"{M}/materials", json={"materials": [{"name": "X", "machine": "mill"}]}).status_code == 422

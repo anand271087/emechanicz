@@ -6,6 +6,10 @@ from pydantic import BaseModel, Field, field_validator
 CustomerPoStatus = Literal["received", "in_progress", "on_hold", "cancelled", "closed"]
 
 
+class CustomerPoStatusIn(BaseModel):
+    status: CustomerPoStatus
+
+
 class CustomerPoIn(BaseModel):
     customer_id: str
     po_no: str
@@ -14,6 +18,7 @@ class CustomerPoIn(BaseModel):
     description: str = ""
     quote_id: str | None = None
     amount: float | None = Field(None, ge=0)
+    quantity: float | None = Field(None, ge=0)
     currency: Literal["INR", "USD"] = "INR"
     status: CustomerPoStatus = "received"
     notes: str = ""

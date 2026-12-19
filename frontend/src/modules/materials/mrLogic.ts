@@ -20,6 +20,8 @@ export interface MaterialRequest {
   qty: number; unit: string; needed_by: string | null; urgent: boolean; notes: string;
   status: MrStatus; status_note: string; status_on: string | null; handled_by_name: string;
   po_id: string | null; po_no: string; vendor: string; late: boolean; created_at: string;
+  /** The stock item behind the line (issued from it, or the same part no / code / name), with stock on hand and photos. */
+  stock?: { id: string; code: string; name: string; unit: string; on_hand: number; issued: boolean; images: { id: string; name: string }[] } | null;
 }
 
 export interface MrMe {
