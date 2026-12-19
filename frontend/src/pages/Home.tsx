@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { canOpen, MODULES, type CrmModule } from "../modules/registry";
@@ -50,6 +51,40 @@ const ICONS = ["/my-work", "/customers", "/material-requests", "/customer-pos", 
 const EXTRA_LINKS: Record<string, string> = { "/projects?view=resources": "Who's on what", "/projects?view=day": "Day view", "/delivery-challans/new?direction=inward": "New inward DC", "/purchase-orders/new?step=quote": "Upload vendor quote",
   "/purchase-orders/import": "Upload old POs" };
 
+/** The "+" icon: a small menu to add a new customer or vendor, without opening their lists first. */
+function AddMenu({ items }: { items: { path: string; label: string }[] }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
+  }, [open]);
+  return (
+    <div ref={box} className="relative">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} title="Add a new customer or vendor"
+        className="group flex w-[4.25rem] flex-col items-center gap-1 rounded-xl py-1 text-center">
+        <span className={`grid size-11 place-items-center rounded-full border shadow-sm transition ${open ? "border-navy bg-navy text-white"
+          : "border-line bg-white text-navy group-hover:border-navy group-hover:bg-navy group-hover:text-white"}`}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-5" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        </span>
+        <span className="text-[11px] font-medium leading-tight text-muted group-hover:text-navy">Add new</span>
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-lg border border-line bg-white py-1 shadow-lg">
+          {items.map((i) => (
+            <Link key={i.path} role="menuitem" to={i.path} className="block px-4 py-2 text-sm font-medium text-navy hover:bg-paper">{i.label}</Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Landing page after sign-in: large module cards plus quick icons, showing only what this member may open. */
 export default function Home() {
   const { session, isAdmin, modules } = useAuth();
@@ -58,6 +93,8 @@ export default function Home() {
   const allowed = (m: CrmModule | undefined): m is CrmModule => !!m && canOpen(m, isAdmin, modules);
   const cards = CARDS.filter((c) => allowed(find(c.path)));
   const icons = ICONS.map(find).filter(allowed);
+  const adds = [{ path: "/customers", label: "New customer" }, { path: "/vendors", label: "New vendor" }]
+    .filter((a) => allowed(find(a.path))).map((a) => ({ ...a, path: `${a.path}?new=1` }));
 
   return (
     <div>
@@ -68,8 +105,9 @@ export default function Home() {
           </h1>
           <p className="mt-1 text-muted">What are we working on today?</p>
         </div>
-        {icons.length > 0 && (
-          <nav aria-label="Quick links" className="flex gap-1 sm:gap-2">
+        {(icons.length > 0 || adds.length > 0) && (
+          <nav aria-label="Quick links" className="flex flex-wrap gap-1 sm:gap-2">
+            {adds.length > 0 && <AddMenu items={adds} />}
             {icons.map((m) => (
               <Link key={m.path} to={m.path} title={m.ready ? m.label : `${m.label} (coming soon)`}
                 className="group flex w-[4.25rem] flex-col items-center gap-1 rounded-xl py-1 text-center">

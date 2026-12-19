@@ -12,7 +12,7 @@ const MOBILE_TABS = 4;
 
 export default function Layout() {
   const { email, isAdmin, modules: granted } = useAuth();
-  const modules = MODULES.filter((m) => canOpen(m, isAdmin, granted));
+  const modules = MODULES.filter((m) => !m.hideInNav && canOpen(m, isAdmin, granted));
   const tabs = [{ path: "/", label: "Home", icon: HOME_ICON },
     ...modules.filter((m) => m.ready && m.group !== "Admin").slice(0, MOBILE_TABS)];
 

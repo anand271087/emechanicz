@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Button, EmptyState, ErrorNote, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, useToast } from "../../components/ui";
 import { api, del, downloadFile, post, put } from "../../lib/api";
 import { DOWNLOAD_ICON } from "../customer-pos/FileDrop";
@@ -11,7 +12,13 @@ import {
 export default function Vendors() {
   const toast = useToast();
   const [search, setSearch] = useState("");
-  const [editing, setEditing] = useState<Vendor | "new" | null>(null);
+  const [params, setParams] = useSearchParams();
+  // ?new=1 (from the home screen's "+" menu) opens the Add vendor form straight away.
+  const [editing, setEditingState] = useState<Vendor | "new" | null>(params.get("new") ? "new" : null);
+  const setEditing = (v: Vendor | "new" | null) => {
+    setEditingState(v);
+    if (!v && params.get("new")) setParams({}, { replace: true });
+  };
   const [exporting, setExporting] = useState(false);
   const { data, error, loading } = useLoad(() => api<Vendor[]>("/api/v1/vendors"), []);
   const [rows, setRows] = useState<Vendor[]>([]);

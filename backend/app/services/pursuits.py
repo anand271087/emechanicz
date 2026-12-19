@@ -1,7 +1,7 @@
 """Pursuit (presales, "New Requirement"): customer enquiries taken from the enquiry through requirement
 gathering to the quotation.
 
-Steps are stored per enquiry as {key: {status, on, by, note}}; a missing key is pending. Quotation submitted
+Steps are stored per enquiry as {key: {status, on, by, note}}; a missing key is pending. Quotation generated
 also completes itself once the linked quotation is sent. Lost / not pursued is set from the Status field; the
 older won / outcome endpoint stays (a won enquiry with a PO number becomes a customer PO).
 """
@@ -31,7 +31,7 @@ SELECT = ("*, customers(id, company_name, state), quotes(id, ref_no, status, quo
 STEPS = [
     ("enquiry", "Enquiry received", False),
     ("requirements", "Requirements gathered", False),
-    ("quote", "Quotation submitted", False),
+    ("quote", "Quotation generated", False),
 ]
 STEP_KEYS = [k for k, _, _ in STEPS]
 MANUAL = {"requirements", "quote"}
@@ -376,6 +376,27 @@ def set_step(db, pid: str, key: str, body: StepIn, user: CurrentUser) -> dict:
     else:
         steps[key] = {"status": "done", "on": today_ist().isoformat(), "by": my_name(db, user), "note": body.note.strip()}
     _save_steps(db, pid, steps)
+    return fetch(db, pid)
+
+
+def generate_quote(db, pid: str, user: CurrentUser) -> dict:
+    """The "Generate quotation" button: once requirements are gathered, the enquiry's draft quotation is made
+    (or the linked one kept) and the quotation step is marked done."""
+    p = fetch(db, pid)
+    if p["status"] != "open":
+        raise HTTPException(422, "This enquiry is closed. Set its status back to Quotation to be given first.")
+    if next(s for s in p["steps"] if s["key"] == "requirements")["status"] != "done":
+        raise HTTPException(422, "Tick Requirements gathered first.")
+    if not p.get("quote_id"):
+        if not p.get("customer_id"):
+            raise HTTPException(422, "Add this company to the Customer list first (Edit the enquiry and pick or add the customer).")
+        _ensure_quote(db, pid, user.id)
+    steps = _raw_steps(db, pid)
+    if not steps.get("quote"):
+        q = db.table("pursuits").select("quotes(ref_no)").eq("id", pid).execute().data[0].get("quotes") or {}
+        steps["quote"] = {"status": "done", "on": today_ist().isoformat(), "by": my_name(db, user),
+                          "note": q.get("ref_no", "")}
+        _save_steps(db, pid, steps)
     return fetch(db, pid)
 
 

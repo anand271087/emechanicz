@@ -74,6 +74,11 @@ def step(pid: str, key: str, body: StepIn, db=Depends(get_db), user: CurrentUser
     return svc.set_step(db, pid, key, body, user)
 
 
+@router.post("/{pid}/generate-quote")
+def generate_quote(pid: str, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    return svc.generate_quote(db, pid, user)
+
+
 @router.put("/{pid}/quote")
 def link_quote(pid: str, body: QuoteLinkIn, db=Depends(get_db)):
     return svc.link_quote(db, pid, body.quote_id)

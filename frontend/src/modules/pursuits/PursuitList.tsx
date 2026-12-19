@@ -6,6 +6,7 @@ import { useAuth } from "../../lib/auth";
 import { formatDate, formatMoney } from "../../lib/inr";
 import { useLoad } from "../../lib/useLoad";
 import ChecklistDialog from "./ChecklistDialog";
+import FollowUpLight from "./FollowUpLight";
 import StatusSelect from "./StatusSelect";
 import {
   ENQUIRY_TYPE_LABELS, pipeline, stepOf, standing, STATUS_LABELS, STATUS_STYLES, STEP_SHORT, type Pursuit, type PursuitStatus, type StepKey,
@@ -34,7 +35,11 @@ export function StepDots({ p }: { p: Pursuit }) {
 
 function NextFollowUp({ p }: { p: Pursuit }) {
   if (!p.next_follow_up || p.status !== "open") return <span className="text-muted">—</span>;
-  return <span className={p.follow_up_due ? "font-semibold text-danger" : ""}>{formatDate(p.next_follow_up)}{p.follow_up_due ? " · due" : ""}</span>;
+  return (
+    <span className={`inline-flex items-center gap-2 ${p.follow_up_due ? "font-semibold text-danger" : ""}`}>
+      <FollowUpLight p={p} />{formatDate(p.next_follow_up)}{p.follow_up_due ? " · due" : ""}
+    </span>
+  );
 }
 
 /** "to_quote" is open enquiries whose quote is not submitted yet (filtered here, fetched as open). */
@@ -154,7 +159,7 @@ export default function PursuitList() {
               <li key={p.id}>
                 <Link to={`/pursuits/${p.id}`} className="block space-y-1.5 px-4 py-3 active:bg-paper">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-navy">{p.title}</span>
+                    <span className="flex items-center gap-2 font-semibold text-navy"><FollowUpLight p={p} />{p.title}</span>
                     {p.status !== "open" && <PursuitBadge status={p.status} />}
                   </div>
                   <p className="text-sm font-medium">{p.party} <span className="font-normal text-muted">· {p.enq_no}</span></p>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Button, EmptyState, ErrorNote, Input, Modal, PageHeader, Spinner, useToast } from "../../components/ui";
 import { api, del } from "../../lib/api";
 import { contactsOf, type Customer } from "../../lib/types";
@@ -8,7 +9,13 @@ import CustomerForm from "./CustomerForm";
 export default function Customers() {
   const toast = useToast();
   const [search, setSearch] = useState("");
-  const [editing, setEditing] = useState<Customer | "new" | null>(null);
+  const [params, setParams] = useSearchParams();
+  // ?new=1 (from the home screen's "+" menu) opens the Add customer form straight away.
+  const [editing, setEditingState] = useState<Customer | "new" | null>(params.get("new") ? "new" : null);
+  const setEditing = (v: Customer | "new" | null) => {
+    setEditingState(v);
+    if (!v && params.get("new")) setParams({}, { replace: true });
+  };
   const { data, error, loading, reload } = useLoad(() => api<Customer[]>("/api/v1/customers"), []);
 
   const s = search.toLowerCase();

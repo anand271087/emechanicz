@@ -118,7 +118,7 @@ export const STEP_ORDER = Object.keys(STEP_SHORT) as StepKey[];
 export const STEP_HINT: Record<StepKey, string> = {
   enquiry: "Record the enquiry.",
   requirements: "Answer the requirement questions below, then mark the requirements gathered.",
-  quote: "Prepare the quotation with its costing sheet and send it. This step completes itself when the quotation is marked sent.",
+  quote: "Generate the quotation (top right, once requirements are gathered), then price it on its costing sheet.",
 };
 
 /** Status in words: an open enquiry is "Quotation to be given" until its quote is submitted. */

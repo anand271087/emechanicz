@@ -20,6 +20,12 @@
   /* Project stage cells: completed in blue, the current stage in green (white text on both). */
   --color-stage-done: #1d4ed8;
   --color-stage-now: #15803d;
+
+  /* The follow-up traffic light blinks red until someone follows up. */
+  --animate-blink: blink 1s ease-in-out infinite;
+  @keyframes blink {
+    50% { opacity: 0.15; }
+  }
 }
 
 @layer base {

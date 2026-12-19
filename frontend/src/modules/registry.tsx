@@ -22,6 +22,8 @@ export interface CrmModule {
   access?: ModuleKey[];
   adminOnly?: boolean;
   ready: boolean;
+  /** Left out of the sidebar and phone tabs (reached from the home screen icons instead). */
+  hideInNav?: boolean;
 }
 
 /** Names shown next to the access checkboxes in Settings → Team members. */
@@ -58,7 +60,7 @@ export const MODULES: CrmModule[] = [
   { path: "/customer-pos", label: "Customer POs", group: "Sales", access: ["customer_pos"], ready: true,
     description: "Purchase orders received from customers: upload and download the PO files, see what we bought for each.",
     icon: icon("M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4") },
-  { path: "/customers", label: "Customer list", group: "Sales", ready: true,
+  { path: "/customers", label: "Customer list", group: "Sales", ready: true, hideInNav: true,
     access: ["quotations", "pursuits", "customer_pos", "delivery_challans", "projects"],
     description: "Customer companies and contacts.",
     icon: icon("M4 21V7l8-4 8 4v14M9 21v-6h6v6M9 10h.01M15 10h.01") },

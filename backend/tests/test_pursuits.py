@@ -310,3 +310,28 @@ def test_files_can_belong_to_a_question():
     r = c.post(f"{BASE}/{p['id']}/files?kind=requirement&question=dut",
                files=[("files", ("board.jpg", b"\xff\xd8img", "image/jpeg"))])
     assert r.json()["files"][0]["question"] == "dut"
+
+
+def test_generate_quote_needs_requirements_and_marks_the_step():
+    c, db = _setup(role="user")
+    p = _new(c)
+    url = f"{BASE}/{p['id']}/generate-quote"
+    assert c.post(url).status_code == 422  # requirements not gathered yet
+    items = [{**r, "a": "PCB X"} if i == 0 else r for i, r in enumerate(p["requirements"])]
+    c.put(f"{BASE}/{p['id']}/requirements", json={"items": items, "done": True})
+    p = c.post(url).json()
+    assert step(p, "quote")["status"] == "done" and p["quote_id"] and step(p, "quote")["note"] == p["quotes"]["ref_no"]
+    assert step(p, "quote")["name"] == "Quotation generated"
+    assert c.post(url).json()["quote_id"] == p["quote_id"]  # again: same quotation, no new one
+    assert len(db.tables["quotes"]) == 1
+
+
+def test_generate_quote_for_a_new_company_asks_for_the_customer():
+    c, db = _setup()
+    p = _new(c, customer_id=None, prospect_name="Fresh Co")
+    db.tables["customers"][:] = [x for x in db.tables["customers"] if x["company_name"] != "Fresh Co"]
+    db.tables["pursuits"][0].update(customer_id=None, quote_id=None)  # an older enquiry with only a typed name
+    items = [{**r, "a": "yes"} for r in p["requirements"][:1]]
+    c.put(f"{BASE}/{p['id']}/requirements", json={"items": items, "done": True})
+    r = c.post(f"{BASE}/{p['id']}/generate-quote")
+    assert r.status_code == 422 and "Customer list" in r.json()["detail"]
