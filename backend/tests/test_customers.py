@@ -117,3 +117,16 @@ def test_address_lookup_shapes_openstreetmap_results_and_tries_india_first():
     assert got[0]["region"] == "Germany" and got[0]["india"] is False and len(calls) == 3
     c, _ = make_client(role="user")
     assert c.get("/api/v1/customers/address-lookup?q=ab").status_code == 422
+
+
+def test_region_is_worked_out_from_gst_then_address():
+    from app.services.regions import guess_region
+    assert guess_region("29AABCU9603R1ZM", "") == "Karnataka"
+    assert guess_region("", "Plot 4, SIPCOT, Sriperumbudur, Chennai 602105") == "Tamil Nadu"
+    assert guess_region("", "Pune and Chennai offices") == ""
+    assert guess_region("bad", "") == ""
+    c, _ = make_client(role="admin")
+    r = c.post("/api/v1/customers", json={"company_name": "Gst Co", "gst_no": "33AABCU9603R1ZM"})
+    assert r.json()["state"] == "Tamil Nadu"
+    r = c.post("/api/v1/customers", json={"company_name": "Picked Co", "gst_no": "33AABCU9603R2ZM", "state": "Kerala"})
+    assert r.json()["state"] == "Kerala"

@@ -77,6 +77,7 @@ export interface QuoteOption { id: string; ref_no: string; status: "draft" | "se
 
 export interface PursuitCustomer {
   id: string; company_name: string; contact_person: string; phone: string; email: string; state: string; address: string;
+  gst_no?: string;
   contacts?: CustomerContact[];
 }
 

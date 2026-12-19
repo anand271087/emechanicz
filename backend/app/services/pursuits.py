@@ -17,6 +17,7 @@ from app.services.app_settings import get_setting, set_setting
 from app.services.customer_pos import content_type_for, safe_name
 from app.services.leave import my_person
 from app.services.ref_no import financial_year, today_ist
+from app.services.regions import guess_region
 from app.services.users import directory
 
 BUCKET = "pursuit-files"
@@ -168,7 +169,7 @@ def list_pursuits(db, status: str = "open", search: str = "", step: str = "", ki
 
 
 def options(db, user: CurrentUser | None = None) -> dict:
-    customers = db.table("customers").select("id, company_name, contact_person, phone, email, contacts, state, address") \
+    customers = db.table("customers").select("id, company_name, contact_person, phone, email, contacts, state, address, gst_no") \
         .order("company_name").execute().data
     quotes = db.table("quotes").select("id, ref_no, status, quote_date, subtotal, currency, customer_id, customers(company_name)") \
         .order("created_at", desc=True).limit(300).execute().data
@@ -195,8 +196,13 @@ def _handler_names(db) -> list[str]:
 
 def _row(db, body: PursuitIn) -> dict:
     customer_id = body.customer_id or None
-    if customer_id and not db.table("customers").select("id").eq("id", customer_id).execute().data:
-        raise HTTPException(422, "Customer not found")
+    region = body.region
+    if customer_id:
+        found = db.table("customers").select("id, state, gst_no, address").eq("id", customer_id).execute().data
+        if not found:
+            raise HTTPException(422, "Customer not found")
+        c = found[0]  # a customer's saved region always wins; else what was picked; else from its GST no / address
+        region = (c.get("state") or "").strip() or region or guess_region(c.get("gst_no") or "", c.get("address") or "")
     if not customer_id and not body.prospect_name.strip():
         raise HTTPException(422, "Pick the customer, or type the company name if they are new.")
     if body.quote_due_on and body.quote_due_on < body.received_on:
@@ -204,7 +210,7 @@ def _row(db, body: PursuitIn) -> dict:
     return {"title": body.title, "customer_id": customer_id,
             "prospect_name": "" if customer_id else body.prospect_name.strip(),
             "contact_name": body.contact_name.strip(), "contact_phone": body.contact_phone.strip(),
-            "contact_email": body.contact_email.strip(), "address": body.address.strip(), "region": body.region, "source": body.source, "enquiry_type": body.enquiry_type,
+            "contact_email": body.contact_email.strip(), "address": body.address.strip(), "region": region, "source": body.source, "enquiry_type": body.enquiry_type,
             "received_on": body.received_on.isoformat(),
             "quote_due_on": body.quote_due_on.isoformat() if body.quote_due_on else None,
             "owner_name": body.owner_name.strip(), "est_value": body.est_value, "currency": body.currency,

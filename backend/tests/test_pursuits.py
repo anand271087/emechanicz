@@ -175,7 +175,8 @@ def test_address_and_region_saved_on_the_enquiry():
     c, _ = _setup()
     p = _new(c, address="  Plot 12, Peenya\nBengaluru ", region="Karnataka")
     assert p["address"] == "Plot 12, Peenya\nBengaluru" and p["region"] == "Karnataka"
-    assert _new(c, region="Germany")["region"] == "Germany"
+    assert _new(c, region="Germany")["region"] == "Karnataka"  # the customer now has Karnataka saved
+    assert _new(c, customer_id=None, prospect_name="Abroad GmbH", region="Germany")["region"] == "Germany"
     assert c.post(BASE, json={"title": "X", "customer_id": "c1", "received_on": "2026-12-10", "region": "Karnatka"}).status_code == 422
 
 
@@ -243,3 +244,17 @@ def test_handled_from_ets_adds_admin_names_and_skips_login_name():
     assert "Yuvaraj" not in c.get(f"{BASE}/options").json()["people"]
     u, _ = _setup(role="user")
     assert u.put(f"{BASE}/handlers", json={"names": ["X"]}).status_code == 403
+
+
+def test_customers_saved_region_is_used_for_the_enquiry():
+    c, db = _setup()
+    next(x for x in db.tables["customers"] if x["id"] == "c1")["state"] = "Karnataka"
+    p = _new(c, region="Tamil Nadu")
+    assert p["region"] == "Karnataka"
+
+
+def test_enquiry_region_from_customers_gst_when_none_saved():
+    c, db = _setup()
+    cust = next(x for x in db.tables["customers"] if x["id"] == "c1")
+    cust["state"], cust["gst_no"] = "", "27AABCU9603R1ZM"
+    assert _new(c)["region"] == "Maharashtra"

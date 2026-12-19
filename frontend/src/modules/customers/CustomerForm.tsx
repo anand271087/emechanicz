@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Button, ErrorNote, Field, Input, Select, Textarea } from "../../components/ui";
 import { post, put } from "../../lib/api";
-import { INDIAN_STATES, OUTSIDE_INDIA, UNION_TERRITORIES } from "../../lib/states";
+import { INDIAN_STATES, OUTSIDE_INDIA, regionFromGst, UNION_TERRITORIES } from "../../lib/states";
 import AddressLookup from "./AddressLookup";
 import { contactsOf, type Customer, type CustomerContact as Contact, type CustomerIn } from "../../lib/types";
 
@@ -18,6 +18,12 @@ export default function CustomerForm({ customer, initialName = "", onSaved, onCa
   const inIndia = (v: string) => (INDIAN_STATES as readonly string[]).includes(v) || (UNION_TERRITORIES as readonly string[]).includes(v);
   const [abroad, setAbroad] = useState(() => !!customer?.state && !inIndia(customer.state));
   const country = abroad && state !== OUTSIDE_INDIA ? state : "";
+  /** Typing a GST number fills an empty state from its first two digits. */
+  const gstTyped = (v: string) => {
+    setGst(v);
+    const r = regionFromGst(v);
+    if (r && !state && !abroad) setState(r);
+  };
   const [people, setPeople] = useState<Contact[]>(() => {
     const known = customer ? contactsOf(customer) : [];
     return known.length ? known.map((c) => ({ ...blank(), ...c })) : [blank()];
@@ -72,12 +78,12 @@ export default function CustomerForm({ customer, initialName = "", onSaved, onCa
         </Field>
       ) : (
         <Field label="GST no">
-          {(id) => <Input id={id} value={gst} onChange={(e) => setGst(e.target.value)} />}
+          {(id) => <Input id={id} value={gst} onChange={(e) => gstTyped(e.target.value)} />}
         </Field>
       )}
       {abroad && (
         <Field label="Tax / registration no (optional)">
-          {(id) => <Input id={id} value={gst} onChange={(e) => setGst(e.target.value)} />}
+          {(id) => <Input id={id} value={gst} onChange={(e) => gstTyped(e.target.value)} />}
         </Field>
       )}
       <div className="sm:col-span-2">

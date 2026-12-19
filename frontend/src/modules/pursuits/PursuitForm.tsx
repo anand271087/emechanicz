@@ -9,6 +9,7 @@ import { contactsOf, type Customer } from "../../lib/types";
 import CustomerForm from "../customers/CustomerForm";
 import AddressLookup from "../customers/AddressLookup";
 import RegionField from "../customers/RegionField";
+import { regionFromGst } from "../../lib/states";
 import {
   ENQUIRY_TYPE_LABELS, FILE_KIND_LABELS, SOURCE_LABELS, tooBig,
   type EnquiryType, type FileKind, type Pursuit, type PursuitCustomer, type PursuitOptions, type PursuitSource, type PursuitStatus,
@@ -101,7 +102,7 @@ export default function PursuitForm() {
     const first = c ? contactsOf(c)[0] : undefined;
     setTypedContact(false);
     setForm({ ...form, ...extra, customer_id: c?.id ?? "", contact_name: first?.name ?? "", contact_phone: first?.phone ?? "",
-      contact_email: first?.email ?? "", address: c?.address ?? "", region: c?.state ?? "" });
+      contact_email: first?.email ?? "", address: c?.address ?? "", region: c?.state || regionFromGst(c?.gst_no ?? "") });
   };
 
   async function save(e: React.FormEvent) {
@@ -212,12 +213,20 @@ export default function PursuitForm() {
                 <Input id={fid} value={form.prospect_name} onChange={(e) => set({ prospect_name: e.target.value })} />
               )}</Field>
             )}
-            <RegionField key={`${form.customer_id || "none"}-${regionKey}`} value={form.region} onChange={(region) => set({ region })} />
+            {chosen?.state ? (
+              <Field label="Region">{(fid) => (
+                <Select id={fid} value={chosen.state} onChange={() => {}} title="The region saved for this customer">
+                  <option value={chosen.state}>{chosen.state}</option>
+                </Select>
+              )}</Field>
+            ) : (
+              <RegionField key={`${form.customer_id || "none"}-${regionKey}`} value={form.region} onChange={(region) => set({ region })} />
+            )}
             <div>
               <div className="mb-1 flex items-baseline justify-between gap-2">
                 <label htmlFor="enq-address" className="text-sm font-medium text-muted">Address</label>
                 <AddressLookup initial={chosen?.company_name ?? form.prospect_name} onPick={(a) => {
-                  set({ address: a.address, region: a.region });
+                  set(chosen?.state ? { address: a.address } : { address: a.address, region: a.region });
                   setRegionKey((k) => k + 1);
                 }} />
               </div>

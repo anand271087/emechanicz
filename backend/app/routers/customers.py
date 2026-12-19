@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.deps import get_current_user, get_db
 from app.schemas.customer import INDIAN_STATES, OUTSIDE_INDIA, CustomerIn
 from app.services import address_lookup
+from app.services.regions import guess_region
 
 router = APIRouter(prefix="/api/v1/customers", tags=["customers"],
                    dependencies=[Depends(get_current_user)])
@@ -32,6 +33,14 @@ def _key(name: str) -> str:
     return "".join(ch for ch in name.lower() if ch.isalnum())
 
 
+def _row(body: CustomerIn) -> dict:
+    """The row to save; an empty region is worked out from the GST number, else the address."""
+    row = body.row()
+    if not (row.get("state") or "").strip():
+        row["state"] = guess_region(row.get("gst_no") or "", row.get("address") or "")
+    return row
+
+
 def _no_duplicate(db, body: CustomerIn, cid: str | None = None) -> None:
     """Refuse a company already in the list: same name (ignoring case, spaces and dots) or same GST no."""
     gst = _key(body.gst_no)
@@ -47,13 +56,13 @@ def _no_duplicate(db, body: CustomerIn, cid: str | None = None) -> None:
 @router.post("", status_code=201)
 def create_customer(body: CustomerIn, db=Depends(get_db)):
     _no_duplicate(db, body)
-    return db.table("customers").insert(body.row()).execute().data[0]
+    return db.table("customers").insert(_row(body)).execute().data[0]
 
 
 @router.put("/{cid}")
 def update_customer(cid: str, body: CustomerIn, db=Depends(get_db)):
     _no_duplicate(db, body, cid)
-    rows = db.table("customers").update(body.row()).eq("id", cid).execute().data
+    rows = db.table("customers").update(_row(body)).eq("id", cid).execute().data
     if not rows:
         raise HTTPException(404, "Customer not found")
     return rows[0]
