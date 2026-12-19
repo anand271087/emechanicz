@@ -7,7 +7,6 @@ import { useLoad } from "../../lib/useLoad";
 import { DOWNLOAD_ICON, UPLOAD_ICON } from "../customer-pos/FileDrop";
 import { emptyPerson, filterPeople, type Person, type PersonFilters, type PersonIn } from "./peopleLogic";
 
-const FILTER = "w-full rounded-md border border-line bg-white px-2 py-1 text-sm font-normal text-ink placeholder:text-muted focus:border-navy focus:outline-none";
 const CELL = "w-full rounded-md border border-transparent bg-transparent px-2 py-1.5 hover:border-line focus:border-navy focus:bg-white focus:outline-none";
 
 /** Everyone who works here, as an editable table (admins only: it holds personal details). */
@@ -25,7 +24,7 @@ export default function People() {
   const [exporting, setExporting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const shown = useMemo(() => filterPeople(rows, search, filters), [rows, search, filters]);
-  const filtering = !!search.trim() || Object.entries(filters).some(([k, v]) => k !== "status" && v?.trim()) || filters.status !== "active";
+  const filtering = !!search.trim() || filters.status !== "active";
   const teams = [...new Set(rows.map((r) => r.team).filter(Boolean))].sort();
   const replace = (p: Person) => setRows((rs) => rs.map((r) => (r.id === p.id ? p : r)));
   const loginName = (id: string | null) => {
@@ -131,19 +130,9 @@ export default function People() {
             <thead className="sticky top-0 z-10 bg-fixture-soft text-navy shadow-[0_1px_0_var(--color-line)]">
               <tr>
                 {["#", "Employee ID", "Name", "Team", "Designation", "Phone", "Joined", "Login"].map((h) => (
-                  <th key={h} className="px-2 pb-1 pt-2.5 font-semibold">{h}</th>
+                  <th key={h} className="px-2 py-2.5 font-semibold">{h}</th>
                 ))}
-                <th className="px-2 pb-1 pt-2.5"><span className="sr-only">Actions</span></th>
-              </tr>
-              <tr>
-                <th />
-                {(["employee_code", "name", "team", "designation", "phone"] as const).map((col) => (
-                  <th key={col} className="px-1 pb-2 font-normal">
-                    <input type="search" placeholder="Filter" aria-label={`Filter ${col}`} value={filters[col] ?? ""}
-                      onChange={(e) => setFilters({ ...filters, [col]: e.target.value })} className={FILTER} />
-                  </th>
-                ))}
-                <th /><th /><th />
+                <th className="px-2 py-2.5"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -151,7 +140,7 @@ export default function People() {
                 <PersonRow key={p.id} n={i + 1} person={p} login={loginName(p.user_id)} onSaved={replace}
                   onMore={() => setEditing(p)} onDelete={() => remove(p)} />
               ))}
-              {shown.length === 0 && <tr><td colSpan={9} className="px-4 py-6 text-center text-muted">Nobody matches these filters.</td></tr>}
+              {shown.length === 0 && <tr><td colSpan={9} className="px-4 py-6 text-center text-muted">Nobody matches.</td></tr>}
             </tbody>
           </table>
         </div>
