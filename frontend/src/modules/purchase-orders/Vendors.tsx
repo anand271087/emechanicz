@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, EmptyState, ErrorNote, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, useToast } from "../../components/ui";
 import { api, del, downloadFile, post, put } from "../../lib/api";
-import { DOWNLOAD_ICON, UPLOAD_ICON } from "../customer-pos/FileDrop";
+import { DOWNLOAD_ICON } from "../customer-pos/FileDrop";
 import { useLoad } from "../../lib/useLoad";
 import {
   CREDIT_TERMS, emptyVendor, filterVendorColumns, filterVendors, type Vendor, type VendorFilters, type VendorIn,
@@ -12,11 +12,8 @@ export default function Vendors() {
   const toast = useToast();
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Vendor | "new" | null>(null);
-  const [importing, setImporting] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const [pending, setPending] = useState<File | null>(null);
   const [exporting, setExporting] = useState(false);
-  const { data, error, loading, reload } = useLoad(() => api<Vendor[]>("/api/v1/vendors"), []);
+  const { data, error, loading } = useLoad(() => api<Vendor[]>("/api/v1/vendors"), []);
   const [rows, setRows] = useState<Vendor[]>([]);
   useEffect(() => { if (data) setRows(data); }, [data]);
   const [filters, setFilters] = useState<VendorFilters>({});
@@ -35,23 +32,6 @@ export default function Vendors() {
     }
   }
 
-  async function importFile(file: File, mode: "overwrite" | "merge") {
-    setPending(null);
-    setImporting(true);
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      form.append("mode", mode);
-      const r = await api<{ added: string[]; updated: string[]; unchanged: number }>("/api/v1/vendors/import", { method: "POST", body: form });
-      toast(`Vendors: ${r.added.length} added, ${r.updated.length} updated${r.unchanged ? `, ${r.unchanged} unchanged` : ""}`);
-      reload();
-    } catch (e) {
-      toast((e as Error).message, "error");
-    } finally {
-      setImporting(false);
-    }
-  }
-
   return (
     <>
       <PageHeader title="Vendor list" actions={<>
@@ -59,12 +39,8 @@ export default function Vendors() {
           setExporting(true);
           try { await downloadFile("/api/v1/vendors/export.xlsx"); } catch (e) { toast((e as Error).message, "error"); }
           finally { setExporting(false); }
-        }} title="Every vendor with every detail, to edit in Excel and upload back">
+        }} title="Every vendor with every detail">
           <span className="inline-flex items-center gap-1.5">{DOWNLOAD_ICON}Download in Excel</span>
-        </Button>
-        <Button variant="secondary" busy={importing} onClick={() => fileInput.current?.click()}
-          title="Excel or CSV with a Vendor name column; other columns are picked up by their headings">
-          <span className="inline-flex items-center gap-1.5">{UPLOAD_ICON}Upload Excel</span>
         </Button>
         <Button onClick={() => setEditing("new")}>Add vendor</Button>
       </>}>
@@ -72,30 +48,6 @@ export default function Vendors() {
           Click a cell to edit; it saves when you move on.
         </p>
       </PageHeader>
-      <input ref={fileInput} type="file" accept=".xlsx,.xlsm,.csv" hidden
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) setPending(f); }} />
-      {pending && (
-        <Modal open onClose={() => setPending(null)} title={`Upload ${pending.name}`}>
-          <p className="text-sm text-muted">New vendor names in the file are added. Vendors not in the file stay as they are. For vendors already saved:</p>
-          <div className="mt-4 grid gap-2">
-            <button type="button" onClick={() => importFile(pending, "overwrite")}
-              className="rounded-lg border-2 border-navy bg-fixture-soft p-3 text-left hover:bg-white">
-              <span className="font-semibold text-navy">Overwrite with the file</span>
-              <span className="block text-sm text-muted">Every column in the file replaces what's saved; a blank cell empties that detail. Use this after editing a downloaded list.</span>
-            </button>
-            <button type="button" onClick={() => importFile(pending, "merge")}
-              className="rounded-lg border border-line p-3 text-left hover:border-navy">
-              <span className="font-semibold text-navy">Only take what the file fills in</span>
-              <span className="block text-sm text-muted">Filled cells replace saved details; blank cells keep what's saved.</span>
-            </button>
-          </div>
-          <p className="mt-3 text-xs text-muted">
-            Columns: Vendor name, Address, Specialisation, GSTIN, Location, State, Credit terms, Contact person, Phone, Email, Bank details, Notes.{" "}
-            <button type="button" className="font-medium text-navy hover:underline"
-              onClick={() => downloadFile("/api/v1/vendors/template.xlsx").catch((e) => toast(e.message, "error"))}>Download a blank template</button>
-          </p>
-        </Modal>
-      )}
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Input type="search" placeholder="Search all columns" value={search}
           onChange={(e) => setSearch(e.target.value)} className="sm:max-w-xs" aria-label="Search vendors" />
@@ -107,7 +59,7 @@ export default function Vendors() {
       </div>
       {error && <ErrorNote message={error} />}
       {loading && !data ? <Spinner /> : data && rows.length === 0 ? (
-        <EmptyState title="No vendors yet" body="Upload your vendor list from Excel, or add them one by one."
+        <EmptyState title="No vendors yet" body="Add your vendors one by one."
           action={<Button onClick={() => setEditing("new")}>Add vendor</Button>} />
       ) : data && (
         // The table scrolls inside the page (both ways); its heading and filter row stay in view.
