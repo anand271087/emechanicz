@@ -6,6 +6,7 @@ import { useAuth } from "../../lib/auth";
 import { formatDate, formatMoney } from "../../lib/inr";
 import { useLoad } from "../../lib/useLoad";
 import ChecklistDialog from "./ChecklistDialog";
+import StatusSelect from "./StatusSelect";
 import {
   ENQUIRY_TYPE_LABELS, pipeline, stepOf, standing, STATUS_LABELS, STATUS_STYLES, STEP_SHORT, type Pursuit, type PursuitStatus, type StepKey,
 } from "./pursuitLogic";
@@ -55,10 +56,12 @@ export default function PursuitList() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const { data, error, loading } = useLoad(
+  const { data, setData, error, loading } = useLoad(
     () => api<Pursuit[]>(`/api/v1/pursuits?status=${status === "to_quote" ? "open" : status}&search=${encodeURIComponent(query)}`), [status, query]);
   const shown = data?.filter((p) => (!step || p.current_step === step) && (status !== "to_quote" || toQuote(p)));
   const strip = pipeline(data ?? []);
+  /** A status saved from the row: keep it in the list until the next reload, so nothing jumps away mid-click. */
+  const saved = (next: Pursuit) => setData((rows) => rows?.map((r) => (r.id === next.id ? next : r)) ?? rows);
   const due = data?.filter((p) => p.follow_up_due || p.quote_overdue).length ?? 0;
 
   return (
@@ -111,6 +114,7 @@ export default function PursuitList() {
                 <th className="px-4 py-2.5 font-semibold">Quote due</th>
                 <th className="px-4 py-2.5 font-semibold">Next follow-up</th>
                 <th className="px-4 py-2.5 text-right font-semibold">Target value</th>
+                <th className="px-4 py-2.5 font-semibold">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -137,7 +141,8 @@ export default function PursuitList() {
                     {p.quote_overdue && <span className="block text-xs text-danger">Overdue</span>}
                   </td>
                   <td className="px-4 py-3 text-sm whitespace-nowrap"><NextFollowUp p={p} /></td>
-                  <td className="px-4 py-3 text-right text-sm tabular-nums">{p.est_value != null ? formatMoney(p.est_value, p.currency) : "—"}</td>
+                  <td className="px-4 py-3 text-right text-sm tabular-nums whitespace-nowrap">{p.est_value != null ? formatMoney(p.est_value, p.currency) : "—"}</td>
+                  <td className="px-4 py-3"><StatusSelect p={p} onSaved={saved} /></td>
                 </tr>
               ))}
             </tbody>

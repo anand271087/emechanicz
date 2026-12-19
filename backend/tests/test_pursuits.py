@@ -258,3 +258,16 @@ def test_enquiry_region_from_customers_gst_when_none_saved():
     cust = next(x for x in db.tables["customers"] if x["id"] == "c1")
     cust["state"], cust["gst_no"] = "", "27AABCU9603R1ZM"
     assert _new(c)["region"] == "Maharashtra"
+
+
+def test_list_status_dropdown_saves_with_reason():
+    c, db = _setup()
+    p = _new(c)
+    url = f"{BASE}/{p['id']}/status"
+    assert c.patch(url, json={"status": "lost"}).status_code == 422
+    got = c.patch(url, json={"status": "lost", "outcome_note": "Price"}).json()
+    assert got["status"] == "lost" and got["outcome_note"] == "Price" and got["closed_on"]
+    got = c.patch(url, json={"status": "open"}).json()
+    assert got["status"] == "open" and got["quote_id"] == p["quote_id"]
+    db.tables["pursuits"][0]["status"] = "won"
+    assert c.patch(url, json={"status": "dropped", "outcome_note": "x"}).status_code == 422

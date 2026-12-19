@@ -88,6 +88,12 @@ class PursuitNoteIn(BaseModel):
         return _required(v, "Write what happened")
 
 
+class StatusIn(BaseModel):
+    """The list's Status dropdown: open (quotation to be given), lost or dropped (not pursued)."""
+    status: Literal["open", "lost", "dropped"]
+    outcome_note: str = ""
+
+
 class HandlersIn(BaseModel):
     names: list[str]
 

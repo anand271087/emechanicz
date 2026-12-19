@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 
 from app.deps import CurrentUser, get_current_user, get_db
-from app.schemas.pursuit import ChecklistIn, HandlersIn, OutcomeIn, PursuitIn, PursuitNoteIn, QuoteLinkIn, RequirementsIn, StepIn
+from app.schemas.pursuit import ChecklistIn, HandlersIn, OutcomeIn, StatusIn, PursuitIn, PursuitNoteIn, QuoteLinkIn, RequirementsIn, StepIn
 from app.services import pursuits as svc
 
 router = APIRouter(prefix="/api/v1/pursuits", tags=["pursuit"], dependencies=[Depends(get_current_user)])
@@ -47,6 +47,11 @@ def create(body: PursuitIn, db=Depends(get_db), user: CurrentUser = Depends(get_
 @router.get("/{pid}")
 def get(pid: str, db=Depends(get_db)):
     return svc.fetch(db, pid)
+
+
+@router.patch("/{pid}/status")
+def set_status(pid: str, body: StatusIn, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    return svc.set_status(db, pid, body, user)
 
 
 @router.put("/{pid}")

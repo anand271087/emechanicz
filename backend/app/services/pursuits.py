@@ -12,7 +12,7 @@ from datetime import date, datetime, timezone
 from fastapi import HTTPException
 
 from app.deps import CurrentUser
-from app.schemas.pursuit import ChecklistIn, HandlersIn, OutcomeIn, PursuitIn, PursuitNoteIn, RequirementsIn, StepIn
+from app.schemas.pursuit import ChecklistIn, HandlersIn, OutcomeIn, StatusIn, PursuitIn, PursuitNoteIn, RequirementsIn, StepIn
 from app.services.app_settings import get_setting, set_setting
 from app.services.customer_pos import content_type_for, safe_name
 from app.services.leave import my_person
@@ -324,6 +324,19 @@ def update(db, pid: str, body: PursuitIn, user: CurrentUser) -> dict:
         steps.pop("go_no_go", None)
         change["steps"] = steps
     db.table("pursuits").update({**_sync_customer(db, _row(db, body)), **change, "updated_at": _now()}).eq("id", pid).execute()
+    _ensure_quote(db, pid, user.id)
+    return fetch(db, pid)
+
+
+def set_status(db, pid: str, body: StatusIn, user: CurrentUser) -> dict:
+    """Quick change from the list: same rules as the form's Status field."""
+    p = fetch(db, pid)
+    change = _status_change(p["status"], body, today_ist())
+    if change.get("status") == "open" and p["status"] == "dropped":
+        steps = _raw_steps(db, pid)
+        steps.pop("go_no_go", None)
+        change["steps"] = steps
+    db.table("pursuits").update({**change, "updated_at": _now()}).eq("id", pid).execute()
     _ensure_quote(db, pid, user.id)
     return fetch(db, pid)
 
