@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button, ErrorNote, Field, Input, PageHeader, Panel, Select, Spinner, Textarea, useToast } from "../../components/ui";
-import { api, post, put } from "../../lib/api";
+import { api, post, put, uploadFiles } from "../../lib/api";
+import { formatSize } from "../customer-pos/cpoLogic";
+import { FileDrop } from "../customer-pos/FileDrop";
 import type { Currency } from "../../lib/inr";
-import { SOURCE_LABELS, type Pursuit, type PursuitOptions, type PursuitSource } from "./pursuitLogic";
+import { FILE_KIND_LABELS, SOURCE_LABELS, tooBig, type FileKind, type Pursuit, type PursuitOptions, type PursuitSource } from "./pursuitLogic";
 
 interface Form {
   title: string;
@@ -34,6 +36,7 @@ export default function PursuitForm() {
   const [isNew, setIsNew] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [docs, setDocs] = useState<{ file: File; kind: FileKind }[]>([]);
 
   useEffect(() => {
     (async () => {
@@ -80,7 +83,17 @@ export default function PursuitForm() {
     setBusy(true);
     try {
       const saved = id ? await put<Pursuit>(`/api/v1/pursuits/${id}`, body) : await post<Pursuit>("/api/v1/pursuits", body);
-      toast(id ? "Enquiry saved" : `Enquiry ${saved.enq_no} added`);
+      // Documents go up after the enquiry is saved, one call per kind.
+      let failed = "";
+      for (const k of [...new Set(docs.map((d) => d.kind))]) {
+        try {
+          await uploadFiles(`/api/v1/pursuits/${saved.id}/files?kind=${k}`, docs.filter((d) => d.kind === k).map((d) => d.file));
+        } catch (err) {
+          failed = (err as Error).message;
+        }
+      }
+      if (failed) toast(`Saved, but some documents did not upload: ${failed}`);
+      else toast((id ? "Enquiry saved" : `Enquiry ${saved.enq_no} added`) + (docs.length ? ` with ${docs.length} document${docs.length === 1 ? "" : "s"}` : ""));
       navigate(`/pursuits/${saved.id}`);
     } catch (err) {
       toast((err as Error).message);
@@ -91,7 +104,7 @@ export default function PursuitForm() {
 
   return (
     <form onSubmit={save}>
-      <Link to={id ? `/pursuits/${id}` : "/pursuits"} className="text-sm font-medium text-navy hover:underline">← {id ? "Enquiry" : "Pursuit"}</Link>
+      <Link to={id ? `/pursuits/${id}` : "/pursuits"} className="text-sm font-medium text-navy hover:underline">← {id ? "Enquiry" : "New Requirement"}</Link>
       <PageHeader title={id ? "Edit enquiry" : "New enquiry"} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Customer">
@@ -153,6 +166,35 @@ export default function PursuitForm() {
           </div>
         </Panel>
       </div>
+      <Panel title={`Documents${docs.length ? ` (${docs.length})` : ""}`} className="mt-4">
+        <p className="mb-3 text-sm text-muted">The customer's enquiry mail, specification, drawings, samples' photos or 3D models.
+          {id && " Files already on this enquiry are on its page."}</p>
+        {docs.length > 0 && (
+          <ul className="mb-3 divide-y divide-line">
+            {docs.map((d, i) => (
+              <li key={i} className="flex flex-wrap items-center gap-3 py-2">
+                <span className="min-w-0 flex-1 truncate font-medium">{d.file.name}
+                  <span className="ml-2 text-xs font-normal text-muted">{formatSize(d.file.size)}</span></span>
+                <Select aria-label={`Kind of ${d.file.name}`} value={d.kind} className="sm:w-60"
+                  onChange={(e) => setDocs(docs.map((x, j) => (j === i ? { ...x, kind: e.target.value as FileKind } : x)))}>
+                  {(Object.entries(FILE_KIND_LABELS) as [FileKind, string][]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </Select>
+                <button type="button" aria-label={`Remove ${d.file.name}`} title="Remove"
+                  className="grid size-9 place-items-center rounded-md border border-line text-danger hover:bg-danger-soft"
+                  onClick={() => setDocs(docs.filter((_, j) => j !== i))}>✕</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <FileDrop compact onFiles={(files) => {
+          const big = tooBig(files);
+          if (big) return toast(big);
+          setDocs([...docs, ...files.map((file) => ({ file, kind: "requirement" as FileKind }))]);
+        }}>
+          <p className="font-semibold text-navy">Upload documents: drop here or click</p>
+          <p className="text-xs text-muted">Any type (PDF, Word, Excel, images, CAD, zip) · up to 50 MB each · uploaded when you save</p>
+        </FileDrop>
+      </Panel>
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={() => navigate(id ? `/pursuits/${id}` : "/pursuits")}>Cancel</Button>
         <Button type="submit" busy={busy}>{id ? "Save" : "Add enquiry"}</Button>

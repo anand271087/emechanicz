@@ -144,7 +144,7 @@ export default function PursuitView() {
 
   return (
     <div>
-      <Link to="/pursuits" className="text-sm font-medium text-navy hover:underline">← Pursuit</Link>
+      <Link to="/pursuits" className="text-sm font-medium text-navy hover:underline">← New Requirement</Link>
       <div className="mt-2 mb-5 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-navy">{p.title}</h1>
@@ -250,7 +250,7 @@ export default function PursuitView() {
             </form>
           </Panel>
 
-          <Panel title={`Files (${p.files?.length ?? 0})`}>
+          <Panel title={`Documents (${p.files?.length ?? 0})`}>
             {(p.files ?? []).length > 0 && (
               <ul className="mb-3 divide-y divide-line">
                 {p.files!.map((f) => (
@@ -278,7 +278,7 @@ export default function PursuitView() {
               <Select aria-label="Kind of file" value={kind} onChange={(e) => setKind(e.target.value as FileKind)} className="sm:w-60">
                 {(Object.entries(FILE_KIND_LABELS) as [FileKind, string][]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </Select>
-              <Button variant="secondary" busy={busy === "upload"} onClick={() => fileInput.current?.click()}>Upload files</Button>
+              <Button variant="secondary" busy={busy === "upload"} onClick={() => fileInput.current?.click()}>Upload documents</Button>
               <span className="text-xs text-muted">Any type, up to 50 MB each</span>
               <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
                 const files = Array.from(e.target.files ?? []);

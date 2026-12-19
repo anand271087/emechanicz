@@ -60,7 +60,7 @@ export default function PursuitList() {
 
   return (
     <>
-      <PageHeader title="Pursuit" actions={<>
+      <PageHeader title="New Requirement" actions={<>
         {isAdmin && <Button variant="secondary" onClick={() => setEditChecklist(true)}>Requirement questions</Button>}
         <Button onClick={() => navigate("/pursuits/new")}>New enquiry</Button>
       </>}>
