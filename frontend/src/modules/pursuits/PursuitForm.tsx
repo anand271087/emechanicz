@@ -138,7 +138,9 @@ export default function PursuitForm() {
         const newQuote = saved.quotes && saved.quotes.id !== before ? ` · draft quotation ${saved.quotes.ref_no} added to Quotations` : "";
         toast((id ? "Enquiry saved" : `Enquiry ${saved.enq_no} added`) + (docs.length ? ` with ${docs.length} document${docs.length === 1 ? "" : "s"}` : "") + newQuote);
       }
-      navigate(`/pursuits/${saved.id}`);
+      // A new enquiry goes back to the New Requirement list, picked out there; an edit returns to its page.
+      if (id) navigate(`/pursuits/${saved.id}`);
+      else navigate("/pursuits", { state: { added: saved.id, show: saved.status } });
     } catch (err) {
       toast((err as Error).message);
     } finally {
@@ -162,7 +164,7 @@ export default function PursuitForm() {
         </div>
         <div className="flex gap-2">
           <Button type="button" variant="secondary" onClick={cancel}>Cancel</Button>
-          <Button type="submit" busy={busy}>{id ? "Save" : "Add enquiry"}</Button>
+          <Button type="submit" busy={busy}>Save</Button>
         </div>
       </div>
 

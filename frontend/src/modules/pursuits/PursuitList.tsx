@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button, EmptyState, ErrorNote, Input, PageHeader, Select, Spinner } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -47,7 +47,9 @@ export default function PursuitList() {
   const { isAdmin } = useAuth();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("open");
+  // Coming back from saving a new enquiry: show its status and pick out its row.
+  const back = (useLocation().state ?? {}) as { added?: string; show?: string };
+  const [status, setStatus] = useState(back.show && back.show !== "won" ? back.show : "open");
   const [step, setStep] = useState<StepKey | "">("");
   const [editChecklist, setEditChecklist] = useState(false);
 
@@ -119,7 +121,7 @@ export default function PursuitList() {
             </thead>
             <tbody className="divide-y divide-line">
               {shown.map((p) => (
-                <tr key={p.id} className="cursor-pointer align-top hover:bg-paper" onClick={() => navigate(`/pursuits/${p.id}`)}>
+                <tr key={p.id} className={`cursor-pointer align-top hover:bg-paper ${p.id === back.added ? "bg-fixture-soft" : ""}`} onClick={() => navigate(`/pursuits/${p.id}`)}>
                   <td className="px-4 py-3">
                     <Link to={`/pursuits/${p.id}`} className="font-semibold text-navy" onClick={(e) => e.stopPropagation()}>{p.title}</Link>
                     <span className="block text-xs text-muted">{p.enq_no} · {formatDate(p.received_on)}{p.owner_name ? ` · ${p.owner_name}` : ""}</span>
