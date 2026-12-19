@@ -359,16 +359,17 @@ export default function PursuitView() {
           <Panel title="Details">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
               <dt className="text-muted">Customer</dt><dd className="font-medium">{p.party}</dd>
-              {p.customers?.state && (<><dt className="text-muted">Region</dt><dd>{p.customers.state}</dd></>)}
-              <dt className="text-muted">Type of work</dt><dd>{p.enquiry_type ? ENQUIRY_TYPE_LABELS[p.enquiry_type] : "—"}</dd>
+              {(p.region || p.customers?.state) && (<><dt className="text-muted">Region</dt><dd>{p.region || p.customers?.state}</dd></>)}
+              {p.address && (<><dt className="text-muted">Address</dt><dd className="whitespace-pre-line">{p.address}</dd></>)}
+              <dt className="text-muted">What they want</dt><dd>{p.enquiry_type ? ENQUIRY_TYPE_LABELS[p.enquiry_type] : "—"}</dd>
               {p.contact_name && (<><dt className="text-muted">Contact</dt><dd>{p.contact_name}</dd></>)}
               {p.contact_phone && (<><dt className="text-muted">Phone</dt><dd><a href={`tel:${p.contact_phone}`} className="text-navy hover:underline">{p.contact_phone}</a></dd></>)}
               {p.contact_email && (<><dt className="text-muted">Email</dt><dd className="break-all"><a href={`mailto:${p.contact_email}`} className="text-navy hover:underline">{p.contact_email}</a></dd></>)}
               <dt className="text-muted">Came by</dt><dd>{SOURCE_LABELS[p.source]}</dd>
               <dt className="text-muted">Received</dt><dd>{formatDate(p.received_on)}</dd>
               <dt className="text-muted">Quote due</dt><dd className={p.quote_overdue ? "font-semibold text-danger" : ""}>{p.quote_due_on ? formatDate(p.quote_due_on) : "—"}</dd>
-              <dt className="text-muted">Handled by</dt><dd>{p.owner_name || "—"}</dd>
-              <dt className="text-muted">Value</dt><dd>{p.est_value != null ? formatMoney(p.est_value, p.currency) : "—"}</dd>
+              <dt className="text-muted">Handled from ETS</dt><dd>{p.owner_name || "—"}</dd>
+              <dt className="text-muted">Target value</dt><dd>{p.est_value != null ? formatMoney(p.est_value, p.currency) : "—"}</dd>
             </dl>
             {p.description && <p className="mt-3 border-t border-line pt-3 text-sm whitespace-pre-line">{p.description}</p>}
           </Panel>

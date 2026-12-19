@@ -1,3 +1,5 @@
+from difflib import get_close_matches
+
 from pydantic import BaseModel, field_validator
 
 # States and union territories of India, for the customer's region.
@@ -10,6 +12,20 @@ INDIAN_STATES = (
     "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry",
 )
 OUTSIDE_INDIA = "Outside India"
+
+
+def clean_region(v: str) -> str:
+    """An Indian state from the list, or for a place outside India the country typed in."""
+    v = " ".join(v.split())
+    if not v or v in INDIAN_STATES:
+        return v
+    if len(v) > 60:
+        raise ValueError("Keep the country or region under 60 letters")
+    near = get_close_matches(v.lower(), [x.lower() for x in INDIAN_STATES], n=1, cutoff=0.8)
+    if near:
+        name = next(x for x in INDIAN_STATES if x.lower() == near[0])
+        raise ValueError(f"Pick {name} from the list of states")
+    return v
 
 
 class ContactIn(BaseModel):
@@ -39,10 +55,7 @@ class CustomerIn(BaseModel):
     @field_validator("state")
     @classmethod
     def known_state(cls, v: str) -> str:
-        v = v.strip()
-        if v and v not in INDIAN_STATES and v != OUTSIDE_INDIA:
-            raise ValueError("Pick the state from the list")
-        return v
+        return clean_region(v)
 
     def row(self) -> dict:
         """Columns to save. With a contact list, the first person with a name is the main contact."""

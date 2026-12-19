@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.customer import clean_region
+
 PursuitSource = Literal["email", "phone", "visit", "tender", "referral", "repeat", "other"]
 StepAction = Literal["done", "skip", "reopen"]
 EnquiryType = Literal["", "functional_fixture", "toggle_fixture", "ict_fixture", "program_development",
@@ -22,6 +24,8 @@ class PursuitIn(BaseModel):
     contact_name: str = ""
     contact_phone: str = ""
     contact_email: str = ""
+    address: str = ""
+    region: str = ""
     source: PursuitSource = "email"
     enquiry_type: EnquiryType = ""
     received_on: date
@@ -30,6 +34,11 @@ class PursuitIn(BaseModel):
     est_value: float | None = Field(None, ge=0)
     currency: Literal["INR", "USD"] = "INR"
     description: str = ""
+
+    @field_validator("region")
+    @classmethod
+    def known_region(cls, v: str) -> str:
+        return clean_region(v)
 
     @field_validator("title")
     @classmethod

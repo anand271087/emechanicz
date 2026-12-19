@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Button, ErrorNote, Field, Input, Select, Textarea } from "../../components/ui";
 import { post, put } from "../../lib/api";
 import { INDIAN_STATES, OUTSIDE_INDIA, UNION_TERRITORIES } from "../../lib/states";
+import AddressLookup from "./AddressLookup";
 import { contactsOf, type Customer, type CustomerContact as Contact, type CustomerIn } from "../../lib/types";
 
 const blank = (): Contact => ({ name: "", designation: "", phone: "", email: "" });
@@ -13,6 +14,10 @@ export default function CustomerForm({ customer, initialName = "", onSaved, onCa
   const [gst, setGst] = useState(customer?.gst_no ?? "");
   const [address, setAddress] = useState(customer?.address ?? "");
   const [state, setState] = useState(customer?.state ?? "");
+  // Outside India: the state field holds the country typed in (empty until typed).
+  const inIndia = (v: string) => (INDIAN_STATES as readonly string[]).includes(v) || (UNION_TERRITORIES as readonly string[]).includes(v);
+  const [abroad, setAbroad] = useState(() => !!customer?.state && !inIndia(customer.state));
+  const country = abroad && state !== OUTSIDE_INDIA ? state : "";
   const [people, setPeople] = useState<Contact[]>(() => {
     const known = customer ? contactsOf(customer) : [];
     return known.length ? known.map((c) => ({ ...blank(), ...c })) : [blank()];
@@ -28,7 +33,7 @@ export default function CustomerForm({ customer, initialName = "", onSaved, onCa
     setError("");
     try {
       const body: CustomerIn = {
-        company_name: company, gst_no: gst, address, state, contacts: people,
+        company_name: company, gst_no: gst, address, state: abroad ? country.trim() || OUTSIDE_INDIA : state, contacts: people,
         contact_person: "", email: "", phone: "", // the server takes these from the first contact
       };
       const saved = customer
@@ -49,7 +54,11 @@ export default function CustomerForm({ customer, initialName = "", onSaved, onCa
       </Field>
       <Field label="State / region">
         {(id) => (
-          <Select id={id} value={state} onChange={(e) => setState(e.target.value)}>
+          <Select id={id} value={abroad ? OUTSIDE_INDIA : state} onChange={(e) => {
+            const v = e.target.value;
+            setAbroad(v === OUTSIDE_INDIA);
+            setState(v === OUTSIDE_INDIA ? "" : v);
+          }}>
             <option value="">Pick the state…</option>
             <optgroup label="States">{INDIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}</optgroup>
             <optgroup label="Union territories">{UNION_TERRITORIES.map((s) => <option key={s} value={s}>{s}</option>)}</optgroup>
@@ -57,12 +66,31 @@ export default function CustomerForm({ customer, initialName = "", onSaved, onCa
           </Select>
         )}
       </Field>
-      <Field label="GST no">
-        {(id) => <Input id={id} value={gst} onChange={(e) => setGst(e.target.value)} />}
-      </Field>
-      <Field label="Address" className="sm:col-span-2">
-        {(id) => <Textarea id={id} rows={2} value={address} onChange={(e) => setAddress(e.target.value)} />}
-      </Field>
+      {abroad ? (
+        <Field label="Country / region" hint="e.g. Germany, or USA – Texas">
+          {(id) => <Input id={id} value={country} autoFocus maxLength={60} onChange={(e) => setState(e.target.value)} />}
+        </Field>
+      ) : (
+        <Field label="GST no">
+          {(id) => <Input id={id} value={gst} onChange={(e) => setGst(e.target.value)} />}
+        </Field>
+      )}
+      {abroad && (
+        <Field label="Tax / registration no (optional)">
+          {(id) => <Input id={id} value={gst} onChange={(e) => setGst(e.target.value)} />}
+        </Field>
+      )}
+      <div className="sm:col-span-2">
+        <div className="mb-1 flex items-baseline justify-between gap-2">
+          <label htmlFor="cust-address" className="text-sm font-medium text-muted">Address</label>
+          <AddressLookup initial={company} onPick={(a) => {
+            setAddress(a.address);
+            setAbroad(!a.india);
+            setState(a.region);
+          }} />
+        </div>
+        <Textarea id="cust-address" rows={2} value={address} onChange={(e) => setAddress(e.target.value)} />
+      </div>
 
       <fieldset className="sm:col-span-2">
         <legend className="mb-1 text-sm font-medium text-muted">Contact people <span className="font-normal">(the first is the main contact, Kind Attn on quotations)</span></legend>

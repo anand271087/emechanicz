@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.deps import get_current_user, get_db
 from app.schemas.customer import INDIAN_STATES, OUTSIDE_INDIA, CustomerIn
+from app.services import address_lookup
 
 router = APIRouter(prefix="/api/v1/customers", tags=["customers"],
                    dependencies=[Depends(get_current_user)])
@@ -21,13 +22,37 @@ def states():
     return [*INDIAN_STATES, OUTSIDE_INDIA]
 
 
+@router.get("/address-lookup")
+def address_lookup_route(q: str):
+    """Addresses found on the web (OpenStreetMap) for a company name or address typed in."""
+    return address_lookup.lookup(q)
+
+
+def _key(name: str) -> str:
+    return "".join(ch for ch in name.lower() if ch.isalnum())
+
+
+def _no_duplicate(db, body: CustomerIn, cid: str | None = None) -> None:
+    """Refuse a company already in the list: same name (ignoring case, spaces and dots) or same GST no."""
+    gst = _key(body.gst_no)
+    for c in db.table("customers").select("id, company_name, gst_no").execute().data:
+        if c["id"] == cid:
+            continue
+        if _key(c["company_name"]) == _key(body.company_name):
+            raise HTTPException(409, f"{c['company_name']} is already in the customer list.")
+        if gst and _key(c.get("gst_no") or "") == gst:
+            raise HTTPException(409, f"GST no {body.gst_no.strip()} is already used by {c['company_name']}.")
+
+
 @router.post("", status_code=201)
 def create_customer(body: CustomerIn, db=Depends(get_db)):
+    _no_duplicate(db, body)
     return db.table("customers").insert(body.row()).execute().data[0]
 
 
 @router.put("/{cid}")
 def update_customer(cid: str, body: CustomerIn, db=Depends(get_db)):
+    _no_duplicate(db, body, cid)
     rows = db.table("customers").update(body.row()).eq("id", cid).execute().data
     if not rows:
         raise HTTPException(404, "Customer not found")

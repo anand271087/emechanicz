@@ -76,3 +76,44 @@ def test_old_form_without_contact_list_keeps_main_contact():
     c, db = make_client(role="admin")
     got = c.post("/api/v1/customers", json={"company_name": "Old Style", "contact_person": "Mr. A", "phone": "1"}).json()
     assert got["contacts"] == [{"name": "Mr. A", "designation": "", "phone": "1", "email": ""}] and got["state"] == ""
+
+
+def test_outside_india_takes_a_typed_country_but_misspelt_states_are_refused():
+    c, db = make_client(role="admin")
+    r = c.post("/api/v1/customers", json={"company_name": "Bosch GmbH", "state": "  Germany "})
+    assert r.status_code == 201 and r.json()["state"] == "Germany"
+    r = c.post("/api/v1/customers", json={"company_name": "Y", "state": "Tamilnadu"})
+    assert r.status_code == 422 and "Tamil Nadu" in r.text
+
+
+def test_same_company_or_gst_cannot_be_added_twice():
+    c, db = make_client(role="admin")
+    a = c.post("/api/v1/customers", json={"company_name": "Enphase Solar Energy Pvt Ltd", "gst_no": "29AAECE7259C1ZJ"}).json()
+    assert c.post("/api/v1/customers", json={"company_name": "enphase solar energy pvt. ltd"}).status_code == 409
+    assert c.post("/api/v1/customers", json={"company_name": "Other", "gst_no": "29aaece7259c1zj"}).status_code == 409
+    assert c.put(f"/api/v1/customers/{a['id']}", json={"company_name": "Enphase Solar Energy Pvt Ltd", "address": "x"}).status_code == 200
+
+
+def test_address_lookup_shapes_openstreetmap_results_and_tries_india_first():
+    import httpx
+    from app.services import address_lookup
+    hit = {"name": "Bosch Spark.NXT", "display_name": "Bosch Spark.NXT, Adugodi, Bengaluru, Karnataka, India",
+           "address": {"road": "Hosur Road", "suburb": "Adugodi", "city": "Bengaluru", "state": "Karnataka",
+                       "postcode": "560030", "country": "India", "country_code": "in"}}
+    abroad = {"name": "Bosch", "display_name": "Bosch, Stuttgart, Germany",
+              "address": {"city": "Stuttgart", "state": "Baden-Württemberg", "country": "Germany", "country_code": "de"}}
+    calls = []
+
+    def handler(request):
+        calls.append(dict(request.url.params))
+        india = request.url.params.get("countrycodes") == "in"
+        return httpx.Response(200, json=[hit] if "Spark" in request.url.params["q"] else ([] if india else [abroad]))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    got = address_lookup.lookup("Bosch Spark", client)
+    assert got[0]["address"] == "Hosur Road, Adugodi, Bengaluru\n560030" and got[0]["region"] == "Karnataka"
+    assert calls[0]["countrycodes"] == "in" and len(calls) == 1
+    got = address_lookup.lookup("Bosch Stuttgart", client)
+    assert got[0]["region"] == "Germany" and got[0]["india"] is False and len(calls) == 3
+    c, _ = make_client(role="user")
+    assert c.get("/api/v1/customers/address-lookup?q=ab").status_code == 422

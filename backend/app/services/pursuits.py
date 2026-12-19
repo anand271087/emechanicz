@@ -177,7 +177,7 @@ def _row(db, body: PursuitIn) -> dict:
     return {"title": body.title, "customer_id": customer_id,
             "prospect_name": "" if customer_id else body.prospect_name.strip(),
             "contact_name": body.contact_name.strip(), "contact_phone": body.contact_phone.strip(),
-            "contact_email": body.contact_email.strip(), "source": body.source, "enquiry_type": body.enquiry_type,
+            "contact_email": body.contact_email.strip(), "address": body.address.strip(), "region": body.region, "source": body.source, "enquiry_type": body.enquiry_type,
             "received_on": body.received_on.isoformat(),
             "quote_due_on": body.quote_due_on.isoformat() if body.quote_due_on else None,
             "owner_name": body.owner_name.strip(), "est_value": body.est_value, "currency": body.currency,

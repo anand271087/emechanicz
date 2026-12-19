@@ -170,3 +170,11 @@ def test_options_bring_customer_contacts_and_state():
     got = next(x for x in c.get(f"{BASE}/options").json()["customers"] if x["id"] == "c1")
     assert got["state"] == "Karnataka" and got["contacts"][0]["name"] == "Mr. Rao"
     assert _new(c)["customers"]["state"] == "Karnataka"
+
+
+def test_address_and_region_saved_on_the_enquiry():
+    c, _ = _setup()
+    p = _new(c, address="  Plot 12, Peenya\nBengaluru ", region="Karnataka")
+    assert p["address"] == "Plot 12, Peenya\nBengaluru" and p["region"] == "Karnataka"
+    assert _new(c, region="Germany")["region"] == "Germany"
+    assert c.post(BASE, json={"title": "X", "customer_id": "c1", "received_on": "2026-12-10", "region": "Karnatka"}).status_code == 422
