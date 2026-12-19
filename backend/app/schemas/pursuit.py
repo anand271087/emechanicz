@@ -34,6 +34,9 @@ class PursuitIn(BaseModel):
     est_value: float | None = Field(None, ge=0)
     currency: Literal["INR", "USD"] = "INR"
     description: str = ""
+    # Set from the form: open (quotation to be given), lost or dropped (not pursued); None keeps it as it is.
+    status: Literal["open", "lost", "dropped"] | None = None
+    outcome_note: str = ""
 
     @field_validator("region")
     @classmethod

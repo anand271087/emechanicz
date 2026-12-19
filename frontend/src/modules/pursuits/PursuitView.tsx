@@ -9,7 +9,7 @@ import { formatSize } from "../customer-pos/cpoLogic";
 import { DOWNLOAD_ICON } from "../customer-pos/FileDrop";
 import { PursuitBadge } from "./PursuitList";
 import {
-  ENQUIRY_TYPE_LABELS, FILE_KIND_LABELS, openPursuitFile, SOURCE_LABELS, standing, STEP_HINT, stepOf, tooBig,
+  ENQUIRY_TYPE_LABELS, FILE_KIND_LABELS, openPursuitFile, SOURCE_LABELS, standing, statusText, STEP_HINT, stepOf, tooBig,
   type FileKind, type Pursuit, type PursuitOptions, type Step, type StepKey,
 } from "./pursuitLogic";
 
@@ -150,7 +150,7 @@ export default function PursuitView() {
           <h1 className="text-2xl font-bold text-navy">{p.title}</h1>
           <p className="mt-0.5 font-medium">{p.party}{!p.customer_id && <span className="font-normal text-muted"> · new company</span>}</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
-            <PursuitBadge status={p.status} />
+            <PursuitBadge status={p.status} label={statusText(p)} />
             <span className="text-muted">{p.enq_no}</span>
             {open && <span className="font-medium">{standing(p)}</span>}
             {p.quote_overdue && <span className="font-semibold text-danger">Quote overdue</span>}

@@ -14,9 +14,9 @@ def list_pursuits(status: str = "open", search: str = "", step: str = "", kind: 
 
 
 @router.get("/options")
-def options(db=Depends(get_db)):
+def options(db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     """Customers, recent quotations, the steps and the requirement questions, for the forms."""
-    return svc.options(db)
+    return svc.options(db, user)
 
 
 @router.put("/checklist")
@@ -43,8 +43,8 @@ def get(pid: str, db=Depends(get_db)):
 
 
 @router.put("/{pid}")
-def update(pid: str, body: PursuitIn, db=Depends(get_db)):
-    return svc.update(db, pid, body)
+def update(pid: str, body: PursuitIn, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    return svc.update(db, pid, body, user)
 
 
 @router.delete("/{pid}", status_code=204)

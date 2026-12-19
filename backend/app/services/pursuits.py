@@ -153,7 +153,7 @@ def list_pursuits(db, status: str = "open", search: str = "", step: str = "", ki
     return out
 
 
-def options(db) -> dict:
+def options(db, user: CurrentUser | None = None) -> dict:
     customers = db.table("customers").select("id, company_name, contact_person, phone, email, contacts, state, address") \
         .order("company_name").execute().data
     quotes = db.table("quotes").select("id, ref_no, status, quote_date, subtotal, currency, customer_id, customers(company_name)") \
@@ -163,7 +163,11 @@ def options(db) -> dict:
                         "subtotal": q["subtotal"], "currency": q.get("currency", "INR"), "customer_id": q["customer_id"],
                         "customer": (q.get("customers") or {}).get("company_name", "")} for q in quotes],
             "steps": [{"key": k, "name": n, "optional": o} for k, n, o in STEPS],
-            "checklist": checklist(db)}
+            "checklist": checklist(db),
+            # names for "Handled from ETS": everyone working here (People list)
+            "people": sorted({r["name"] for r in db.table("people").select("name, active").execute().data
+                              if r.get("active", True) and (r.get("name") or "").strip()}, key=str.lower),
+            "me": my_name(db, user) if user else ""}
 
 
 def _row(db, body: PursuitIn) -> dict:
@@ -184,23 +188,114 @@ def _row(db, body: PursuitIn) -> dict:
             "description": body.description.strip()}
 
 
+def _ckey(name: str) -> str:
+    return "".join(ch for ch in (name or "").lower() if ch.isalnum())
+
+
+def _sync_customer(db, row: dict) -> dict:
+    """Put what was typed on the enquiry into the Customer list.
+
+    A typed company becomes a customer (or is matched to one with the same name). The customer gets the
+    enquiry's address and region if it has none, and the contact person (with phone and email) if not
+    listed yet; a listed person gets a missing phone or email filled. Saved details are never overwritten.
+    """
+    if not row.get("customer_id") and row.get("prospect_name"):
+        found = next((c for c in db.table("customers").select("id, company_name").execute().data
+                      if _ckey(c["company_name"]) == _ckey(row["prospect_name"])), None)
+        if not found:
+            found = db.table("customers").insert({"company_name": row["prospect_name"], "address": "", "state": "",
+                                                  "contacts": [], "contact_person": "", "phone": "", "email": "",
+                                                  "gst_no": ""}).execute().data[0]
+        row = {**row, "customer_id": found["id"], "prospect_name": ""}
+    if not row.get("customer_id"):
+        return row
+    c = db.table("customers").select("*").eq("id", row["customer_id"]).execute().data[0]
+    patch: dict = {}
+    if row.get("address") and not (c.get("address") or "").strip():
+        patch["address"] = row["address"]
+    if row.get("region") and not (c.get("state") or "").strip():
+        patch["state"] = row["region"]
+    people = [dict(x) for x in (c.get("contacts") or [])]
+    if not people and (c.get("contact_person") or c.get("phone") or c.get("email")):
+        people = [{"name": c.get("contact_person", ""), "designation": "", "phone": c.get("phone", ""),
+                   "email": c.get("email", "")}]
+    name, phone, email = row.get("contact_name", ""), row.get("contact_phone", ""), row.get("contact_email", "")
+    if name:
+        known = next((x for x in people if " ".join(x.get("name", "").lower().split()) == " ".join(name.lower().split())), None)
+        if known is None:
+            people.append({"name": name, "designation": "", "phone": phone, "email": email})
+        else:
+            known["phone"] = known.get("phone") or phone
+            known["email"] = known.get("email") or email
+        if people != (c.get("contacts") or []):
+            patch["contacts"] = people
+            first = people[0]
+            patch.update(contact_person=first.get("name", ""), phone=first.get("phone", ""), email=first.get("email", ""))
+    if patch:
+        db.table("customers").update(patch).eq("id", c["id"]).execute()
+    return row
+
+
+def _status_change(old: str, body: PursuitIn, today: date) -> dict:
+    """Columns for a status picked on the form (Won only comes from recording the outcome)."""
+    new = body.status
+    if not new or new == old:
+        if new in ("lost", "dropped") and body.outcome_note.strip():
+            return {"outcome_note": body.outcome_note.strip()}
+        return {}
+    if old == "won":
+        raise HTTPException(422, "This enquiry is won. Reopen it from its page before changing the status.")
+    if new == "open":
+        return {"status": "open", "closed_on": None, "outcome_note": ""}
+    if not body.outcome_note.strip():
+        raise HTTPException(422, "Write why it was lost." if new == "lost" else "Write why we are not pursuing it.")
+    return {"status": new, "closed_on": today.isoformat(), "outcome_note": body.outcome_note.strip()}
+
+
+def _ensure_quote(db, pid: str, user_id: str) -> None:
+    """An open enquiry ("Quotation to be given") for a saved customer gets a draft quotation in Quotations."""
+    from app.schemas.quote import QuoteIn, QuoteItemIn
+    from app.services import quotes
+
+    p = db.table("pursuits").select("*").eq("id", pid).execute().data[0]
+    if p["status"] != "open" or p.get("quote_id") or not p.get("customer_id"):
+        return
+    today = today_ist()
+    title = (p.get("title") or "").strip()
+    body = QuoteIn(
+        ref_no=quotes.suggest_ref(db, today), customer_id=p["customer_id"], kind_attn=p.get("contact_name") or "",
+        quote_date=today, intro=get_setting(db, "default_intro") or "", terms=list(get_setting(db, "default_terms") or []),
+        currency=p.get("currency") or "INR",
+        items=[QuoteItemIn(sl_no=1, description=title)] if title else [],
+    )
+    q = quotes.create_quote(db, body, user_id)
+    db.table("pursuits").update({"quote_id": q["id"], "updated_at": _now()}).eq("id", pid).execute()
+
+
 def create(db, body: PursuitIn, user: CurrentUser) -> dict:
     today = today_ist()
     name = my_name(db, user)
-    row = _row(db, body)
+    row = _sync_customer(db, _row(db, body))
     row["owner_name"] = row["owner_name"] or name
     row = db.table("pursuits").insert({
         **row, "enq_no": _next_no(db, today), "created_by": user.id, "status": "open", "outcome_note": "",
-        "closed_on": None, "quote_id": None, "customer_po_id": None,
+        "closed_on": None, "quote_id": None, "customer_po_id": None, **_status_change("open", body, today),
         "requirements": [{"q": q, "a": ""} for q in checklist(db)],
         "steps": {"enquiry": {"status": "done", "on": body.received_on.isoformat(), "by": name}},
     }).execute().data[0]
+    _ensure_quote(db, row["id"], user.id)
     return fetch(db, row["id"])
 
 
-def update(db, pid: str, body: PursuitIn) -> dict:
-    fetch(db, pid)
-    db.table("pursuits").update({**_row(db, body), "updated_at": _now()}).eq("id", pid).execute()
+def update(db, pid: str, body: PursuitIn, user: CurrentUser) -> dict:
+    p = fetch(db, pid)
+    change = _status_change(p["status"], body, today_ist())
+    if change.get("status") == "open" and p["status"] == "dropped":  # not pursued → back on: decide go / no-go again
+        steps = _raw_steps(db, pid)
+        steps.pop("go_no_go", None)
+        change["steps"] = steps
+    db.table("pursuits").update({**_sync_customer(db, _row(db, body)), **change, "updated_at": _now()}).eq("id", pid).execute()
+    _ensure_quote(db, pid, user.id)
     return fetch(db, pid)
 
 

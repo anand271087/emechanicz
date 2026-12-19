@@ -10,10 +10,10 @@ import {
   ENQUIRY_TYPE_LABELS, pipeline, stepOf, standing, STATUS_LABELS, STATUS_STYLES, STEP_SHORT, type Pursuit, type PursuitStatus, type StepKey,
 } from "./pursuitLogic";
 
-export function PursuitBadge({ status }: { status: PursuitStatus }) {
+export function PursuitBadge({ status, label }: { status: PursuitStatus; label?: string }) {
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_STYLES[status]}`}>
-      <span className="size-1.5 rounded-full bg-current" />{STATUS_LABELS[status]}
+      <span className="size-1.5 rounded-full bg-current" />{label ?? STATUS_LABELS[status]}
     </span>
   );
 }

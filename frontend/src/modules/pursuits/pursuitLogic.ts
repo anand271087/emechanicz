@@ -85,6 +85,8 @@ export interface PursuitOptions {
   quotes: QuoteOption[];
   steps: { key: StepKey; name: string; optional: boolean }[];
   checklist: string[];
+  people?: string[];
+  me?: string;
 }
 
 export const STATUS_LABELS: Record<PursuitStatus, string> = { open: "Open", won: "Won", lost: "Lost", dropped: "Not pursued" };
@@ -118,6 +120,12 @@ export const STEP_HINT: Record<StepKey, string> = {
   follow_up: "Keep following up until the customer decides. Add each call or mail below.",
   result: "Record whether we won or lost the order.",
 };
+
+/** Status in words: an open enquiry is "Quotation to be given" until its quote is submitted. */
+export function statusText(p: Pick<Pursuit, "status" | "steps">): string {
+  if (p.status !== "open") return STATUS_LABELS[p.status];
+  return stepOf(p, "quote")?.status === "pending" ? "Quotation to be given" : "Quotation given";
+}
 
 export function stepOf(p: Pick<Pursuit, "steps">, key: StepKey): Step | undefined {
   return p.steps.find((s) => s.key === key);

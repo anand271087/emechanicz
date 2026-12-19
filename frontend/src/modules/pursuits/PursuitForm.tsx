@@ -11,7 +11,7 @@ import AddressLookup from "../customers/AddressLookup";
 import RegionField from "../customers/RegionField";
 import {
   ENQUIRY_TYPE_LABELS, FILE_KIND_LABELS, SOURCE_LABELS, tooBig,
-  type EnquiryType, type FileKind, type Pursuit, type PursuitCustomer, type PursuitOptions, type PursuitSource,
+  type EnquiryType, type FileKind, type Pursuit, type PursuitCustomer, type PursuitOptions, type PursuitSource, type PursuitStatus,
 } from "./pursuitLogic";
 
 interface Form {
@@ -31,6 +31,8 @@ interface Form {
   est_value: string;
   currency: Currency;
   description: string;
+  status: PursuitStatus;
+  outcome_note: string;
 }
 
 const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -44,7 +46,9 @@ export default function PursuitForm() {
   const navigate = useNavigate();
   const toast = useToast();
   const [form, setForm] = useState<Form | null>(null);
+  const [quoteId, setQuoteId] = useState<string | null>(null);
   const [customers, setCustomers] = useState<PursuitOptions["customers"]>([]);
+  const [staff, setStaff] = useState<string[]>([]);
   const [isNew, setIsNew] = useState(false);
   const [hadProspect, setHadProspect] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -61,20 +65,23 @@ export default function PursuitForm() {
       try {
         const opts = await api<PursuitOptions>("/api/v1/pursuits/options");
         setCustomers(opts.customers);
+        setStaff(opts.people ?? []);
         if (id) {
           const p = await api<Pursuit>(`/api/v1/pursuits/${id}`);
+          setQuoteId(p.quote_id);
           setIsNew(!p.customer_id);
           setHadProspect(!p.customer_id);
           setForm({
             title: p.title, customer_id: p.customer_id ?? "", prospect_name: p.prospect_name, contact_name: p.contact_name,
             contact_phone: p.contact_phone, contact_email: p.contact_email, address: p.address ?? "", region: p.region ?? "", source: p.source, enquiry_type: p.enquiry_type ?? "", received_on: p.received_on,
             quote_due_on: p.quote_due_on ?? "", owner_name: p.owner_name, est_value: p.est_value != null ? String(p.est_value) : "",
-            currency: p.currency, description: p.description,
+            currency: p.currency, description: p.description, status: p.status, outcome_note: p.outcome_note ?? "",
           });
         } else {
           setForm({
             title: "", customer_id: "", prospect_name: "", contact_name: "", contact_phone: "", contact_email: "", address: "", region: "", source: "email", enquiry_type: "",
-            received_on: todayIso(), quote_due_on: "", owner_name: "", est_value: "", currency: "INR", description: "",
+            received_on: todayIso(), quote_due_on: "", owner_name: opts.me ?? "", est_value: "", currency: "INR", description: "",
+            status: "open", outcome_note: "",
           });
         }
       } catch (e) {
@@ -102,6 +109,7 @@ export default function PursuitForm() {
     if (!form) return;
     if (!form.enquiry_type) return toast("Pick what they want");
     if (form.enquiry_type === "other" && !form.title.trim()) return toast("Write what they want");
+    if ((form.status === "lost" || form.status === "dropped") && !form.outcome_note.trim()) return toast("Write the reason");
     if (!isNew && !form.customer_id) return toast("Pick the customer, or choose New company");
     if (isNew && !form.prospect_name.trim()) return toast("Type the company name");
     const value = form.est_value.trim() ? Number(form.est_value.replace(/,/g, "")) : null;
@@ -109,9 +117,10 @@ export default function PursuitForm() {
     const body = {
       ...form, title: form.enquiry_type === "other" ? form.title.trim() : ENQUIRY_TYPE_LABELS[form.enquiry_type as Exclude<EnquiryType, "">],
       customer_id: isNew ? null : form.customer_id, prospect_name: isNew ? form.prospect_name : "",
-      quote_due_on: form.quote_due_on || null, est_value: value,
+      quote_due_on: form.quote_due_on || null, est_value: value, status: form.status === "won" ? null : form.status,
     };
     setBusy(true);
+    const before = quoteId;
     try {
       const saved = id ? await put<Pursuit>(`/api/v1/pursuits/${id}`, body) : await post<Pursuit>("/api/v1/pursuits", body);
       // Documents go up after the enquiry is saved, one call per kind.
@@ -124,7 +133,10 @@ export default function PursuitForm() {
         }
       }
       if (failed) toast(`Saved, but some documents did not upload: ${failed}`);
-      else toast((id ? "Enquiry saved" : `Enquiry ${saved.enq_no} added`) + (docs.length ? ` with ${docs.length} document${docs.length === 1 ? "" : "s"}` : ""));
+      else {
+        const newQuote = saved.quotes && saved.quotes.id !== before ? ` · draft quotation ${saved.quotes.ref_no} added to Quotations` : "";
+        toast((id ? "Enquiry saved" : `Enquiry ${saved.enq_no} added`) + (docs.length ? ` with ${docs.length} document${docs.length === 1 ? "" : "s"}` : "") + newQuote);
+      }
       navigate(`/pursuits/${saved.id}`);
     } catch (err) {
       toast((err as Error).message);
@@ -252,7 +264,10 @@ export default function PursuitForm() {
               </Select>
             )}</Field>
             <Field label="Handled from ETS">{(fid) => (
-              <Input id={fid} value={form.owner_name} placeholder={id ? "" : "Leave empty for you"} onChange={(e) => set({ owner_name: e.target.value })} />
+              <Select id={fid} value={form.owner_name} onChange={(e) => set({ owner_name: e.target.value })}>
+                <option value="">Pick a person</option>
+                {[...(form.owner_name && !staff.includes(form.owner_name) ? [form.owner_name] : []), ...staff].map((n) => <option key={n} value={n}>{n}</option>)}
+              </Select>
             )}</Field>
             <Field label="Enquiry received on">{(fid) => <Input id={fid} type="date" value={form.received_on} onChange={(e) => set({ received_on: e.target.value })} />}</Field>
             <Field label="Quote due by">{(fid) => <Input id={fid} type="date" value={form.quote_due_on} onChange={(e) => set({ quote_due_on: e.target.value })} />}</Field>
@@ -266,7 +281,22 @@ export default function PursuitForm() {
                 </Select>
               )}</Field>
             </div>
-            <Field label="Notes (optional)">{(fid) => (
+            <Field label="Status">{(fid) => (
+              <Select id={fid} value={form.status} disabled={form.status === "won"}
+                onChange={(e) => set({ status: e.target.value as PursuitStatus })}>
+                <option value="open">Quotation to be given</option>
+                <option value="lost">Lost</option>
+                <option value="dropped">Not pursued</option>
+                {form.status === "won" && <option value="won">Won</option>}
+              </Select>
+            )}</Field>
+            {(form.status === "lost" || form.status === "dropped") && (
+              <Field label={form.status === "lost" ? "Why was it lost?" : "Why not pursued?"} className="sm:col-span-2">{(fid) => (
+                <Input id={fid} value={form.outcome_note} placeholder={form.status === "lost" ? "e.g. Price higher than competitor" : "e.g. Outside our field"}
+                  onChange={(e) => set({ outcome_note: e.target.value })} />
+              )}</Field>
+            )}
+            <Field label="Notes (optional)" className="sm:col-span-2">{(fid) => (
               <Textarea id={fid} rows={1} value={form.description} onChange={(e) => set({ description: e.target.value })} />
             )}</Field>
           </div>

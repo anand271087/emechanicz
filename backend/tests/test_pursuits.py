@@ -40,7 +40,7 @@ def test_new_company_typed_or_customer_needed():
     c, _ = _setup()
     assert c.post(BASE, json={"title": "X", "received_on": "2026-12-10"}).status_code == 422
     p = _new(c, customer_id=None, prospect_name="New Prospect Pvt Ltd")
-    assert p["party"] == "New Prospect Pvt Ltd" and p["customer_id"] is None
+    assert p["party"] == "New Prospect Pvt Ltd" and p["customer_id"]  # added to the customer list
 
 
 def test_requirements_then_go_no_go_and_drop():
@@ -78,7 +78,7 @@ def test_linked_quote_fills_bom_and_quote_steps():
     p = c.put(f"{BASE}/{p['id']}/quote", json={"quote_id": "q1"}).json()
     assert step(p, "bom")["status"] == "pending" and step(p, "quote")["status"] == "pending"
     db.tables["quote_pricing"].append({"quote_id": "q1", "sheet": {}})
-    db.tables["quotes"][0]["status"] = "sent"
+    next(q for q in db.tables["quotes"] if q["id"] == "q1")["status"] = "sent"
     p = c.get(f"{BASE}/{p['id']}").json()
     assert step(p, "bom")["auto"] and step(p, "quote")["status"] == "done"
     listed = c.get(f"{BASE}?status=open").json()[0]
@@ -95,10 +95,9 @@ def test_won_with_po_creates_customer_po_and_lost_needs_reason():
     assert cpo["po_no"] == "PO-77" and cpo["customer_id"] == "c1" and cpo["amount"] == 250000
     assert p["customer_po_id"] == cpo["id"] and cpo["project_name"] == "Leak test fixture"
     assert c.post(f"{BASE}/{p['id']}/outcome", json={"result": "lost", "note": "x"}).status_code == 422
-    # A typed company must be added to the customer list before its PO is recorded.
+    # A typed company is added to the customer list, so its PO can be recorded too.
     q = _new(c, customer_id=None, prospect_name="New Co")
-    assert c.post(f"{BASE}/{q['id']}/outcome", json={"result": "won", "po_no": "1"}).status_code == 422
-    assert c.post(f"{BASE}/{q['id']}/outcome", json={"result": "won"}).json()["status"] == "won"
+    assert c.post(f"{BASE}/{q['id']}/outcome", json={"result": "won", "po_no": "1"}).json()["status"] == "won"
 
 
 def test_follow_ups_and_due_flag_and_filters():
@@ -178,3 +177,58 @@ def test_address_and_region_saved_on_the_enquiry():
     assert p["address"] == "Plot 12, Peenya\nBengaluru" and p["region"] == "Karnataka"
     assert _new(c, region="Germany")["region"] == "Germany"
     assert c.post(BASE, json={"title": "X", "customer_id": "c1", "received_on": "2026-12-10", "region": "Karnatka"}).status_code == 422
+
+
+def test_enquiry_details_fill_the_customer_list_without_overwriting():
+    c, db = _setup()
+    cust = db.tables["customers"][0]
+    cust.update(address="", state="", contact_person="Mr. Rao", phone="98450", email="", contacts=[
+        {"name": "Mr. Rao", "designation": "Purchase", "phone": "98450", "email": ""}])
+    _new(c, address="Peenya, Bengaluru", region="Karnataka", contact_name="mr. rao", contact_email="rao@x.test")
+    assert cust["address"] == "Peenya, Bengaluru" and cust["state"] == "Karnataka"
+    assert cust["contacts"] == [{"name": "Mr. Rao", "designation": "Purchase", "phone": "98450", "email": "rao@x.test"}]
+    _new(c, address="Another site, Hosur", region="Tamil Nadu", contact_name="Ms. Iyer", contact_phone="1")
+    assert cust["address"] == "Peenya, Bengaluru" and cust["state"] == "Karnataka"  # saved details kept
+    assert [p["name"] for p in cust["contacts"]] == ["Mr. Rao", "Ms. Iyer"] and cust["contact_person"] == "Mr. Rao"
+    n = len(db.tables["customers"])
+    p = _new(c, customer_id=None, prospect_name="azoox", address="X")  # same name as a saved customer
+    assert p["customer_id"] == "c1" and len(db.tables["customers"]) == n
+
+
+def test_status_from_the_form_needs_a_reason_and_won_stays():
+    c, db = _setup()
+    body = {"title": "X", "customer_id": "c1", "received_on": "2026-12-10"}
+    assert c.post(BASE, json={**body, "status": "lost"}).status_code == 422
+    p = c.post(BASE, json={**body, "status": "dropped", "outcome_note": "Outside our field"}).json()
+    assert p["status"] == "dropped" and p["closed_on"] and p["outcome_note"] == "Outside our field"
+    p = c.put(f"{BASE}/{p['id']}", json={**body, "status": "open"}).json()
+    assert p["status"] == "open" and p["closed_on"] is None and p["current_step"] == "requirements"
+    p = c.put(f"{BASE}/{p['id']}", json={**body, "status": "lost", "outcome_note": "Price"}).json()
+    assert p["status"] == "lost" and p["outcome_note"] == "Price"
+    q = _new(c)
+    c.post(f"{BASE}/{q['id']}/outcome", json={"result": "won"})
+    assert c.put(f"{BASE}/{q['id']}", json={**body, "status": "open"}).status_code == 422
+    assert c.put(f"{BASE}/{q['id']}", json={**body, "description": "note"}).json()["status"] == "won"
+
+
+def test_quotation_to_be_given_creates_a_draft_quotation():
+    c, db = _setup()
+    p = _new(c)
+    q = next(q for q in db.tables["quotes"] if q["id"] == p["quote_id"])
+    assert q["status"] == "draft" and q["customer_id"] == p["customer_id"]
+    assert [i["description"] for i in db.tables["quote_items"] if i["quote_id"] == q["id"]] == [p["title"]]
+    n = len(db.tables["quotes"])
+    body = {k: p[k] for k in ("title", "customer_id", "received_on", "enquiry_type", "currency")}
+    c.put(f"{BASE}/{p['id']}", json={**body, "status": "lost", "outcome_note": "Price"})
+    assert c.put(f"{BASE}/{p['id']}", json={**body, "status": "open"}).json()["quote_id"] == q["id"]
+    assert len(db.tables["quotes"]) == n  # reopening keeps the same quotation
+
+
+def test_options_list_employees_for_handled_from_ets():
+    c, db = _setup()
+    db.tables["people"] += [{"id": "pp1", "name": "Ravi K", "active": True},
+                            {"id": "pp2", "name": "anita S", "active": True},
+                            {"id": "pp3", "name": "Old Staff", "active": False}]
+    opts = c.get(f"{BASE}/options").json()
+    assert opts["people"][:2] == ["anita S", "Ravi K"] or {"anita S", "Ravi K"} <= set(opts["people"])
+    assert "Old Staff" not in opts["people"] and opts["me"]
