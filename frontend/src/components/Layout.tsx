@@ -21,9 +21,9 @@ export default function Layout() {
       <aside className="hidden w-60 shrink-0 flex-col bg-navy-deep text-white md:sticky md:top-0 md:flex md:h-dvh">
         <div className="flex items-center gap-3 px-5 py-5">
           <img src="/logo.png" alt="" className="size-10 rounded-full bg-white p-0.5" />
-          <div className="leading-tight" title="Emechanicz Quotes, Upkeep, Inventory & Projects">
-            <p className="text-lg font-extrabold tracking-[0.18em]">EQUIP</p>
-            <p className="text-xs text-fixture">by EMechanicz</p>
+          <div className="leading-tight" title="ETS Hub: Emechanicz Test Solutions, Home for Unified Business">
+            <p className="text-lg font-extrabold tracking-wide">ETS Hub</p>
+            <p className="text-xs text-fixture">Home for Unified Business</p>
           </div>
         </div>
         <nav className="flex-1 overflow-y-auto px-3 pb-3" aria-label="Modules">
@@ -58,8 +58,8 @@ export default function Layout() {
         text-white md:hidden" style={{ paddingTop: "max(0.625rem, env(safe-area-inset-top))" }}>
         <div className="flex items-center gap-2.5">
           <img src="/logo.png" alt="" className="size-8 rounded-full bg-white p-0.5" />
-          <span className="font-extrabold tracking-[0.18em]">EQUIP</span>
-          <span className="text-xs text-fixture">by EMechanicz</span>
+          <span className="font-extrabold tracking-wide">ETS Hub</span>
+          <span className="text-xs text-fixture">Home for Unified Business</span>
         </div>
         <button onClick={() => supabase.auth.signOut()} className="text-sm text-fixture">Sign out</button>
       </header>

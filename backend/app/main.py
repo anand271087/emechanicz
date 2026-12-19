@@ -14,7 +14,7 @@ from app.services.pdf import STATIC_DIR
 
 log = logging.getLogger("emechanicz")
 
-app = FastAPI(title="EQUIP API (Emechanicz CRM)")
+app = FastAPI(title="ETS Hub API (Emechanicz CRM)")
 
 
 @app.middleware("http")

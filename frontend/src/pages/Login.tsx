@@ -31,8 +31,9 @@ export default function Login() {
         <div className="mb-6 flex items-center gap-3 text-white">
           <img src="/logo.png" alt="" className="size-14 rounded-full bg-white p-1" />
           <div>
-            <p className="text-2xl font-extrabold tracking-[0.18em]">EQUIP</p>
-            <p className="text-sm text-fixture">Emechanicz Quotes, Upkeep, Inventory &amp; Projects</p>
+            <p className="text-2xl font-extrabold tracking-wide">ETS Hub</p>
+            <p className="text-sm text-fixture">Home for Unified Business</p>
+            <p className="text-xs text-fixture/80">Emechanicz Test Solutions</p>
           </div>
         </div>
         <form onSubmit={submit} className="space-y-4 rounded-lg bg-white p-6 shadow-2xl">

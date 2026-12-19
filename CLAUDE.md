@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-**EQUIP** (Emechanicz Quotes, Upkeep, Inventory & Projects), the eMechanicz CRM: a sales portal for Emechanicz Test Solutions. The name shows in the sidebar, phone header, sign-in page and tab title; printed documents keep the company name. The main module is a quotation builder (create, preview, download as PDF/Word, email), plus customers, items, BOM, quotation upload/import, an admin dashboard and settings. README.md has setup, env vars and deployment (Render backend, Vercel/Netlify frontend).
+**ETS Hub** (Emechanicz Test Solutions, Home for Unified Business), the eMechanicz CRM: a sales portal for Emechanicz Test Solutions. The name shows in the sidebar, phone header, sign-in page and tab title; printed documents keep the company name. The main module is a quotation builder (create, preview, download as PDF/Word, email), plus customers, items, BOM, quotation upload/import, an admin dashboard and settings. README.md has setup, env vars and deployment (Render backend, Vercel/Netlify frontend).
 
 ```
 frontend/  React 19 + Vite + TypeScript + Tailwind v4 (Supabase Auth for sign-in only)
