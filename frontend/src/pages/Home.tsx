@@ -48,7 +48,7 @@ const CARDS: Card[] = [
 /** Small round icons at the top right. */
 const ICONS = ["/my-work", "/material-requests", "/customer-pos", "/documents", "/leave", "/tasks", "/dashboard", "/settings"];
 
-/** The Add new / View existing menu: [list page, "new" label]. */
+/** The Add new / View existing menu: [list page, "new" label]; each opens its list with the Add form showing. */
 const ADD_VIEW: [string, string][] = [["/customers", "New customer"], ["/vendors", "New vendor"], ["/people", "New ETS person"]];
 
 const EXTRA_LINKS: Record<string, string> = { "/projects?view=resources": "Who's on what", "/projects?view=day": "Day view", "/delivery-challans/new?direction=inward": "New inward DC", "/purchase-orders/new?step=quote": "Upload vendor quote",
@@ -56,8 +56,8 @@ const EXTRA_LINKS: Record<string, string> = { "/projects?view=resources": "Who's
 
 interface MenuLink { path: string; label: string }
 
-/** The "+" icon: a small menu to add a new customer, vendor or person, or open their lists. */
-function AddMenu({ adds, views }: { adds: MenuLink[]; views: MenuLink[] }) {
+/** The "+" icon: a small menu to add a new customer, vendor or person (the Add form opens over their list). */
+function AddMenu({ adds }: { adds: MenuLink[] }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -80,14 +80,9 @@ function AddMenu({ adds, views }: { adds: MenuLink[]; views: MenuLink[] }) {
         <span className="text-[11px] font-medium leading-tight text-muted group-hover:text-navy">Add new / View existing</span>
       </button>
       {open && (
-        <div role="menu" className="absolute left-0 z-20 mt-1 w-52 overflow-hidden rounded-lg border border-line bg-white py-1 shadow-lg">
-          {([["Add new", adds], ["View existing", views]] as const).map(([title, list]) => list.length > 0 && (
-            <div key={title} role="group" aria-label={title} className="py-1 [&+&]:border-t [&+&]:border-line">
-              <p className="px-4 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-muted uppercase">{title}</p>
-              {list.map((i) => (
-                <Link key={i.path} role="menuitem" to={i.path} className="block px-4 py-1.5 text-sm font-medium text-navy hover:bg-paper">{i.label}</Link>
-              ))}
-            </div>
+        <div role="menu" className="absolute left-0 z-20 mt-1 w-48 overflow-hidden rounded-lg border border-line bg-white py-1 shadow-lg">
+          {adds.map((i) => (
+            <Link key={i.path} role="menuitem" to={i.path} className="block px-4 py-2 text-sm font-medium text-navy hover:bg-paper">{i.label}</Link>
           ))}
         </div>
       )}
@@ -103,9 +98,7 @@ export default function Home() {
   const allowed = (m: CrmModule | undefined): m is CrmModule => !!m && canOpen(m, isAdmin, modules);
   const cards = CARDS.filter((c) => allowed(find(c.path)));
   const icons = ICONS.map(find).filter(allowed);
-  const lists = ADD_VIEW.map(([path, label]) => ({ path, label, m: find(path) })).filter((x) => allowed(x.m));
-  const adds = lists.map((x) => ({ path: `${x.path}?new=1`, label: x.label }));
-  const views = lists.map((x) => ({ path: x.path, label: x.m!.label }));
+  const adds = ADD_VIEW.filter(([path]) => allowed(find(path))).map(([path, label]) => ({ path: `${path}?new=1`, label }));
 
   return (
     <div>
@@ -118,7 +111,7 @@ export default function Home() {
         </div>
         {(icons.length > 0 || adds.length > 0) && (
           <nav aria-label="Quick links" className="flex flex-wrap gap-1 sm:gap-2">
-            {adds.length > 0 && <AddMenu adds={adds} views={views} />}
+            {adds.length > 0 && <AddMenu adds={adds} />}
             {icons.map((m) => (
               <Link key={m.path} to={m.path} title={m.ready ? m.label : `${m.label} (coming soon)`}
                 className="group flex w-[4.25rem] flex-col items-center gap-1 rounded-xl py-1 text-center">
