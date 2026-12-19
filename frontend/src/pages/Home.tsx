@@ -46,13 +46,18 @@ const CARDS: Card[] = [
 ];
 
 /** Small round icons at the top right. */
-const ICONS = ["/my-work", "/customers", "/material-requests", "/customer-pos", "/documents", "/leave", "/people", "/tasks", "/dashboard", "/settings"];
+const ICONS = ["/my-work", "/material-requests", "/customer-pos", "/documents", "/leave", "/tasks", "/dashboard", "/settings"];
+
+/** The Add new / View existing menu: [list page, "new" label]. */
+const ADD_VIEW: [string, string][] = [["/customers", "New customer"], ["/vendors", "New vendor"], ["/people", "New ETS person"]];
 
 const EXTRA_LINKS: Record<string, string> = { "/projects?view=resources": "Who's on what", "/projects?view=day": "Day view", "/delivery-challans/new?direction=inward": "New inward DC", "/purchase-orders/new?step=quote": "Upload vendor quote",
   "/purchase-orders/import": "Upload old POs" };
 
-/** The "+" icon: a small menu to add a new customer or vendor, without opening their lists first. */
-function AddMenu({ items }: { items: { path: string; label: string }[] }) {
+interface MenuLink { path: string; label: string }
+
+/** The "+" icon: a small menu to add a new customer, vendor or person, or open their lists. */
+function AddMenu({ adds, views }: { adds: MenuLink[]; views: MenuLink[] }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -66,18 +71,23 @@ function AddMenu({ items }: { items: { path: string; label: string }[] }) {
   }, [open]);
   return (
     <div ref={box} className="relative">
-      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} title="Add a new customer or vendor"
-        className="group flex w-[4.25rem] flex-col items-center gap-1 rounded-xl py-1 text-center">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} title="Add a new customer, vendor or person, or view the lists"
+        className="group flex w-[5rem] flex-col items-center gap-1 rounded-xl py-1 text-center">
         <span className={`grid size-11 place-items-center rounded-full border shadow-sm transition ${open ? "border-navy bg-navy text-white"
           : "border-line bg-white text-navy group-hover:border-navy group-hover:bg-navy group-hover:text-white"}`}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-5" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         </span>
-        <span className="text-[11px] font-medium leading-tight text-muted group-hover:text-navy">Add new</span>
+        <span className="text-[11px] font-medium leading-tight text-muted group-hover:text-navy">Add new / View existing</span>
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-lg border border-line bg-white py-1 shadow-lg">
-          {items.map((i) => (
-            <Link key={i.path} role="menuitem" to={i.path} className="block px-4 py-2 text-sm font-medium text-navy hover:bg-paper">{i.label}</Link>
+        <div role="menu" className="absolute left-0 z-20 mt-1 w-52 overflow-hidden rounded-lg border border-line bg-white py-1 shadow-lg">
+          {([["Add new", adds], ["View existing", views]] as const).map(([title, list]) => list.length > 0 && (
+            <div key={title} role="group" aria-label={title} className="py-1 [&+&]:border-t [&+&]:border-line">
+              <p className="px-4 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-muted uppercase">{title}</p>
+              {list.map((i) => (
+                <Link key={i.path} role="menuitem" to={i.path} className="block px-4 py-1.5 text-sm font-medium text-navy hover:bg-paper">{i.label}</Link>
+              ))}
+            </div>
           ))}
         </div>
       )}
@@ -93,8 +103,9 @@ export default function Home() {
   const allowed = (m: CrmModule | undefined): m is CrmModule => !!m && canOpen(m, isAdmin, modules);
   const cards = CARDS.filter((c) => allowed(find(c.path)));
   const icons = ICONS.map(find).filter(allowed);
-  const adds = [{ path: "/customers", label: "New customer" }, { path: "/vendors", label: "New vendor" }]
-    .filter((a) => allowed(find(a.path))).map((a) => ({ ...a, path: `${a.path}?new=1` }));
+  const lists = ADD_VIEW.map(([path, label]) => ({ path, label, m: find(path) })).filter((x) => allowed(x.m));
+  const adds = lists.map((x) => ({ path: `${x.path}?new=1`, label: x.label }));
+  const views = lists.map((x) => ({ path: x.path, label: x.m!.label }));
 
   return (
     <div>
@@ -107,7 +118,7 @@ export default function Home() {
         </div>
         {(icons.length > 0 || adds.length > 0) && (
           <nav aria-label="Quick links" className="flex flex-wrap gap-1 sm:gap-2">
-            {adds.length > 0 && <AddMenu items={adds} />}
+            {adds.length > 0 && <AddMenu adds={adds} views={views} />}
             {icons.map((m) => (
               <Link key={m.path} to={m.path} title={m.ready ? m.label : `${m.label} (coming soon)`}
                 className="group flex w-[4.25rem] flex-col items-center gap-1 rounded-xl py-1 text-center">

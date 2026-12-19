@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Button, EmptyState, ErrorNote, Field, Input, Modal, PageHeader, Select, Spinner, Textarea, useToast } from "../../components/ui";
 import { api, del, downloadFile, post, put } from "../../lib/api";
 import { formatDate } from "../../lib/inr";
@@ -18,7 +19,13 @@ export default function People() {
   useEffect(() => { if (data) setRows(data); }, [data]);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<PersonFilters>({ status: "active" });
-  const [editing, setEditing] = useState<Person | "new" | null>(null);
+  const [params, setParams] = useSearchParams();
+  // ?new=1 (from the home screen's Add new / View existing menu) opens the Add person form straight away.
+  const [editing, setEditingState] = useState<Person | "new" | null>(params.get("new") ? "new" : null);
+  const setEditing = (v: Person | "new" | null) => {
+    setEditingState(v);
+    if (!v && params.get("new")) setParams({}, { replace: true });
+  };
   const [pending, setPending] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -64,7 +71,7 @@ export default function People() {
 
   return (
     <>
-      <PageHeader title="People" actions={<>
+      <PageHeader title="ETS People" actions={<>
         <Button variant="secondary" busy={exporting} onClick={async () => {
           setExporting(true);
           try { await downloadFile("/api/v1/people/export.xlsx"); } catch (e) { toast((e as Error).message, "error"); }

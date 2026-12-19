@@ -112,7 +112,7 @@ export const MODULES: CrmModule[] = [
     description: "Apply for leave on a calendar, see balances and who's away; admins approve.",
     icon: icon("M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 15l2 2 4-4") },
 
-  { path: "/people", label: "People", group: "People", adminOnly: true, ready: true,
+  { path: "/people", label: "ETS People", group: "People", adminOnly: true, ready: true,
     description: "Everyone who works here: team, contact, birthday, emergency contact, joining date; upload from Excel.",
     icon: icon("M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75") },
 
