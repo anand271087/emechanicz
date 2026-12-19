@@ -221,45 +221,6 @@ export default function PursuitView() {
             </div>
           </Panel>
 
-          <Panel title="Follow-ups">
-            <form className="mb-3 grid gap-2 sm:grid-cols-[9.5rem_1fr]" onSubmit={(e) => {
-              e.preventDefault();
-              if (!note.text.trim()) return toast("Write what happened first");
-              run("note", async () => {
-                await post(`/api/v1/pursuits/${p.id}/notes`, { ...note, next_on: note.next_on || null });
-                setNote({ noted_on: todayIso(), text: "", next_on: "" });
-                await reload();
-              }, "Follow-up added");
-            }}>
-              <Input type="date" aria-label="Date" value={note.noted_on} onChange={(e) => setNote({ ...note, noted_on: e.target.value })} />
-              <Textarea id="followup-text" aria-label="What happened" rows={2} placeholder="e.g. Called Mr. Rao, they are comparing with one more vendor"
-                value={note.text} onChange={(e) => setNote({ ...note, text: e.target.value })} />
-              <label className="flex flex-wrap items-center gap-2 text-sm text-muted sm:col-start-2">
-                <span className="whitespace-nowrap">Next follow-up</span>
-                <Input type="date" aria-label="Next follow-up" className="w-44" value={note.next_on} onChange={(e) => setNote({ ...note, next_on: e.target.value })} />
-                <span className="flex-1" />
-                <Button type="submit" busy={busy === "note"} className="whitespace-nowrap">Add follow-up</Button>
-              </label>
-            </form>
-            {(p.notes ?? []).length === 0 ? <p className="text-sm text-muted">No follow-ups yet.</p> : (
-              <ol className="space-y-2 border-l-2 border-line pl-4">
-                {p.notes!.map((n) => (
-                  <li key={n.id} className="relative text-sm">
-                    <span className="absolute top-1.5 -left-[1.3rem] size-2 rounded-full bg-navy" aria-hidden="true" />
-                    <span className="font-semibold text-navy">{formatDate(n.noted_on)}</span>
-                    <span className="text-muted"> · {n.author_name}</span>
-                    <p className="whitespace-pre-line">{n.text}</p>
-                    {n.next_on && <p className="text-xs text-muted">Next follow-up {formatDate(n.next_on)}</p>}
-                    <button type="button" className="text-xs text-danger hover:underline" onClick={() => {
-                      if (!confirm("Delete this follow-up?")) return;
-                      run(`rmn-${n.id}`, async () => { await del(`/api/v1/pursuits/${p.id}/notes/${n.id}`); await reload(); });
-                    }}>Delete</button>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </Panel>
-
           <Panel title={`Documents from the customer (${files.length})`}>
             {files.length > 0 && (
               <ul className="mb-3 divide-y divide-line">
@@ -331,6 +292,44 @@ export default function PursuitView() {
         </div>
 
         <div className="space-y-4 self-start">
+          <Panel title="Follow-ups" actions={p.follow_up_due ? <span className="text-xs font-semibold text-danger">Due</span> : undefined}>
+            <form className="mb-3 grid gap-2" onSubmit={(e) => {
+              e.preventDefault();
+              if (!note.text.trim()) return toast("Write what happened first");
+              run("note", async () => {
+                await post(`/api/v1/pursuits/${p.id}/notes`, { ...note, next_on: note.next_on || null });
+                setNote({ noted_on: todayIso(), text: "", next_on: "" });
+                await reload();
+              }, "Follow-up added");
+            }}>
+              <Input type="date" aria-label="Date" value={note.noted_on} onChange={(e) => setNote({ ...note, noted_on: e.target.value })} />
+              <Textarea id="followup-text" aria-label="What happened" rows={2} placeholder="e.g. Called Mr. Rao, they are comparing with one more vendor"
+                value={note.text} onChange={(e) => setNote({ ...note, text: e.target.value })} />
+              <label className="grid gap-1 text-sm text-muted">
+                <span>Next follow-up</span>
+                <Input type="date" aria-label="Next follow-up" value={note.next_on} onChange={(e) => setNote({ ...note, next_on: e.target.value })} />
+              </label>
+              <Button type="submit" busy={busy === "note"}>Add follow-up</Button>
+            </form>
+            {(p.notes ?? []).length === 0 ? <p className="text-sm text-muted">No follow-ups yet.</p> : (
+              <ol className="space-y-2 border-l-2 border-line pl-4">
+                {p.notes!.map((n) => (
+                  <li key={n.id} className="relative text-sm">
+                    <span className="absolute top-1.5 -left-[1.3rem] size-2 rounded-full bg-navy" aria-hidden="true" />
+                    <span className="font-semibold text-navy">{formatDate(n.noted_on)}</span>
+                    <span className="text-muted"> · {n.author_name}</span>
+                    <p className="whitespace-pre-line">{n.text}</p>
+                    {n.next_on && <p className="text-xs text-muted">Next follow-up {formatDate(n.next_on)}</p>}
+                    <button type="button" className="text-xs text-danger hover:underline" onClick={() => {
+                      if (!confirm("Delete this follow-up?")) return;
+                      run(`rmn-${n.id}`, async () => { await del(`/api/v1/pursuits/${p.id}/notes/${n.id}`); await reload(); });
+                    }}>Delete</button>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Panel>
+
           <Panel title="Steps">
             <ol className="space-y-2.5">
               {p.steps.map((s) => {
