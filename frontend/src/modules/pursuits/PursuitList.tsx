@@ -34,6 +34,20 @@ export function StepDots({ p }: { p: Pursuit }) {
   );
 }
 
+/** Red flag: requirements were marked gathered (or taken from the quotation) but some answers are missing. */
+function MissingFlag({ p, plain = false }: { p: Pursuit; plain?: boolean }) {
+  const n = p.missing_answers ?? 0;
+  if (p.status !== "open" || !n || stepOf(p, "requirements")?.status !== "done") return null;
+  const cls = "mt-1 inline-flex items-center gap-1 rounded-full bg-danger px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-white";
+  const text = <><span className="size-1.5 rounded-full bg-white" aria-hidden="true" />{n} answer{n === 1 ? "" : "s"} to get</>;
+  // Inside a row that is already a link (phones) it is plain text.
+  if (plain) return <span className={cls}>{text}</span>;
+  return (
+    <Link to={`/pursuits/${p.id}`} onClick={(e) => e.stopPropagation()} title="Open the enquiry and ask the customer for these"
+      className={`${cls} hover:bg-danger/90`}>{text}</Link>
+  );
+}
+
 function NextFollowUp({ p }: { p: Pursuit }) {
   if (!p.next_follow_up || p.status !== "open") return <span className="text-muted">—</span>;
   return (
@@ -186,6 +200,7 @@ export default function PursuitList() {
                   <td className="px-3 py-3 text-sm">
                     {p.status === "open" ? <span className="font-medium">{standing(p)}</span> : <PursuitBadge status={p.status} />}
                     <span className="mt-1 block"><StepDots p={p} /></span>
+                    <MissingFlag p={p} />
                     {p.quotes && <span className="mt-0.5 block text-xs text-muted">{p.quotes.ref_no} · {p.quotes.status === "sent" ? "sent" : "draft"}</span>}
                   </td>
                   <td className="px-3 py-3 text-sm whitespace-nowrap">
@@ -211,6 +226,7 @@ export default function PursuitList() {
                   <p className="text-sm font-medium">{p.party} <span className="font-normal text-muted">· {p.enq_no}</span></p>
                   {p.status === "open" && <p className="text-sm">{standing(p)}</p>}
                   <StepDots p={p} />
+                  <MissingFlag p={p} plain />
                   {(p.follow_up_due || p.quote_overdue) && (
                     <p className="text-xs font-semibold text-danger">{p.quote_overdue ? "Quote overdue" : "Follow-up due"}</p>
                   )}

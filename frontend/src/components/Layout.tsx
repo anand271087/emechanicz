@@ -13,8 +13,10 @@ const MOBILE_TABS = 4;
 export default function Layout() {
   const { email, isAdmin, modules: granted } = useAuth();
   const modules = MODULES.filter((m) => !m.hideInNav && canOpen(m, isAdmin, granted));
+  /** A module shown under its parent (Quotations under New Requirement) when the member has both. */
+  const nested = (m: (typeof modules)[number]) => !!m.parent && modules.some((x) => x.path === m.parent);
   const tabs = [{ path: "/", label: "Home", icon: HOME_ICON },
-    ...modules.filter((m) => m.ready && m.group !== "Admin").slice(0, MOBILE_TABS)];
+    ...modules.filter((m) => m.ready && m.group !== "Admin" && !nested(m)).slice(0, MOBILE_TABS)];
 
   return (
     <div className="min-h-dvh md:flex">
@@ -36,7 +38,8 @@ export default function Layout() {
                 <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-white/45">{group}</p>
                 <div className="space-y-0.5">
                   {items.map((m) => (
-                    <NavLink key={m.path} to={m.path} className={sideLink}>
+                    <NavLink key={m.path} to={m.path}
+                      className={(a) => `${sideLink(a)} ${nested(m) ? "ml-5 border-l border-white/15 pl-3 text-[0.95em]" : ""}`}>
                       {m.icon}<span className="flex-1">{m.label}</span>
                       {!m.ready && <span className="text-[0.65rem] uppercase tracking-wide text-white/40">Soon</span>}
                     </NavLink>

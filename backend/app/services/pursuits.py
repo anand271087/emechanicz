@@ -16,7 +16,7 @@ from app.schemas.pursuit import ChecklistIn, HandlersIn, OutcomeIn, StatusIn, Pu
 from app.services.app_settings import get_setting, set_setting
 from app.services.customer_pos import content_type_for, safe_name
 from app.services.leave import my_person
-from app.services.ref_no import financial_year, today_ist
+from app.services.ref_no import enq_seq, financial_year, today_ist
 from app.services import pursuit_checklist as rq
 from app.services.regions import guess_region
 from app.services.users import directory
@@ -74,11 +74,10 @@ def save_checklist(db, body: ChecklistIn) -> dict:
 
 
 def _next_no(db, today: date) -> str:
-    fy = financial_year(today)
-    pat = re.compile(rf"ETS/ENQ/(\d+)/{re.escape(fy)}")
-    nums = [int(m.group(1)) for r in db.table("pursuits").select("enq_no").execute().data
-            if (m := pat.fullmatch(r["enq_no"]))]
-    return f"ETS/ENQ/{max(nums, default=0) + 1:03d}/{fy}"
+    """Next number of the series enquiries share with quotations (ETS/ENQ/0001/26-27)."""
+    from app.services.quotes import suggest_ref
+
+    return suggest_ref(db, today)
 
 
 def _has_sheet(db, quote_id: str | None) -> bool:
@@ -116,6 +115,8 @@ def _shape(row: dict, today: date, sheet: bool) -> dict:
     is_open = row["status"] == "open"
     return {**row, "notes": notes, "files": files, "steps": steps, "current_step": current, "has_cost_sheet": sheet,
             "done_count": sum(s["status"] != "pending" for s in steps),
+            # Questions still unanswered: shown in red to ask the customer once requirements are marked gathered.
+            "missing_answers": sum(1 for r in row.get("requirements") or [] if not (r.get("a") or "").strip()),
             "next_follow_up": next_on,
             "follow_up_due": bool(is_open and next_on and date.fromisoformat(next_on) <= today),
             "quote_overdue": bool(is_open and due and not quote_done and due < today),
@@ -293,8 +294,10 @@ def _ensure_quote(db, pid: str, user_id: str) -> None:
         return
     today = today_ist()
     title = (p.get("title") or "").strip()
+    # The quotation takes the enquiry's number when it is free (else the next one).
+    same = p["enq_no"] if enq_seq(p["enq_no"], financial_year(today)) is not None and not quotes._ref_taken(db, p["enq_no"]) else ""
     body = QuoteIn(
-        ref_no=quotes.suggest_ref(db, today), customer_id=p["customer_id"], kind_attn=p.get("contact_name") or "",
+        ref_no=same or quotes.suggest_ref(db, today), customer_id=p["customer_id"], kind_attn=p.get("contact_name") or "",
         quote_date=today, intro=get_setting(db, "default_intro") or "", terms=list(get_setting(db, "default_terms") or []),
         currency=p.get("currency") or "INR",
         items=[QuoteItemIn(sl_no=1, description=title)] if title else [],
@@ -396,6 +399,84 @@ def set_step(db, pid: str, key: str, body: StepIn, user: CurrentUser) -> dict:
         steps[key] = {"status": "done", "on": today_ist().isoformat(), "by": my_name(db, user), "note": body.note.strip()}
     _save_steps(db, pid, steps)
     return fetch(db, pid)
+
+
+# Words in a quotation's title / items that tell what kind of work it is, checked in this order.
+_TYPE_WORDS = [("ict", "ict_fixture"), ("toggle", "toggle_fixture"), ("functional", "functional_fixture"),
+               ("fixture", "functional_fixture"), ("jig", "functional_fixture"), ("ate", "ate_with_program"),
+               ("program", "program_development"), ("software", "program_development"), ("rack", "custom_rack"),
+               ("rework", "rework")]
+
+
+def _type_from_text(text: str) -> str:
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    return next((t for w, t in _TYPE_WORDS if w in words), "other")
+
+
+def _quote_answers(q: dict) -> dict[str, str]:
+    """Requirement answers a quotation already gives, by question key (only what it states plainly)."""
+    items = [i for i in q.get("quote_items") or [] if (i.get("description") or "").strip()]
+    title = ((q.get("details") or {}).get("project_title") or "").strip() or (items[0]["description"].strip() if items else "")
+    qty = sum(float(i["qty"]) for i in items if i.get("qty"))
+    count = f"{qty:g} nos (as quoted)" if qty else ""
+    bom = q.get("bom") or []
+    spec = f"BOM in quotation {q['ref_no']} ({len(bom)} parts)" if bom else ""
+    return {"dut": title, "what": title, "fixtures": count, "stations": count, "size": count, "spec": spec}
+
+
+def _fill(reqs: list[dict], answers: dict[str, str]) -> tuple[list[dict], bool]:
+    """Fills only empty answers; what someone typed is never replaced."""
+    out, changed = [], False
+    for r in reqs:
+        v = answers.get(r.get("key") or "", "")
+        if v and not (r.get("a") or "").strip():
+            r, changed = {**r, "a": v}, True
+        out.append(r)
+    return out, changed
+
+
+def from_quote(db, qid: str, user: CurrentUser) -> None:
+    """A quotation made straight away (not from an enquiry) gets its own enquiry in New Requirement, so every
+    quotation is on one screen: at Step 3 of 3 (requirements marked gathered from the quotation), with the answers
+    the quotation gives filled in and the rest left for the team to ask the customer (shown in red)."""
+    from app.services.quotes import fetch_quote
+
+    if db.table("pursuits").select("id").eq("quote_id", qid).execute().data:
+        return
+    q = fetch_quote(db, qid)
+    answers = _quote_answers(q)
+    title = (answers["dut"] or f"Quotation {q['ref_no']}")[:200]
+    etype = _type_from_text(" ".join([title, *(i.get("description") or "" for i in q.get("quote_items") or [])]))
+    on = date.fromisoformat(q["quote_date"])
+    name = my_name(db, user)
+    body = PursuitIn(title=title, customer_id=q["customer_id"], contact_name=q.get("kind_attn") or "", source="other",
+                     enquiry_type=etype, received_on=on, est_value=q.get("subtotal") or None, currency=q.get("currency") or "INR",
+                     owner_name=name if name in _handler_names(db) else "")
+    reqs, _ = _fill(rq.seed(checklist(db)[rq.group_of(etype)]), answers)
+    # The enquiry takes the quotation's number when it is in the shared series and free.
+    taken = db.table("pursuits").select("id").eq("enq_no", q["ref_no"]).execute().data
+    enq_no = q["ref_no"] if enq_seq(q["ref_no"], financial_year(on)) is not None and not taken else _next_no(db, on)
+    db.table("pursuits").insert({
+        **_sync_customer(db, _row(db, body)), "enq_no": enq_no, "created_by": user.id, "status": "open",
+        "outcome_note": "", "closed_on": None, "quote_id": qid, "customer_po_id": None, "requirements": reqs,
+        "steps": {"enquiry": {"status": "done", "on": on.isoformat(), "by": name},
+                  "requirements": {"status": "done", "on": today_ist().isoformat(), "by": name,
+                                   "note": f"Filled from quotation {q['ref_no']}"}},
+    }).execute()
+
+
+def refill_from_quote(db, qid: str) -> None:
+    """After a quotation is edited: its enquiry's still-empty answers are filled from it."""
+    from app.services.quotes import fetch_quote
+
+    rows = db.table("pursuits").select("id, requirements").eq("quote_id", qid).execute().data
+    if not rows:
+        return
+    answers = _quote_answers(fetch_quote(db, qid))
+    for p in rows:
+        reqs, changed = _fill(p.get("requirements") or [], answers)
+        if changed:
+            db.table("pursuits").update({"requirements": reqs, "updated_at": _now()}).eq("id", p["id"]).execute()
 
 
 def generate_quote(db, pid: str, user: CurrentUser) -> dict:

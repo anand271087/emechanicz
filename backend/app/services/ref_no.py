@@ -19,6 +19,17 @@ def format_ref(prefix: str, seq: int, fy: str) -> str:
     return f"ETS/{prefix}{seq}/{fy}"
 
 
+def enq_ref(seq: int, fy: str) -> str:
+    """The shared enquiry / quotation number, e.g. ETS/ENQ/0001/26-27."""
+    return f"ETS/ENQ/{seq:04d}/{fy}"
+
+
+def enq_seq(ref_no: str, fy: str) -> int | None:
+    """Number in ETS/ENQ/<n>/<fy> (older 3-digit ones count too), else None."""
+    m = re.fullmatch(rf"ETS/ENQ/(\d+)/{re.escape(fy)}", (ref_no or "").strip())
+    return int(m.group(1)) if m else None
+
+
 def parse_seq(ref_no: str, prefix: str, fy: str) -> int | None:
     """Sequence number of a ref in the ETS/<prefix><n>/<fy> pattern, else None."""
     m = re.fullmatch(rf"ETS/{re.escape(prefix)}(\d+)/{re.escape(fy)}", ref_no)

@@ -133,19 +133,18 @@ function CompanyForm({ initial, onSaved }: { initial: CompanySettings; onSaved: 
 }
 
 function NumberingForm({ initial, onSaved }: { initial: QuoteSeq; onSaved: () => void }) {
-  const [form, setForm] = useState(initial);
+  // Enquiries and quotations share one series: ETS/ENQ/0001/26-27 (a quotation takes its enquiry's number).
+  const [form, setForm] = useState(initial.prefix === "ENQ" ? initial : { ...initial, prefix: "ENQ", seq: 0 });
   const { busy, error, save } = useSave("Numbering", onSaved);
   return (
-    <FormPanel title="Quotation numbering" busy={busy} error={error} submitLabel="Save numbering"
-      onSubmit={() => save(() => put("/api/v1/settings/quote_seq", { value: form }))}>
+    <FormPanel title="Enquiry and quotation numbering" busy={busy} error={error} submitLabel="Save numbering"
+      onSubmit={() => save(() => put("/api/v1/settings/quote_seq", { value: { ...form, prefix: "ENQ" } }))}>
       <p className="text-sm text-muted">
-        Next suggested ref no: <strong className="text-navy">ETS/{form.prefix}{form.seq + 1}/{form.fy}</strong>.
+        Next number: <strong className="text-navy">ETS/ENQ/{String(form.seq + 1).padStart(4, "0")}/{form.fy}</strong>.
+        Enquiries and quotations share it (a quotation takes its enquiry's number); a number already used is skipped.
         Numbering restarts at 1 each April.
       </p>
-      <div className="grid grid-cols-3 gap-3">
-        <Field label="Prefix">
-          {(id) => <Input id={id} value={form.prefix} onChange={(e) => setForm({ ...form, prefix: e.target.value })} />}
-        </Field>
+      <div className="grid grid-cols-2 gap-3">
         <Field label="Last number used">
           {(id) => <Input id={id} inputMode="numeric" value={form.seq}
             onChange={(e) => setForm({ ...form, seq: Number(e.target.value.replace(/\D/g, "")) || 0 })} />}

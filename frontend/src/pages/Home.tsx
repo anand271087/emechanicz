@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../lib/auth";
-import { canOpen, MODULES, type CrmModule } from "../modules/registry";
+import { canOpen, moduleFor, MODULES, type CrmModule } from "../modules/registry";
 
 function greeting(hour: number) {
   if (hour < 12) return "Good morning";
@@ -24,8 +24,8 @@ interface Card {
 
 /** The big cards, in order. Pages not listed here are reached through a card's links or the icons. */
 const CARDS: Card[] = [
-  { path: "/pursuits", title: "New Requirement", tagline: "From enquiry to quote to order, step by step.", open: "All enquiries",
-    action: { label: "New enquiry", path: "/pursuits/new" }, tint: "text-[#8e44ad]" },
+  { path: "/pursuits", title: "New Requirement", tagline: "Enquiry, requirements and quotation, on one screen.", open: "All enquiries",
+    action: { label: "New enquiry", path: "/pursuits/new" }, links: ["/quotes", "/quotes/new", "/items"], tint: "text-[#8e44ad]" },
   { path: "/quotes", title: "Quotation", tagline: "Price it. Send it. Win the order.", open: "All quotations",
     action: { label: "New quotation", path: "/quotes/new" }, links: ["/customers", "/items"],
     tint: "text-[#2f6fb3]" },
@@ -52,7 +52,7 @@ const ICONS = ["/my-work", "/material-requests", "/customer-pos", "/documents", 
 const ADD_VIEW: [string, string][] = [["/customers", "New customer"], ["/vendors", "New vendor"], ["/people", "New ETS person"]];
 
 const EXTRA_LINKS: Record<string, string> = { "/projects?view=resources": "Who's on what", "/projects?view=day": "Day view", "/delivery-challans/new?direction=inward": "New inward DC", "/purchase-orders/new?step=quote": "Upload vendor quote",
-  "/purchase-orders/import": "Upload old POs" };
+  "/purchase-orders/import": "Upload old POs", "/quotes/new": "Generate quotation" };
 
 interface MenuLink { path: string; label: string }
 
@@ -96,7 +96,9 @@ export default function Home() {
   const name = (session?.user.user_metadata?.name as string | undefined)?.trim();
   const find = (path: string) => MODULES.find((m) => m.path === path);
   const allowed = (m: CrmModule | undefined): m is CrmModule => !!m && canOpen(m, isAdmin, modules);
-  const cards = CARDS.filter((c) => allowed(find(c.path)));
+  // Quotations sit inside the New Requirement card; their own card shows only to members without New Requirement.
+  const cards = CARDS.filter((c) => allowed(find(c.path)))
+    .filter((c, _, all) => !(find(c.path)?.parent && all.some((x) => x.path === find(c.path)?.parent)));
   const icons = ICONS.map(find).filter(allowed);
   const adds = ADD_VIEW.filter(([path]) => allowed(find(path))).map(([path, label]) => ({ path: `${path}?new=1`, label }));
 
@@ -134,7 +136,7 @@ export default function Home() {
             links={(c.links ?? []).flatMap((p) => {
               const m = find(p);
               if (m) return allowed(m) ? [{ path: p, label: m.label }] : [];
-              return EXTRA_LINKS[p] ? [{ path: p, label: EXTRA_LINKS[p] }] : [];
+              return EXTRA_LINKS[p] && allowed(moduleFor(p.split("?")[0])) ? [{ path: p, label: EXTRA_LINKS[p] }] : [];
             })} />
         ))}
       </div>

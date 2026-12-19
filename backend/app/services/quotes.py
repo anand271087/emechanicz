@@ -8,7 +8,7 @@ from app.services import item_descriptions, parts, users
 from app.services.amount_words import amount_in_words
 from app.services.app_settings import get_setting, set_setting
 from app.services.quote_logic import compute_totals
-from app.services.ref_no import financial_year, format_ref, parse_seq, today_ist
+from app.services.ref_no import enq_ref, enq_seq, financial_year, today_ist
 
 QUOTE_SELECT = "*, customers(*), quote_items(*), quote_bom(*)"
 
@@ -20,32 +20,37 @@ def _ref_taken(db, ref_no: str, exclude_id: str | None = None) -> bool:
     return bool(q.execute().data)
 
 
-def _highest_used(db, prefix: str, fy: str) -> int:
-    rows = db.table("quotes").select("ref_no").ilike("ref_no", f"%/{fy}").execute().data
-    return max((s for r in rows if (s := parse_seq(r["ref_no"], prefix, fy)) is not None), default=0)
+# Enquiries and quotations share one number series, ETS/ENQ/0001/26-27: a quotation takes its enquiry's number,
+# and a quotation made straight away gives its number to the enquiry made for it. `quote_seq` (prefix ENQ) holds the
+# last number an admin says was used; older settings with another prefix are ignored.
+def _used_numbers(db, fy: str) -> set[int]:
+    refs = [r["ref_no"] for r in db.table("quotes").select("ref_no").ilike("ref_no", f"%/{fy}").execute().data]
+    refs += [r["enq_no"] for r in db.table("pursuits").select("enq_no").execute().data]
+    return {s for r in refs if (s := enq_seq(r, fy)) is not None}
 
 
 def suggest_ref(db, on: date | None = None) -> str:
-    """Next free ref for the financial year of `on` (default: today in India)."""
+    """Next free number of the shared enquiry / quotation series for the financial year of `on` (default: today)."""
     state = get_setting(db, "quote_seq")
-    prefix, fy = state.get("prefix", "P"), financial_year(on or today_ist())
-    counter = state["seq"] if state.get("fy") == fy else 0
-    seq = max(counter, _highest_used(db, prefix, fy)) + 1
-    while _ref_taken(db, format_ref(prefix, seq, fy)):
+    fy = financial_year(on or today_ist())
+    counter = state["seq"] if state.get("prefix") == "ENQ" and state.get("fy") == fy else 0
+    used = _used_numbers(db, fy)
+    seq = max(counter, max(used, default=0)) + 1
+    while seq in used or _ref_taken(db, enq_ref(seq, fy)):
         seq += 1
-    return format_ref(prefix, seq, fy)
+    return enq_ref(seq, fy)
 
 
 def _advance_sequence(db, ref_no: str, quote_date: date) -> None:
     """Move the counter past ref_no; never rewind it to an older financial year."""
     state = get_setting(db, "quote_seq")
-    prefix, fy = state.get("prefix", "P"), financial_year(quote_date)
-    seq = parse_seq(ref_no, prefix, fy)
+    fy = financial_year(quote_date)
+    seq = enq_seq(ref_no, fy)
     if seq is None:
         return
-    same_fy = state.get("fy") == fy
-    if (same_fy and seq > state["seq"]) or (not same_fy and fy > state.get("fy", "")):
-        set_setting(db, "quote_seq", {"prefix": prefix, "fy": fy, "seq": seq})
+    same = state.get("prefix") == "ENQ" and state.get("fy") == fy
+    if (same and seq > state["seq"]) or (not same and fy >= state.get("fy", "")):
+        set_setting(db, "quote_seq", {"prefix": "ENQ", "fy": fy, "seq": seq})
 
 
 def fetch_quote(db, qid: str) -> dict:

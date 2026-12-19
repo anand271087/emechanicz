@@ -18,7 +18,8 @@ def payload(cid, ref="ETS/P302/26-27", items=None):
 
 def test_next_ref_suggests_following_number():
     c, _, _ = setup()
-    assert c.get("/api/v1/quotes/next-ref").json()["ref_no"].startswith("ETS/P302/")
+    # the old ETS/P… counter (prefix P) is ignored: quotations share the enquiry series
+    assert c.get("/api/v1/quotes/next-ref").json()["ref_no"].startswith("ETS/ENQ/0001/")
 
 
 def test_create_computes_subtotal_and_words():
@@ -43,8 +44,8 @@ def test_create_with_suggested_ref_bumps_sequence():
 def test_manual_higher_ref_moves_sequence_forward():
     c, db, cid = setup()
     fy = c.get("/api/v1/quotes/next-ref").json()["ref_no"].split("/")[-1]
-    c.post("/api/v1/quotes", json=payload(cid, ref=f"ETS/P350/{fy}"))
-    assert c.get("/api/v1/quotes/next-ref").json()["ref_no"] == f"ETS/P351/{fy}"
+    c.post("/api/v1/quotes", json=payload(cid, ref=f"ETS/ENQ/0350/{fy}"))
+    assert c.get("/api/v1/quotes/next-ref").json()["ref_no"] == f"ETS/ENQ/0351/{fy}"
 
 
 def test_duplicate_ref_returns_409_with_suggestion():

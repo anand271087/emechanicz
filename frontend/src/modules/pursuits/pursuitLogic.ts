@@ -71,6 +71,8 @@ export interface Pursuit {
   customer_pos: { id: string; po_no: string; po_date: string | null } | null;
   current_step: StepKey | null;
   done_count: number;
+  /** Questions still unanswered (flagged red to ask the customer once requirements are marked gathered). */
+  missing_answers?: number;
   next_follow_up: string | null;
   follow_up_due: boolean;
   quote_overdue: boolean;

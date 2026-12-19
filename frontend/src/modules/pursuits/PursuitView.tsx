@@ -26,25 +26,27 @@ function StepIcon({ s, current }: { s: Step; current: boolean }) {
 }
 
 /** The answer box for one requirement question, by its kind. */
-function Answer({ r, id, onChange }: { r: Requirement; id: string; onChange: (a: string) => void }) {
+function Answer({ r, id, onChange, flag = false }: { r: Requirement; id: string; onChange: (a: string) => void; flag?: boolean }) {
+  // A missing answer (requirements marked gathered, nothing filled in) is outlined in red: ask the customer.
+  const C = `py-1! text-sm! ${flag ? "border-danger! bg-danger-soft/40" : ""}`;
   switch (r.kind) {
     case "date":
-      return <Input id={id} type="date" className="py-1! text-sm!" value={r.a} onChange={(e) => onChange(e.target.value)} />;
+      return <Input id={id} type="date" className={C} value={r.a} onChange={(e) => onChange(e.target.value)} />;
     case "yesno":
       return (
-        <Select id={id} className="py-1! text-sm!" value={r.a} onChange={(e) => onChange(e.target.value)}>
+        <Select id={id} className={C} value={r.a} onChange={(e) => onChange(e.target.value)}>
           <option value="">Pick…</option><option>Yes</option><option>No</option>
         </Select>
       );
     case "choice":
       return (
-        <Select id={id} className="py-1! text-sm!" value={r.a} onChange={(e) => onChange(e.target.value)}>
+        <Select id={id} className={C} value={r.a} onChange={(e) => onChange(e.target.value)}>
           <option value="">{r.hint || "Pick…"}</option>
           {[...(r.a && !(r.options ?? []).includes(r.a) ? [r.a] : []), ...(r.options ?? [])].map((o) => <option key={o}>{o}</option>)}
         </Select>
       );
     default:
-      return <Input id={id} className="py-1! text-sm!" value={r.a} placeholder={r.hint || "Answer"} onChange={(e) => onChange(e.target.value)} />;
+      return <Input id={id} className={C} value={r.a} placeholder={r.hint || "Answer"} onChange={(e) => onChange(e.target.value)} />;
   }
 }
 
@@ -78,6 +80,7 @@ export default function PursuitView() {
   const quoteDone = stepOf(p, "quote")?.status === "done";
   /** "Delivery expected by" is shown under Follow-ups, not with the other questions. */
   const di = reqs.findIndex((r) => r.key === "delivery");
+  const missing = reqs.filter((r) => !(r.a ?? "").trim()).length;
   /** Ticked documents (only ones still on the enquiry). */
   const sel = picked.filter((fid) => files.some((f) => f.id === fid));
   const togglePick = (fid: string) => setPicked(sel.includes(fid) ? sel.filter((x) => x !== fid) : [...sel, fid]);
@@ -246,6 +249,18 @@ export default function PursuitView() {
           )}
 
           <Panel title="Requirements" actions={
+            <span className="flex items-center gap-3">
+            {reqDone && missing > 0 && (
+              <button type="button" title="These questions have no answer yet: ask the customer"
+                onClick={() => {
+                  const i = reqs.findIndex((x) => !(x.a ?? "").trim());
+                  document.getElementById(i === di ? "delivery-input" : `req-${i}`)?.focus();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-danger px-3 py-1 text-xs font-semibold text-white hover:bg-danger/90">
+                <span className="size-1.5 rounded-full bg-white" aria-hidden="true" />
+                {missing} answer{missing === 1 ? "" : "s"} missing: ask the customer
+              </button>
+            )}
             <label className="flex items-center gap-2 text-sm">
               <span className="text-muted">Requirements gathered</span>
               <select aria-label="Requirements gathered" disabled={!open || busy !== ""}
@@ -255,7 +270,8 @@ export default function PursuitView() {
                 <option value="no">No</option>
                 <option value="yes">Yes</option>
               </select>
-            </label>}>
+            </label>
+            </span>}>
             {reqs.length === 0 && <p className="text-sm text-muted">No questions. Add one below.</p>}
             <ol className="grid gap-x-4 gap-y-2 md:grid-cols-2">
               {reqs.map((r, i) => {
@@ -271,7 +287,7 @@ export default function PursuitView() {
                         onClick={() => setAnswers(reqs.filter((_, j) => j !== i))}>✕</button>
                     </label>
                     <div className="flex items-center gap-1.5">
-                      <div className="min-w-0 flex-1"><Answer r={r} id={`req-${i}`} onChange={(a) => setAnswer(i, a)} /></div>
+                      <div className="min-w-0 flex-1"><Answer r={r} id={`req-${i}`} flag={reqDone && !r.a.trim()} onChange={(a) => setAnswer(i, a)} /></div>
                       {r.upload_kind && r.key && (
                         <button type="button" disabled={busy === `upload-${r.key}`} onClick={() => pick(r.upload_kind as FileKind, r.key)}
                           title="Upload a photo or document for this question" aria-label={`Upload for question ${i + 1}`}
@@ -413,7 +429,8 @@ export default function PursuitView() {
             {di >= 0 && (
               <label className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-3 text-sm">
                 <span className="font-medium">Delivery expected by</span>
-                <Input type="date" className="w-40 py-1! text-sm!" aria-label="Delivery expected by" disabled={!open}
+                <Input id="delivery-input" type="date" aria-label="Delivery expected by" disabled={!open}
+                  className={`w-40 py-1! text-sm! ${reqDone && !(delivery ?? reqs[di].a) ? "border-danger! bg-danger-soft/40" : ""}`}
                   value={delivery ?? reqs[di].a} onChange={(e) => saveDelivery(e.target.value)} />
               </label>
             )}

@@ -24,6 +24,8 @@ export interface CrmModule {
   ready: boolean;
   /** Left out of the sidebar and phone tabs (reached from the home screen icons instead). */
   hideInNav?: boolean;
+  /** Shown under this module in the sidebar (and inside its home card) when the member can open both. */
+  parent?: string;
 }
 
 /** Names shown next to the access checkboxes in Settings → Team members. */
@@ -54,7 +56,7 @@ export const MODULES: CrmModule[] = [
   { path: "/pursuits", label: "New Requirement", group: "Sales", access: ["pursuits"], ready: true,
     description: "Customer enquiries step by step: requirements, go / no-go, concept drawing, BOM and pricing, quote, follow-up, won or lost.",
     icon: icon("M3 12h4l3-8 4 16 3-8h4") },
-  { path: "/quotes", label: "Quotations", group: "Sales", access: ["quotations"], ready: true,
+  { path: "/quotes", label: "Quotations", group: "Sales", access: ["quotations"], ready: true, parent: "/pursuits",
     description: "Create, download and email quotations.",
     icon: icon("M7 3h7l5 5v13H7zM14 3v5h5M10 12h6M10 16h6") },
   { path: "/customer-pos", label: "Customer POs", group: "Sales", access: ["customer_pos"], ready: true,

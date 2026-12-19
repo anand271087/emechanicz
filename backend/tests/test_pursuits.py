@@ -1,4 +1,5 @@
 from tests.fakes import make_client
+from app.services.ref_no import today_ist
 
 BASE = "/api/v1/pursuits"
 
@@ -29,11 +30,11 @@ def test_module_key_is_required():
 def test_create_numbers_and_seeds_checklist_and_first_step():
     c, db = _setup()
     p = _new(c)
-    assert p["enq_no"] == "ETS/ENQ/001/26-27"
+    assert p["enq_no"] == "ETS/ENQ/0001/26-27" and p["quotes"]["ref_no"] == "ETS/ENQ/0001/26-27"  # the draft takes its number
     assert [r["q"] for r in p["requirements"]] == ["Part to be tested", "Number of fixtures", "Delivery expected by"]
     assert step(p, "enquiry")["status"] == "done"
     assert p["current_step"] == "requirements" and p["status"] == "open" and p["party"] == "Azoox"
-    assert _new(c)["enq_no"] == "ETS/ENQ/002/26-27"
+    assert _new(c)["enq_no"] == "ETS/ENQ/0002/26-27"
 
 
 def test_new_company_typed_or_customer_needed():
@@ -360,3 +361,58 @@ def test_sent_quotation_keeps_it_given():
     next(q for q in db.tables["quotes"] if q["id"] == p["quote_id"])["status"] = "sent"
     r = c.patch(f"{BASE}/{p['id']}/status", json={"status": "open"})
     assert r.status_code == 422 and "sent" in r.json()["detail"]
+
+
+def _real_checklist(db):
+    from app.services.pursuit_checklist import DEFAULT_CHECKLIST
+    next(s for s in db.tables["app_settings"] if s["key"] == "pursuit_checklist")["value"] = DEFAULT_CHECKLIST
+
+
+QUOTE = {"ref_no": "ETS/P401/26-27", "customer_id": "c1", "kind_attn": "Mr. Rao", "quote_date": "2026-12-15",
+         "items": [{"sl_no": 1, "description": "Functional test fixture for BLDC controller", "qty": 2, "unit_price": 150000}]}
+
+
+def test_quotation_made_directly_gets_its_enquiry_at_step_3():
+    c, db = _setup()
+    _real_checklist(db)
+    q = c.post("/api/v1/quotes", json=QUOTE).json()
+    rows = c.get(BASE).json()
+    assert len(rows) == 1
+    p = c.get(f"{BASE}/{rows[0]['id']}").json()
+    assert p["quote_id"] == q["id"] and p["current_step"] == "quote"
+    assert step(p, "requirements")["status"] == "done" and "ETS/P401/26-27" in step(p, "requirements")["note"]
+    assert p["enquiry_type"] == "functional_fixture" and p["title"] == "Functional test fixture for BLDC controller"
+    assert p["contact_name"] == "Mr. Rao" and p["received_on"] == "2026-12-15" and p["est_value"] == 300000
+    answers = {r["key"]: r["a"] for r in p["requirements"]}
+    assert answers["dut"] == "Functional test fixture for BLDC controller" and answers["fixtures"] == "2 nos (as quoted)"
+    assert answers["tests"] == "" and p["missing_answers"] == sum(1 for a in answers.values() if not a) > 0
+    # editing the quotation fills only empty answers; a typed answer stays
+    items = [{**r, "a": "Typed by us"} if r["key"] == "fixtures" else r for r in p["requirements"]]
+    c.put(f"{BASE}/{p['id']}/requirements", json={"items": items, "done": False})
+    body = {**QUOTE, "items": QUOTE["items"] + [{"sl_no": 2, "description": "Spare probes", "qty": 3, "unit_price": 100}]}
+    c.put(f"/api/v1/quotes/{q['id']}", json=body)
+    answers = {r["key"]: r["a"] for r in c.get(f"{BASE}/{p['id']}").json()["requirements"]}
+    assert answers["fixtures"] == "Typed by us"
+
+
+def test_quotation_from_an_enquiry_makes_no_second_enquiry():
+    c, db = _setup()
+    p = _new(c)  # gets its draft quotation
+    assert p["quote_id"]
+    c.put(f"/api/v1/quotes/{p['quote_id']}", json={**QUOTE, "ref_no": p["quotes"]["ref_no"]})
+    c.post(f"/api/v1/quotes/{p['quote_id']}/duplicate")
+    assert len(db.tables["pursuits"]) == 2  # the enquiry, plus one for the duplicate made straight away
+
+
+def test_enquiries_and_quotations_share_one_number_series():
+    c, db = _setup()
+    p = _new(c)  # the enquiry's draft quotation takes the enquiry's number
+    assert p["enq_no"].startswith("ETS/ENQ/0001/") and p["quotes"]["ref_no"] == p["enq_no"]
+    fy = p["enq_no"].rsplit("/", 1)[1]
+    # a quotation made straight away takes the next number, and its enquiry takes the same one
+    ref = c.get("/api/v1/quotes/next-ref").json()["ref_no"]
+    assert ref == f"ETS/ENQ/0002/{fy}"
+    q = c.post("/api/v1/quotes", json={**QUOTE, "ref_no": ref, "quote_date": today_ist().isoformat()}).json()
+    made = next(r for r in db.tables["pursuits"] if r["quote_id"] == q["id"])
+    assert made["enq_no"] == ref
+    assert _new(c)["enq_no"] == f"ETS/ENQ/0003/{fy}"
