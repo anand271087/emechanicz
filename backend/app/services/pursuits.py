@@ -12,7 +12,7 @@ from datetime import date, datetime, timezone
 from fastapi import HTTPException
 
 from app.deps import CurrentUser
-from app.schemas.pursuit import ChecklistIn, OutcomeIn, PursuitIn, PursuitNoteIn, RequirementsIn, StepIn
+from app.schemas.pursuit import ChecklistIn, HandlersIn, OutcomeIn, PursuitIn, PursuitNoteIn, RequirementsIn, StepIn
 from app.services.app_settings import get_setting, set_setting
 from app.services.customer_pos import content_type_for, safe_name
 from app.services.leave import my_person
@@ -51,6 +51,20 @@ def my_name(db, user: CurrentUser) -> str:
     if person:
         return person["name"]
     return directory(db).get(user.id) or (user.email.split("@")[0] if user.email else "Team member")
+
+
+def handlers(db) -> list[str]:
+    """Extra names for "Handled from ETS" (admin-edited; empty until migration 035 is applied)."""
+    rows = db.table("app_settings").select("value").eq("key", "pursuit_handlers").execute().data
+    return list(rows[0]["value"] or []) if rows else []
+
+
+def save_handlers(db, body: HandlersIn) -> list[str]:
+    if db.table("app_settings").select("key").eq("key", "pursuit_handlers").execute().data:
+        set_setting(db, "pursuit_handlers", body.names)
+    else:
+        db.table("app_settings").insert({"key": "pursuit_handlers", "value": body.names}).execute()
+    return body.names
 
 
 def checklist(db) -> list[str]:
@@ -165,9 +179,18 @@ def options(db, user: CurrentUser | None = None) -> dict:
             "steps": [{"key": k, "name": n, "optional": o} for k, n, o in STEPS],
             "checklist": checklist(db),
             # names for "Handled from ETS": everyone working here (People list)
-            "people": sorted({r["name"] for r in db.table("people").select("name, active").execute().data
-                              if r.get("active", True) and (r.get("name") or "").strip()}, key=str.lower),
-            "me": my_name(db, user) if user else ""}
+            "people": (names := _handler_names(db)),
+            "handlers": handlers(db),
+            "me": me if user and (me := my_name(db, user)) in names else ""}
+
+
+def _handler_names(db) -> list[str]:
+    """Everyone working here (People list) plus the admin's extra names, A to Z."""
+    names = {r["name"].strip() for r in db.table("people").select("name, active").execute().data
+             if r.get("active", True) and (r.get("name") or "").strip()}
+    seen = {n.lower() for n in names}
+    names |= {n for n in handlers(db) if n.lower() not in seen}
+    return sorted(names, key=str.lower)
 
 
 def _row(db, body: PursuitIn) -> dict:
@@ -276,7 +299,7 @@ def create(db, body: PursuitIn, user: CurrentUser) -> dict:
     today = today_ist()
     name = my_name(db, user)
     row = _sync_customer(db, _row(db, body))
-    row["owner_name"] = row["owner_name"] or name
+    row["owner_name"] = row["owner_name"] or (name if name in _handler_names(db) else "")
     row = db.table("pursuits").insert({
         **row, "enq_no": _next_no(db, today), "created_by": user.id, "status": "open", "outcome_note": "",
         "closed_on": None, "quote_id": None, "customer_po_id": None, **_status_change("open", body, today),

@@ -86,6 +86,7 @@ export interface PursuitOptions {
   steps: { key: StepKey; name: string; optional: boolean }[];
   checklist: string[];
   people?: string[];
+  handlers?: string[];
   me?: string;
 }
 

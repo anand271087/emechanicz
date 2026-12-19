@@ -374,6 +374,7 @@ class FakeDB:
                                                 {"name": "Assembly", "steps": []},
                                                 {"name": "Shipment", "steps": ["Packing"]}]},
             {"key": "roles", "value": [{"name": "Engineer", "modules": ["projects", "leave", "tasks"], "can_assign_tasks": False}]},
+            {"key": "pursuit_handlers", "value": ["Ramya", "Yuvaraj", "Sam"]},
             {"key": "pursuit_checklist", "value": ["Part to be tested", "Number of fixtures", "Delivery expected by"]},
         ]
 

@@ -88,6 +88,19 @@ class PursuitNoteIn(BaseModel):
         return _required(v, "Write what happened")
 
 
+class HandlersIn(BaseModel):
+    names: list[str]
+
+    @field_validator("names")
+    @classmethod
+    def clean(cls, v: list[str]) -> list[str]:
+        out: list[str] = []
+        for n in (" ".join(x.split()) for x in v):
+            if n and n.lower() not in (o.lower() for o in out):
+                out.append(n[:80])
+        return out
+
+
 class ChecklistIn(BaseModel):
     questions: list[str]
 

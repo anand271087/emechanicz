@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 
 from app.deps import CurrentUser, get_current_user, get_db
-from app.schemas.pursuit import ChecklistIn, OutcomeIn, PursuitIn, PursuitNoteIn, QuoteLinkIn, RequirementsIn, StepIn
+from app.schemas.pursuit import ChecklistIn, HandlersIn, OutcomeIn, PursuitIn, PursuitNoteIn, QuoteLinkIn, RequirementsIn, StepIn
 from app.services import pursuits as svc
 
 router = APIRouter(prefix="/api/v1/pursuits", tags=["pursuit"], dependencies=[Depends(get_current_user)])
@@ -24,6 +24,13 @@ def save_checklist(body: ChecklistIn, db=Depends(get_db), user: CurrentUser = De
     if user.role != "admin":
         raise HTTPException(403, "Only an admin can change the requirement questions.")
     return svc.save_checklist(db, body)
+
+
+@router.put("/handlers")
+def save_handlers(body: HandlersIn, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    if user.role != "admin":
+        raise HTTPException(403, "Only an admin can change the Handled from ETS names.")
+    return svc.save_handlers(db, body)
 
 
 @router.get("/price-check")

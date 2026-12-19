@@ -6,6 +6,7 @@ import { useAuth } from "../../lib/auth";
 import { formatDate, formatMoney } from "../../lib/inr";
 import { useLoad } from "../../lib/useLoad";
 import ChecklistDialog from "./ChecklistDialog";
+import HandlersDialog from "./HandlersDialog";
 import {
   ENQUIRY_TYPE_LABELS, pipeline, stepOf, standing, STATUS_LABELS, STATUS_STYLES, STEP_SHORT, type Pursuit, type PursuitStatus, type StepKey,
 } from "./pursuitLogic";
@@ -49,6 +50,7 @@ export default function PursuitList() {
   const [status, setStatus] = useState("open");
   const [step, setStep] = useState<StepKey | "">("");
   const [editChecklist, setEditChecklist] = useState(false);
+  const [editHandlers, setEditHandlers] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => setQuery(search), 250);
@@ -64,6 +66,7 @@ export default function PursuitList() {
   return (
     <>
       <PageHeader title="New Requirement" actions={<>
+        {isAdmin && <Button variant="secondary" onClick={() => setEditHandlers(true)}>Handled from ETS names</Button>}
         {isAdmin && <Button variant="secondary" onClick={() => setEditChecklist(true)}>Requirement questions</Button>}
         <Button onClick={() => navigate("/pursuits/new")}>New enquiry</Button>
       </>}>
@@ -163,6 +166,7 @@ export default function PursuitList() {
         </div>
       )}
       {editChecklist && <ChecklistDialog onClose={() => setEditChecklist(false)} />}
+      {editHandlers && <HandlersDialog onClose={() => setEditHandlers(false)} />}
     </>
   );
 }

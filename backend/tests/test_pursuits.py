@@ -231,4 +231,15 @@ def test_options_list_employees_for_handled_from_ets():
                             {"id": "pp3", "name": "Old Staff", "active": False}]
     opts = c.get(f"{BASE}/options").json()
     assert opts["people"][:2] == ["anita S", "Ravi K"] or {"anita S", "Ravi K"} <= set(opts["people"])
-    assert "Old Staff" not in opts["people"] and opts["me"]
+    assert "Old Staff" not in opts["people"]
+
+
+def test_handled_from_ets_adds_admin_names_and_skips_login_name():
+    c, db = _setup()
+    db.tables["people"] += [{"id": "pp1", "name": "Ravi K", "active": True}]
+    opts = c.get(f"{BASE}/options").json()
+    assert {"Ramya", "Yuvaraj", "Sam", "Ravi K"} <= set(opts["people"]) and opts["me"] == ""
+    assert c.put(f"{BASE}/handlers", json={"names": [" Ramya ", "ramya", "Sam", ""]}).json() == ["Ramya", "Sam"]
+    assert "Yuvaraj" not in c.get(f"{BASE}/options").json()["people"]
+    u, _ = _setup(role="user")
+    assert u.put(f"{BASE}/handlers", json={"names": ["X"]}).status_code == 403
