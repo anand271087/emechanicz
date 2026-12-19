@@ -1,15 +1,13 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Button, ErrorNote, Field, Input, Panel, Select, Spinner, Textarea, useToast } from "../../components/ui";
+import { Button, ErrorNote, Input, Panel, Select, Spinner, Textarea, useToast } from "../../components/ui";
 import { api, del, downloadFile, post, put, uploadFiles } from "../../lib/api";
 import { formatDate, formatMoney } from "../../lib/inr";
 import { useLoad } from "../../lib/useLoad";
 import { formatSize } from "../customer-pos/cpoLogic";
 import { DOWNLOAD_ICON, UPLOAD_ICON } from "../customer-pos/FileDrop";
-import { PursuitBadge } from "./PursuitList";
-import StatusSelect from "./StatusSelect";
 import {
-  ENQUIRY_TYPE_LABELS, FILE_KIND_LABELS, openPursuitFile, SOURCE_LABELS, standing, statusText, STEP_HINT, stepOf, tooBig,
+  ENQUIRY_TYPE_LABELS, FILE_KIND_LABELS, openPursuitFile, SOURCE_LABELS, STEP_HINT, stepOf, tooBig,
   type FileKind, type Pursuit, type PursuitFile, type PursuitOptions, type Requirement, type Step, type StepKey,
 } from "./pursuitLogic";
 
@@ -31,22 +29,22 @@ function StepIcon({ s, current }: { s: Step; current: boolean }) {
 function Answer({ r, id, onChange }: { r: Requirement; id: string; onChange: (a: string) => void }) {
   switch (r.kind) {
     case "date":
-      return <Input id={id} type="date" className="sm:w-52" value={r.a} onChange={(e) => onChange(e.target.value)} />;
+      return <Input id={id} type="date" className="py-1! text-sm!" value={r.a} onChange={(e) => onChange(e.target.value)} />;
     case "yesno":
       return (
-        <Select id={id} className="sm:w-40" value={r.a} onChange={(e) => onChange(e.target.value)}>
+        <Select id={id} className="py-1! text-sm!" value={r.a} onChange={(e) => onChange(e.target.value)}>
           <option value="">Pick…</option><option>Yes</option><option>No</option>
         </Select>
       );
     case "choice":
       return (
-        <Select id={id} className="sm:w-60" value={r.a} onChange={(e) => onChange(e.target.value)}>
+        <Select id={id} className="py-1! text-sm!" value={r.a} onChange={(e) => onChange(e.target.value)}>
           <option value="">{r.hint || "Pick…"}</option>
           {[...(r.a && !(r.options ?? []).includes(r.a) ? [r.a] : []), ...(r.options ?? [])].map((o) => <option key={o}>{o}</option>)}
         </Select>
       );
     default:
-      return <Textarea id={id} rows={1} value={r.a} placeholder={r.hint || "Answer"} onChange={(e) => onChange(e.target.value)} />;
+      return <Input id={id} className="py-1! text-sm!" value={r.a} placeholder={r.hint || "Answer"} onChange={(e) => onChange(e.target.value)} />;
   }
 }
 
@@ -54,7 +52,7 @@ export default function PursuitView() {
   const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { data: p, error, reload, setData } = useLoad(() => api<Pursuit>(`/api/v1/pursuits/${id}`), [id]);
+  const { data: p, error, reload } = useLoad(() => api<Pursuit>(`/api/v1/pursuits/${id}`), [id]);
   const { data: opts } = useLoad(() => api<PursuitOptions>("/api/v1/pursuits/options"), []);
   const [busy, setBusy] = useState("");
   const [answers, setAnswers] = useState<Requirement[] | null>(null);
@@ -122,7 +120,7 @@ export default function PursuitView() {
   const addQuestion = () => { setAnswers([...reqs, { q: newQ.trim(), a: "", kind: "text" }]); setNewQ(""); };
 
   const fileChip = (f: PursuitFile) => (
-    <span key={f.id} className="inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-paper py-0.5 pr-1 pl-2 text-xs">
+    <span key={f.id} className="inline-flex max-w-40 items-center gap-1 rounded-md border border-line bg-paper pr-1 pl-1.5 text-[11px] font-normal">
       <button type="button" className="truncate font-medium text-navy hover:underline" title={`Open ${f.name}`}
         onClick={() => openPursuitFile(p.id, f).catch((e) => toast(e.message))}>{f.name}</button>
       <button type="button" aria-label={`Delete ${f.name}`} className="px-1 text-danger hover:bg-danger-soft"
@@ -136,14 +134,11 @@ export default function PursuitView() {
   return (
     <div>
       <Link to="/pursuits" className="text-sm font-medium text-navy hover:underline">← New Requirement</Link>
-      <div className="mt-2 mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div className="mt-1 mb-3 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-navy">{p.title}</h1>
-          <p className="mt-0.5 font-medium">{p.party}{!p.customer_id && <span className="font-normal text-muted"> · new company</span>}</p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
-            {p.status === "won" ? <PursuitBadge status={p.status} label={statusText(p)} /> : <StatusSelect p={p} onSaved={(next) => setData(next)} />}
-            <span className="text-muted">{p.enq_no}</span>
-            {open && <span className="font-medium">{standing(p)}</span>}
+          <h1 className="text-xl font-bold text-navy">{p.title}
+            <span className="ml-2 text-base font-medium text-ink">· {p.party}{!p.customer_id && <span className="font-normal text-muted"> (new company)</span>}</span></h1>
+          <div className="flex flex-wrap items-center gap-2 text-sm empty:hidden">
             {p.quote_overdue && <span className="font-semibold text-danger">Quote overdue</span>}
             {p.follow_up_due && <span className="font-semibold text-danger">Follow-up due</span>}
           </div>
@@ -157,21 +152,18 @@ export default function PursuitView() {
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
-        <div className="space-y-4">
-          {open && cur && (
+      <div className="grid gap-3 lg:grid-cols-[1fr_21rem]">
+        <div className="space-y-3">
+          {open && cur === "quote" && (
             <section className="rounded-lg border-2 border-navy bg-fixture-soft/40 p-4" aria-label="Next step">
               <p className="text-xs font-semibold tracking-wide text-muted uppercase">Now</p>
               <h2 className="text-lg font-bold text-navy">{stepOf(p, cur)?.name}</h2>
               <p className="mt-1 text-sm">{STEP_HINT[cur]}</p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                {cur === "requirements" && <Button busy={busy === "req-done"} onClick={() => saveReqs(true)}>Mark requirements gathered</Button>}
-                {cur === "quote" && <>
                   {p.quotes
                     ? <Button variant="secondary" onClick={() => navigate(`/quotes/${p.quotes!.id}/pricing`)}>Open costing sheet</Button>
                     : <Button variant="secondary" onClick={() => navigate("/quotes/new")}>New quotation</Button>}
                   <Button busy={busy === "step-quote-done"} onClick={() => step("quote", "done", "Quotation submitted")}>Mark submitted</Button>
-                </>}
               </div>
             </section>
           )}
@@ -184,34 +176,45 @@ export default function PursuitView() {
             </section>
           )}
 
-          <Panel title="Requirements" actions={stepOf(p, "requirements")?.status === "done" ? <span className="text-xs font-semibold text-sent">✓ Gathered</span> : undefined}>
+          <Panel title="Requirements" actions={
+            <label className="flex items-center gap-2 text-sm">
+              <span className="text-muted">Requirements gathered</span>
+              <select aria-label="Requirements gathered" disabled={!open || busy !== ""}
+                value={stepOf(p, "requirements")?.status === "done" ? "yes" : "no"}
+                onChange={(e) => e.target.value === "yes" ? saveReqs(true) : step("requirements", "reopen", "Requirements reopened")}
+                className={`rounded-full border px-3 py-1 text-sm font-semibold ${stepOf(p, "requirements")?.status === "done" ? "border-sent/40 bg-sent/10 text-sent" : "border-line bg-paper text-ink"}`}>
+                <option value="no">No</option>
+                <option value="yes">Yes</option>
+              </select>
+            </label>}>
             {reqs.length === 0 && <p className="text-sm text-muted">No questions. Add one below.</p>}
-            <ol className="space-y-3">
+            <ol className="grid gap-x-4 gap-y-2 md:grid-cols-2">
               {reqs.map((r, i) => {
                 const attached = files.filter((f) => r.key && f.question === r.key);
                 return (
                   <li key={r.key || i}>
-                    <label htmlFor={`req-${i}`} className="mb-1 flex items-start justify-between gap-2 text-sm font-medium">
-                      <span><span className="text-muted">{i + 1}.</span> {r.q}</span>
-                      <button type="button" className="text-xs font-normal text-muted hover:text-danger" aria-label={`Remove question ${i + 1}`}
-                        onClick={() => setAnswers(reqs.filter((_, j) => j !== i))}>Remove</button>
+                    <label htmlFor={`req-${i}`} className="mb-0.5 flex items-start justify-between gap-2 text-xs font-medium leading-snug">
+                      <span className="min-w-0 truncate" title={r.q}><span className="text-muted">{i + 1}.</span> {r.q}</span>
+                      {attached.length > 0 && <span className="ml-auto flex min-w-0 shrink gap-1 overflow-hidden">{attached.map(fileChip)}</span>}
+                      <button type="button" className="shrink-0 text-xs font-normal text-muted hover:text-danger" title="Remove this question" aria-label={`Remove question ${i + 1}`}
+                        onClick={() => setAnswers(reqs.filter((_, j) => j !== i))}>✕</button>
                     </label>
-                    <div className="flex flex-wrap items-start gap-2">
+                    <div className="flex items-center gap-1.5">
                       <div className="min-w-0 flex-1"><Answer r={r} id={`req-${i}`} onChange={(a) => setAnswer(i, a)} /></div>
                       {r.upload_kind && r.key && (
-                        <Button variant="secondary" busy={busy === `upload-${r.key}`} onClick={() => pick(r.upload_kind as FileKind, r.key)}
-                          title="Upload a photo or document for this question">
-                          <span className="inline-flex items-center gap-1.5">{UPLOAD_ICON}Upload</span>
-                        </Button>
+                        <button type="button" disabled={busy === `upload-${r.key}`} onClick={() => pick(r.upload_kind as FileKind, r.key)}
+                          title="Upload a photo or document for this question" aria-label={`Upload for question ${i + 1}`}
+                          className="grid size-8 shrink-0 place-items-center rounded-md border border-line text-navy hover:bg-paper disabled:opacity-50">
+                          {UPLOAD_ICON}
+                        </button>
                       )}
                     </div>
-                    {attached.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1.5">{attached.map(fileChip)}</div>}
                   </li>
                 );
               })}
             </ol>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Input aria-label="Add a question" placeholder="Add a question for this enquiry" value={newQ} className="sm:max-w-sm"
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Input aria-label="Add a question" placeholder="Add a question for this enquiry" value={newQ} className="sm:max-w-sm py-1! text-sm!"
                 onChange={(e) => setNewQ(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && newQ.trim()) { e.preventDefault(); addQuestion(); } }} />
               <Button variant="secondary" disabled={!newQ.trim()} onClick={addQuestion}>Add</Button>
@@ -223,22 +226,22 @@ export default function PursuitView() {
 
           <Panel title={`Documents from the customer (${files.length})`}>
             {files.length > 0 && (
-              <ul className="mb-3 divide-y divide-line">
+              <ul className="mb-2 divide-y divide-line">
                 {files.map((f) => (
-                  <li key={f.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                    <span className="w-20 rounded-md bg-paper px-1 py-1 text-center text-[11px] font-semibold text-navy">{KIND_CHIP[f.kind]}</span>
-                    <div className="min-w-0 flex-1">
-                      <button type="button" className="block max-w-full truncate text-left font-medium text-navy hover:underline"
+                  <li key={f.id} className="flex items-center gap-2 py-1">
+                    <span className="w-20 shrink-0 rounded-md bg-paper px-1 py-0.5 text-center text-[11px] font-semibold text-navy">{KIND_CHIP[f.kind]}</span>
+                    <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                      <button type="button" className="max-w-[50%] shrink-0 truncate text-left text-sm font-medium text-navy hover:underline"
                         onClick={() => openPursuitFile(p.id, f).catch((e) => toast(e.message))}>{f.name}</button>
-                      <p className="text-xs text-muted">
+                      <p className="truncate text-xs text-muted">
                         {questionOf(f) ? `For: ${questionOf(f)}` : FILE_KIND_LABELS[f.kind]} · {formatSize(f.size)} · added {formatDate(f.created_at.slice(0, 10))}
                       </p>
                     </div>
-                    <Button variant="secondary" busy={busy === `dl-${f.id}`} onClick={() => run(`dl-${f.id}`, () => downloadFile(`/api/v1/pursuits/${p.id}/files/${f.id}`))}>
-                      <span className="inline-flex items-center gap-1.5">{DOWNLOAD_ICON}Download</span>
-                    </Button>
+                    <button type="button" disabled={busy === `dl-${f.id}`} title="Download" aria-label={`Download ${f.name}`}
+                      className="grid size-7 shrink-0 place-items-center rounded-md border border-line text-navy hover:bg-paper disabled:opacity-50"
+                      onClick={() => run(`dl-${f.id}`, () => downloadFile(`/api/v1/pursuits/${p.id}/files/${f.id}`))}>{DOWNLOAD_ICON}</button>
                     <button type="button" aria-label={`Delete ${f.name}`} title="Delete file"
-                      className="grid size-9 place-items-center rounded-md border border-line text-danger hover:bg-danger-soft"
+                      className="grid size-7 shrink-0 place-items-center rounded-md border border-line text-danger hover:bg-danger-soft"
                       onClick={() => {
                         if (!confirm(`Delete ${f.name}?`)) return;
                         run(`rm-${f.id}`, async () => { await del(`/api/v1/pursuits/${p.id}/files/${f.id}`); await reload(); }, "File deleted");
@@ -248,41 +251,41 @@ export default function PursuitView() {
               </ul>
             )}
             <div className="flex flex-wrap items-center gap-2">
-              <Select aria-label="Kind of file" value={kind} onChange={(e) => setKind(e.target.value as FileKind)} className="sm:w-60">
+              <Select aria-label="Kind of file" value={kind} onChange={(e) => setKind(e.target.value as FileKind)} className="sm:w-60 py-1! text-sm!">
                 {(Object.entries(FILE_KIND_LABELS) as [FileKind, string][]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </Select>
               <Button variant="secondary" busy={busy === "upload-"} onClick={() => pick(kind)}>Upload documents</Button>
-              <span className="text-xs text-muted">Any type, up to 50 MB each</span>
+              <span className="hidden text-xs xl:inline text-muted">Any type, up to 50 MB each</span>
             </div>
           </Panel>
 
-          <Panel title="Quotation">
+          <section className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-white px-4 py-2" aria-label="Quotation">
+            <h2 className="font-semibold text-navy">Quotation</h2>
             {p.quotes ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <div className="min-w-0 flex-1 truncate">
                   <Link to={`/quotes/${p.quotes.id}`} className="font-semibold text-navy hover:underline">{p.quotes.ref_no}</Link>
-                  <p className="text-sm text-muted">
+                  <span className="ml-2 text-sm text-muted">
                     {formatDate(p.quotes.quote_date)} · {p.quotes.status === "sent" ? "Sent" : "Draft"} · {formatMoney(p.quotes.subtotal, p.quotes.currency)}
                     {p.has_cost_sheet ? " · costing sheet started" : ""}
-                  </p>
+                  </span>
                 </div>
                 <Button variant="secondary" onClick={() => navigate(`/quotes/${p.quotes!.id}`)}>Open quotation</Button>
                 <Button onClick={() => navigate(`/quotes/${p.quotes!.id}/pricing`)}>Costing sheet</Button>
                 <Button variant="secondary" busy={busy === "quote"} onClick={() => linkQuote(null)}>Unlink</Button>
               </div>
             ) : (
-              <div className="flex flex-wrap items-end gap-2">
-                <Field label="Link the quotation for this enquiry" className="min-w-64 flex-1">{(fid) => (
-                  <Select id={fid} value="" onChange={(e) => e.target.value && linkQuote(e.target.value)}>
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <div className="min-w-64 flex-1">
+                  <Select aria-label="Link the quotation for this enquiry" className="py-1! text-sm!" value="" onChange={(e) => e.target.value && linkQuote(e.target.value)}>
                     <option value="">{quotes.length ? "Pick a quotation…" : p.customer_id ? "No quotations for this customer yet" : "Pick a quotation…"}</option>
                     {quotes.map((q) => <option key={q.id} value={q.id}>{q.ref_no} · {q.customer} · {formatDate(q.quote_date)} · {q.status === "sent" ? "sent" : "draft"}</option>)}
                   </Select>
-                )}</Field>
+                </div>
                 <Button variant="secondary" onClick={() => navigate("/quotes/new")}>New quotation</Button>
               </div>
             )}
-            <p className="mt-2 text-xs text-muted">Pricing and Check our prices are on the quotation&apos;s costing sheet.</p>
-          </Panel>
+          </section>
 
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
             const list = Array.from(e.target.files ?? []);
@@ -291,9 +294,9 @@ export default function PursuitView() {
           }} />
         </div>
 
-        <div className="space-y-4 self-start">
+        <div className="space-y-3 self-start">
           <Panel title="Follow-ups" actions={p.follow_up_due ? <span className="text-xs font-semibold text-danger">Due</span> : undefined}>
-            <form className="mb-3 grid gap-2" onSubmit={(e) => {
+            <form className="mb-2 grid gap-2" onSubmit={(e) => {
               e.preventDefault();
               if (!note.text.trim()) return toast("Write what happened first");
               run("note", async () => {
@@ -302,17 +305,18 @@ export default function PursuitView() {
                 await reload();
               }, "Follow-up added");
             }}>
-              <Input type="date" aria-label="Date" value={note.noted_on} onChange={(e) => setNote({ ...note, noted_on: e.target.value })} />
-              <Textarea id="followup-text" aria-label="What happened" rows={2} placeholder="e.g. Called Mr. Rao, they are comparing with one more vendor"
+              <div className="grid grid-cols-2 gap-2">
+                <label className="grid gap-0.5 text-xs text-muted"><span>Date</span>
+                  <Input type="date" aria-label="Date" className="py-1! text-sm!" value={note.noted_on} onChange={(e) => setNote({ ...note, noted_on: e.target.value })} /></label>
+                <label className="grid gap-0.5 text-xs text-muted"><span>Next follow-up</span>
+                  <Input type="date" aria-label="Next follow-up" className="py-1! text-sm!" value={note.next_on} onChange={(e) => setNote({ ...note, next_on: e.target.value })} /></label>
+              </div>
+              <Textarea id="followup-text" aria-label="What happened" rows={1} className="py-1! text-sm!" placeholder="e.g. Called Mr. Rao, they are comparing with one more vendor"
                 value={note.text} onChange={(e) => setNote({ ...note, text: e.target.value })} />
-              <label className="grid gap-1 text-sm text-muted">
-                <span>Next follow-up</span>
-                <Input type="date" aria-label="Next follow-up" value={note.next_on} onChange={(e) => setNote({ ...note, next_on: e.target.value })} />
-              </label>
               <Button type="submit" busy={busy === "note"}>Add follow-up</Button>
             </form>
             {(p.notes ?? []).length === 0 ? <p className="text-sm text-muted">No follow-ups yet.</p> : (
-              <ol className="space-y-2 border-l-2 border-line pl-4">
+              <ol className="max-h-40 space-y-2 overflow-y-auto border-l-2 border-line pl-4">
                 {p.notes!.map((n) => (
                   <li key={n.id} className="relative text-sm">
                     <span className="absolute top-1.5 -left-[1.3rem] size-2 rounded-full bg-navy" aria-hidden="true" />
@@ -331,7 +335,7 @@ export default function PursuitView() {
           </Panel>
 
           <Panel title="Steps">
-            <ol className="space-y-2.5">
+            <ol className="space-y-1.5">
               {p.steps.map((s) => {
                 const isCur = open && cur === s.key;
                 return (
@@ -354,7 +358,7 @@ export default function PursuitView() {
           </Panel>
 
           <Panel title="Details">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
               <dt className="text-muted">Customer</dt><dd className="font-medium">{p.party}</dd>
               {(p.region || p.customers?.state) && (<><dt className="text-muted">Region</dt><dd>{p.region || p.customers?.state}</dd></>)}
               {p.address && (<><dt className="text-muted">Address</dt><dd className="whitespace-pre-line">{p.address}</dd></>)}
