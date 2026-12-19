@@ -31,6 +31,13 @@ def create_quote(body: QuoteIn, db=Depends(get_db), user: CurrentUser = Depends(
     return svc.create_quote(db, body, user.id)
 
 
+@router.get("/price-check")
+def price_check(q: str = "", db=Depends(get_db)):
+    """For the cost sheet: what we paid for a part on vendor POs and what is in stock."""
+    from app.services.pursuits import price_check as check
+    return check(db, q)
+
+
 @router.get("/{qid}")
 def get_quote(qid: str, db=Depends(get_db)):
     return svc.fetch_quote(db, qid)

@@ -3,7 +3,13 @@ import type { Currency } from "../../lib/inr";
 import type { CustomerContact } from "../../lib/types";
 
 export type PursuitStatus = "open" | "won" | "lost" | "dropped";
-export type StepKey = "enquiry" | "requirements" | "go_no_go" | "concept" | "bom" | "approval" | "quote" | "follow_up" | "result";
+export type StepKey = "enquiry" | "requirements" | "quote";
+export type QuestionKind = "text" | "date" | "yesno" | "choice";
+export type ChecklistGroup = "fixture" | "ate" | "custom";
+/** A requirement question (and its answer on an enquiry). Keep in step with RequirementIn in the backend schema. */
+export interface Question { key: string; q: string; hint: string; kind: QuestionKind; options: string[]; upload_kind: "" | FileKind }
+export interface Requirement extends Partial<Question> { q: string; a: string }
+export const GROUP_LABELS: Record<ChecklistGroup, string> = { fixture: "Fixture", ate: "ATE", custom: "Custom solution" };
 export type StepStatus = "pending" | "done" | "skipped";
 export type PursuitSource = "email" | "phone" | "visit" | "tender" | "referral" | "repeat" | "other";
 export type FileKind = "requirement" | "drawing" | "bom" | "other";
@@ -29,7 +35,7 @@ export interface Step {
 }
 
 export interface PursuitNote { id: string; noted_on: string; text: string; next_on: string | null; author_name: string; created_by: string | null }
-export interface PursuitFile { id: string; kind: FileKind; name: string; size: number; content_type: string; uploaded_by: string | null; created_at: string }
+export interface PursuitFile { id: string; kind: FileKind; question?: string; name: string; size: number; content_type: string; uploaded_by: string | null; created_at: string }
 
 export interface Pursuit {
   id: string;
@@ -51,7 +57,8 @@ export interface Pursuit {
   est_value: number | null;
   currency: Currency;
   description: string;
-  requirements?: { q: string; a: string }[];
+  requirements?: Requirement[];
+  has_cost_sheet?: boolean;
   steps: Step[];
   status: PursuitStatus;
   outcome_note: string;
@@ -85,7 +92,7 @@ export interface PursuitOptions {
   customers: PursuitCustomer[];
   quotes: QuoteOption[];
   steps: { key: StepKey; name: string; optional: boolean }[];
-  checklist: string[];
+  checklist: Record<ChecklistGroup, Question[]>;
   people?: string[];
   handlers?: string[];
   me?: string;
@@ -104,23 +111,14 @@ export const FILE_KIND_LABELS: Record<FileKind, string> = {
 };
 
 /** Short names for the step chips and the pipeline strip, in flow order. */
-export const STEP_SHORT: Record<StepKey, string> = {
-  enquiry: "Enquiry", requirements: "Requirements", go_no_go: "Go / no-go", concept: "Concept drawing", bom: "BOM & pricing",
-  approval: "Price approval", quote: "Quote submitted", follow_up: "Follow-up", result: "Won / lost",
-};
+export const STEP_SHORT: Record<StepKey, string> = { enquiry: "Enquiry", requirements: "Requirements", quote: "Quotation" };
 export const STEP_ORDER = Object.keys(STEP_SHORT) as StepKey[];
 
 /** What the person should do on the current step, shown above its buttons. */
 export const STEP_HINT: Record<StepKey, string> = {
   enquiry: "Record the enquiry.",
-  requirements: "Fill in the requirement checklist below, then mark the requirements gathered.",
-  go_no_go: "Decide whether we quote for this enquiry.",
-  concept: "Upload the concept drawing if the customer needs one, or skip this step.",
-  bom: "Prepare the BOM and cost sheet on the quotation. Use Check our prices for parts we have bought before.",
-  approval: "An admin checks the cost sheet and approves the price.",
-  quote: "Send the quotation to the customer. This step completes itself when the linked quotation is marked sent.",
-  follow_up: "Keep following up until the customer decides. Add each call or mail below.",
-  result: "Record whether we won or lost the order.",
+  requirements: "Answer the requirement questions below, then mark the requirements gathered.",
+  quote: "Prepare the quotation with its costing sheet and send it. This step completes itself when the quotation is marked sent.",
 };
 
 /** Status in words: an open enquiry is "Quotation to be given" until its quote is submitted. */
@@ -133,7 +131,7 @@ export function stepOf(p: Pick<Pursuit, "steps">, key: StepKey): Step | undefine
   return p.steps.find((s) => s.key === key);
 }
 
-/** Text of where the enquiry stands, e.g. "Step 3 of 9: Go / no-go". */
+/** Text of where the enquiry stands, e.g. "Step 2 of 3: Requirements". */
 export function standing(p: Pick<Pursuit, "status" | "current_step" | "steps" | "closed_on">): string {
   if (p.status !== "open") return STATUS_LABELS[p.status];
   if (!p.current_step) return "All steps done";

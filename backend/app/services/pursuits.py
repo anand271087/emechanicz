@@ -1,9 +1,9 @@
-"""Pursuit (presales): customer enquiries walked through fixed steps from enquiry to won or lost.
+"""Pursuit (presales, "New Requirement"): customer enquiries taken from the enquiry through requirement
+gathering to the quotation.
 
-Steps are stored per enquiry as {key: {status, on, by, note}}; a missing key is pending. Some steps also
-complete themselves from linked records: BOM and pricing once the linked quotation has a cost sheet, Quote
-submitted once it is sent, Won or lost once the enquiry is closed. A won enquiry with a PO number becomes a
-customer PO (Flow 2 starts from there).
+Steps are stored per enquiry as {key: {status, on, by, note}}; a missing key is pending. Quotation submitted
+also completes itself once the linked quotation is sent. Lost / not pursued is set from the Status field; the
+older won / outcome endpoint stays (a won enquiry with a PO number becomes a customer PO).
 """
 import re
 import uuid
@@ -17,6 +17,7 @@ from app.services.app_settings import get_setting, set_setting
 from app.services.customer_pos import content_type_for, safe_name
 from app.services.leave import my_person
 from app.services.ref_no import financial_year, today_ist
+from app.services import pursuit_checklist as rq
 from app.services.regions import guess_region
 from app.services.users import directory
 
@@ -30,17 +31,10 @@ SELECT = ("*, customers(id, company_name, state), quotes(id, ref_no, status, quo
 STEPS = [
     ("enquiry", "Enquiry received", False),
     ("requirements", "Requirements gathered", False),
-    ("go_no_go", "Go / no-go", False),
-    ("concept", "Concept drawing", True),
-    ("bom", "BOM and pricing", False),
-    ("approval", "Price approval", False),
-    ("quote", "Quote submitted", False),
-    ("follow_up", "Follow-up", True),
-    ("result", "Won or lost", False),
+    ("quote", "Quotation submitted", False),
 ]
 STEP_KEYS = [k for k, _, _ in STEPS]
-OPTIONAL = {k for k, _, opt in STEPS if opt}
-MANUAL = {"requirements", "go_no_go", "concept", "bom", "approval", "quote", "follow_up"}
+MANUAL = {"requirements", "quote"}
 
 
 def _now() -> str:
@@ -68,13 +62,15 @@ def save_handlers(db, body: HandlersIn) -> list[str]:
     return body.names
 
 
-def checklist(db) -> list[str]:
-    return list(get_setting(db, "pursuit_checklist") or [])
+def checklist(db) -> dict:
+    """{fixture | ate | custom: [question, ...]} (see pursuit_checklist.py)."""
+    return rq.normalise(get_setting(db, "pursuit_checklist"))
 
 
-def save_checklist(db, body: ChecklistIn) -> list[str]:
-    set_setting(db, "pursuit_checklist", body.questions)
-    return body.questions
+def save_checklist(db, body: ChecklistIn) -> dict:
+    value = {g: [q.model_dump() for q in qs] for g, qs in body.groups.items()}
+    set_setting(db, "pursuit_checklist", value)
+    return rq.normalise(value)
 
 
 def _next_no(db, today: date) -> str:
@@ -97,12 +93,8 @@ def _steps(row: dict, sheet: bool) -> list[dict]:
     for key, name, optional in STEPS:
         s = dict(saved.get(key) or {})
         auto = None
-        if key == "bom" and sheet and not s:
-            auto = {"status": "done", "note": f"Cost sheet on {quote.get('ref_no', 'the quotation')}"}
-        elif key == "quote" and quote.get("status") == "sent" and not s:
+        if key == "quote" and quote.get("status") == "sent" and not s:
             auto = {"status": "done", "on": quote.get("quote_date"), "note": f"{quote.get('ref_no')} sent"}
-        elif key == "result" and row["status"] in ("won", "lost"):
-            auto = {"status": "done", "on": row.get("closed_on"), "note": row.get("outcome_note", "")}
         if auto:
             s = {**auto, "auto": True}
         out.append({"key": key, "name": name, "optional": optional, "status": s.get("status", "pending"),
@@ -117,15 +109,12 @@ def _shape(row: dict, today: date, sheet: bool) -> dict:
     steps = _steps(row, sheet)
     current = None
     if row["status"] == "open":
-        # The first step still to do; follow-up (optional, ongoing) only once everything before the result is done.
-        current = next((s["key"] for s in steps if s["status"] == "pending" and s["key"] != "follow_up"), None)
-        if current == "result" and next(s for s in steps if s["key"] == "follow_up")["status"] == "pending":
-            current = "follow_up"
+        current = next((s["key"] for s in steps if s["status"] == "pending"), None)
     next_on = notes[0].get("next_on") if notes else None
     due = date.fromisoformat(row["quote_due_on"]) if row.get("quote_due_on") else None
     quote_done = next(s for s in steps if s["key"] == "quote")["status"] == "done"
     is_open = row["status"] == "open"
-    return {**row, "notes": notes, "files": files, "steps": steps, "current_step": current,
+    return {**row, "notes": notes, "files": files, "steps": steps, "current_step": current, "has_cost_sheet": sheet,
             "done_count": sum(s["status"] != "pending" for s in steps),
             "next_follow_up": next_on,
             "follow_up_due": bool(is_open and next_on and date.fromisoformat(next_on) <= today),
@@ -309,20 +298,24 @@ def create(db, body: PursuitIn, user: CurrentUser) -> dict:
     row = db.table("pursuits").insert({
         **row, "enq_no": _next_no(db, today), "created_by": user.id, "status": "open", "outcome_note": "",
         "closed_on": None, "quote_id": None, "customer_po_id": None, **_status_change("open", body, today),
-        "requirements": [{"q": q, "a": ""} for q in checklist(db)],
+        "requirements": rq.seed(checklist(db)[rq.group_of(body.enquiry_type)]),
         "steps": {"enquiry": {"status": "done", "on": body.received_on.isoformat(), "by": name}},
     }).execute().data[0]
     _ensure_quote(db, row["id"], user.id)
     return fetch(db, row["id"])
 
 
+def stepOf(p: dict, key: str) -> str:
+    return next((s["status"] for s in p.get("steps") or [] if s["key"] == key), "pending")
+
+
 def update(db, pid: str, body: PursuitIn, user: CurrentUser) -> dict:
     p = fetch(db, pid)
     change = _status_change(p["status"], body, today_ist())
-    if change.get("status") == "open" and p["status"] == "dropped":  # not pursued → back on: decide go / no-go again
-        steps = _raw_steps(db, pid)
-        steps.pop("go_no_go", None)
-        change["steps"] = steps
+    # A different kind of work gets that kind's questions, while none is answered yet.
+    if (body.enquiry_type != (p.get("enquiry_type") or "") and stepOf(p, "requirements") != "done"
+            and not any((r.get("a") or "").strip() for r in p.get("requirements") or [])):
+        change["requirements"] = rq.seed(checklist(db)[rq.group_of(body.enquiry_type)])
     db.table("pursuits").update({**_sync_customer(db, _row(db, body)), **change, "updated_at": _now()}).eq("id", pid).execute()
     _ensure_quote(db, pid, user.id)
     return fetch(db, pid)
@@ -332,10 +325,6 @@ def set_status(db, pid: str, body: StatusIn, user: CurrentUser) -> dict:
     """Quick change from the list: same rules as the form's Status field."""
     p = fetch(db, pid)
     change = _status_change(p["status"], body, today_ist())
-    if change.get("status") == "open" and p["status"] == "dropped":
-        steps = _raw_steps(db, pid)
-        steps.pop("go_no_go", None)
-        change["steps"] = steps
     db.table("pursuits").update({**change, "updated_at": _now()}).eq("id", pid).execute()
     _ensure_quote(db, pid, user.id)
     return fetch(db, pid)
@@ -363,7 +352,7 @@ def _raw_steps(db, pid: str) -> dict:
 
 def save_requirements(db, pid: str, body: RequirementsIn, user: CurrentUser) -> dict:
     p = fetch(db, pid)
-    items = [{"q": i.q.strip(), "a": i.a.strip()} for i in body.items if i.q.strip()]
+    items = [{**i.model_dump(), "q": i.q.strip(), "a": i.a.strip()} for i in body.items if i.q.strip()]
     steps = _raw_steps(db, pid)
     if body.done:
         if not any(i["a"] for i in items):
@@ -377,31 +366,16 @@ def set_step(db, pid: str, key: str, body: StepIn, user: CurrentUser) -> dict:
     p = fetch(db, pid)
     if key not in MANUAL:
         raise HTTPException(422, "That step is filled in by itself.")
-    if p["status"] in ("won", "lost") or (p["status"] == "dropped" and key != "go_no_go"):
-        raise HTTPException(422, "This enquiry is closed. Reopen it first.")
-    if key == "approval" and user.role != "admin":
-        raise HTTPException(403, "Only an admin can approve the price.")
-    if body.action == "skip" and key not in OPTIONAL:
-        raise HTTPException(422, "Only the concept drawing and follow-up steps can be skipped.")
+    if p["status"] != "open":
+        raise HTTPException(422, "This enquiry is closed. Set its status back to Quotation to be given first.")
+    if body.action == "skip":
+        raise HTTPException(422, "This step can't be skipped.")
     steps = _raw_steps(db, pid)
-    extra = {}
     if body.action == "reopen":
         steps.pop(key, None)
-        if key == "go_no_go" and p["status"] == "dropped":
-            extra = {"status": "open", "closed_on": None, "outcome_note": ""}
     else:
-        entry = {"status": "done" if body.action == "done" else "skipped", "on": today_ist().isoformat(),
-                 "by": my_name(db, user), "note": body.note.strip()}
-        if key == "go_no_go":
-            if body.go is None:
-                raise HTTPException(422, "Say whether we go ahead with this enquiry.")
-            entry["go"] = body.go
-            if not body.go:
-                if not body.note.strip():
-                    raise HTTPException(422, "Write why we are not going ahead.")
-                extra = {"status": "dropped", "closed_on": today_ist().isoformat(), "outcome_note": body.note.strip()}
-        steps[key] = entry
-    _save_steps(db, pid, steps, **extra)
+        steps[key] = {"status": "done", "on": today_ist().isoformat(), "by": my_name(db, user), "note": body.note.strip()}
+    _save_steps(db, pid, steps)
     return fetch(db, pid)
 
 
@@ -449,10 +423,7 @@ def reopen(db, pid: str) -> dict:
     p = fetch(db, pid)
     if p["status"] == "open":
         return p
-    steps = _raw_steps(db, pid)
-    if p["status"] == "dropped":
-        steps.pop("go_no_go", None)
-    db.table("pursuits").update({"status": "open", "closed_on": None, "outcome_note": "", "steps": steps,
+    db.table("pursuits").update({"status": "open", "closed_on": None, "outcome_note": "",
                                  "updated_at": _now()}).eq("id", pid).execute()
     return fetch(db, pid)
 
@@ -520,7 +491,7 @@ def _remove_stored(db, paths: list[str]) -> None:
 
 
 def add_file(db, pid: str, name: str, content: bytes, content_type: str | None, user_id: str,
-             kind: str = "requirement") -> None:
+             kind: str = "requirement", question: str = "") -> None:
     fetch(db, pid)
     if kind not in FILE_KINDS:
         raise HTTPException(422, "Unknown file kind")
@@ -533,7 +504,7 @@ def add_file(db, pid: str, name: str, content: bytes, content_type: str | None, 
     path = f"{pid}/{uuid.uuid4().hex}-{clean}"
     db.storage.from_(BUCKET).upload(path, content, {"content-type": ctype, "upsert": "false"})
     try:
-        db.table("pursuit_files").insert({"pursuit_id": pid, "kind": kind, "name": clean, "path": path,
+        db.table("pursuit_files").insert({"pursuit_id": pid, "kind": kind, "question": question[:40], "name": clean, "path": path,
                                           "size": len(content), "content_type": ctype,
                                           "uploaded_by": user_id}).execute()
     except Exception:

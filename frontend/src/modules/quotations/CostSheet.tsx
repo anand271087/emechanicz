@@ -4,6 +4,7 @@ import { Button, ErrorNote, Field, Input, Modal, PageHeader, Panel, RefBlock, Se
 import { api, ApiError, del, downloadFile, post, put, uploadFile } from "../../lib/api";
 import { formatINR, formatMoney } from "../../lib/inr";
 import type { Quote } from "../../lib/types";
+import PriceCheck from "./PriceCheck";
 import {
   fromApi, newExtra, newRow, problems, rowTotal, sectionTotals, summarize, toApi,
   type EditRow, type EditSheet, type PricingResponse, type PricingSheetApi, type PricingTemplate,
@@ -261,6 +262,8 @@ export default function CostSheet() {
           <p className="mt-2 text-sm text-muted">No parts yet. Add them, upload an Excel cost sheet, or load a saved template.</p>
         )}
       </Panel>
+
+      <PriceCheck className="mb-4" />
 
       <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
         <Panel title="Extras and margin">

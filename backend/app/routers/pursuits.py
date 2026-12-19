@@ -100,11 +100,11 @@ def delete_note(pid: str, nid: str, db=Depends(get_db), user: CurrentUser = Depe
 
 
 @router.post("/{pid}/files", status_code=201)
-async def upload(pid: str, kind: str = "requirement", files: list[UploadFile] = File(...), db=Depends(get_db),
+async def upload(pid: str, kind: str = "requirement", question: str = "", files: list[UploadFile] = File(...), db=Depends(get_db),
                  user: CurrentUser = Depends(get_current_user)):
     """Requirement documents, concept drawings, BOMs or anything else, up to 50 MB each."""
     for f in files:
-        svc.add_file(db, pid, f.filename or "file", await f.read(svc.MAX_FILE_BYTES + 1), f.content_type, user.id, kind)
+        svc.add_file(db, pid, f.filename or "file", await f.read(svc.MAX_FILE_BYTES + 1), f.content_type, user.id, kind, question)
     return svc.fetch(db, pid)
 
 

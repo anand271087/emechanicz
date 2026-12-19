@@ -43,31 +43,29 @@ def test_new_company_typed_or_customer_needed():
     assert p["party"] == "New Prospect Pvt Ltd" and p["customer_id"]  # added to the customer list
 
 
-def test_requirements_then_go_no_go_and_drop():
+def test_requirements_then_quotation_is_next():
     c, _ = _setup()
     p = _new(c)
     items = [{"q": r["q"], "a": ""} for r in p["requirements"]]
     assert c.put(f"{BASE}/{p['id']}/requirements", json={"items": items, "done": True}).status_code == 422
     items[0]["a"] = "Brake valve, 3 variants"
     p = c.put(f"{BASE}/{p['id']}/requirements", json={"items": items, "done": True}).json()
-    assert step(p, "requirements")["status"] == "done" and p["current_step"] == "go_no_go"
-    assert c.put(f"{BASE}/{p['id']}/steps/go_no_go", json={"action": "done", "go": False}).status_code == 422
-    p = c.put(f"{BASE}/{p['id']}/steps/go_no_go", json={"action": "done", "go": False, "note": "Not our field"}).json()
-    assert p["status"] == "dropped" and p["current_step"] is None
-    p = c.post(f"{BASE}/{p['id']}/reopen").json()
-    assert p["status"] == "open" and p["current_step"] == "go_no_go"
+    assert step(p, "requirements")["status"] == "done" and p["current_step"] == "quote"
+    assert [s["key"] for s in p["steps"]] == ["enquiry", "requirements", "quote"]
+    p = c.put(f"{BASE}/{p['id']}/steps/requirements", json={"action": "reopen"}).json()
+    assert p["current_step"] == "requirements"
 
 
-def test_only_optional_steps_skip_and_only_admin_approves():
+def test_steps_cant_be_skipped_or_changed_when_closed():
     c, db = _setup(role="user")
     p = _new(c)
-    assert c.put(f"{BASE}/{p['id']}/steps/bom", json={"action": "skip"}).status_code == 422
-    assert c.put(f"{BASE}/{p['id']}/steps/concept", json={"action": "skip"}).json()["steps"][3]["status"] == "skipped"
-    assert c.put(f"{BASE}/{p['id']}/steps/approval", json={"action": "done"}).status_code == 403
-    assert c.put(f"{BASE}/{p['id']}/steps/result", json={"action": "done"}).status_code == 422
+    assert c.put(f"{BASE}/{p['id']}/steps/requirements", json={"action": "skip"}).status_code == 422
+    assert c.put(f"{BASE}/{p['id']}/steps/enquiry", json={"action": "done"}).status_code == 422
+    c.patch(f"{BASE}/{p['id']}/status", json={"status": "lost", "outcome_note": "Price"})
+    assert c.put(f"{BASE}/{p['id']}/steps/quote", json={"action": "done"}).status_code == 422
 
 
-def test_linked_quote_fills_bom_and_quote_steps():
+def test_linked_quote_completes_the_quotation_step():
     c, db = _setup()
     p = _new(c)
     db.tables["quotes"].append({"id": "q1", "ref_no": "ETS/P302/26-27", "customer_id": "c1", "status": "draft",
@@ -76,28 +74,25 @@ def test_linked_quote_fills_bom_and_quote_steps():
                                 "quote_date": "2026-12-12", "subtotal": 1, "currency": "INR", "created_at": "y"})
     assert c.put(f"{BASE}/{p['id']}/quote", json={"quote_id": "q2"}).status_code == 422
     p = c.put(f"{BASE}/{p['id']}/quote", json={"quote_id": "q1"}).json()
-    assert step(p, "bom")["status"] == "pending" and step(p, "quote")["status"] == "pending"
+    assert step(p, "quote")["status"] == "pending" and p["has_cost_sheet"] is False
     db.tables["quote_pricing"].append({"quote_id": "q1", "sheet": {}})
     next(q for q in db.tables["quotes"] if q["id"] == "q1")["status"] = "sent"
     p = c.get(f"{BASE}/{p['id']}").json()
-    assert step(p, "bom")["auto"] and step(p, "quote")["status"] == "done"
+    assert step(p, "quote")["auto"] and step(p, "quote")["status"] == "done" and p["has_cost_sheet"] is True
     listed = c.get(f"{BASE}?status=open").json()[0]
-    assert step(listed, "bom")["status"] == "done" and listed["quotes"]["ref_no"] == "ETS/P302/26-27"
+    assert listed["current_step"] == "requirements" and listed["quotes"]["ref_no"] == "ETS/P302/26-27"
 
 
-def test_won_with_po_creates_customer_po_and_lost_needs_reason():
+def test_won_with_po_still_creates_customer_po_and_lost_needs_reason():
     c, db = _setup()
     p = _new(c)
     assert c.post(f"{BASE}/{p['id']}/outcome", json={"result": "lost"}).status_code == 422
     p = c.post(f"{BASE}/{p['id']}/outcome", json={"result": "won", "po_no": "PO-77", "po_date": "2026-12-18"}).json()
-    assert p["status"] == "won" and step(p, "result")["status"] == "done"
+    assert p["status"] == "won" and p["current_step"] is None
     cpo = db.tables["customer_pos"][0]
     assert cpo["po_no"] == "PO-77" and cpo["customer_id"] == "c1" and cpo["amount"] == 250000
     assert p["customer_po_id"] == cpo["id"] and cpo["project_name"] == "Leak test fixture"
     assert c.post(f"{BASE}/{p['id']}/outcome", json={"result": "lost", "note": "x"}).status_code == 422
-    # A typed company is added to the customer list, so its PO can be recorded too.
-    q = _new(c, customer_id=None, prospect_name="New Co")
-    assert c.post(f"{BASE}/{q['id']}/outcome", json={"result": "won", "po_no": "1"}).json()["status"] == "won"
 
 
 def test_follow_ups_and_due_flag_and_filters():
@@ -109,7 +104,7 @@ def test_follow_ups_and_due_flag_and_filters():
                                                 "next_on": "2026-12-13"}).json()
     assert p["next_follow_up"] == "2026-12-13" and p["follow_up_due"] is True  # today is after 13 Dec 2026
     assert len(c.get(f"{BASE}?step=requirements").json()) == 1
-    assert c.get(f"{BASE}?step=bom").json() == []
+    assert c.get(f"{BASE}?step=quote").json() == []
     assert len(c.get(f"{BASE}?search=leak azoox").json()) == 1
     assert c.get(f"{BASE}?status=won").json() == []
 
@@ -132,9 +127,15 @@ def test_delete_only_by_creator_or_admin_and_files():
 
 def test_checklist_admin_only_and_price_check():
     c, db = _setup(role="user")
-    assert c.put(f"{BASE}/checklist", json={"questions": ["A"]}).status_code == 403
+    one = {"fixture": [{"q": "A"}], "ate": [{"q": "B"}], "custom": [{"q": "C"}]}
+    assert c.put(f"{BASE}/checklist", json={"groups": one}).status_code == 403
     a, adb = _setup(role="admin")
-    assert a.put(f"{BASE}/checklist", json={"questions": [" A ", "a", "B", ""]}).json() == ["A", "B"]
+    got = a.put(f"{BASE}/checklist", json={"groups": {**one, "fixture": [
+        {"q": " Operation "}, {"q": "operation"}, {"q": "Due", "kind": "date"}, {"q": ""}]}}).json()
+    assert [q["q"] for q in got["fixture"]] == ["Operation", "Due"] and got["fixture"][1]["kind"] == "date"
+    assert got["fixture"][0]["key"] == "operation"
+    bad = {**one, "fixture": [{"q": "Mode", "kind": "choice", "options": ["Manual"]}]}
+    assert a.put(f"{BASE}/checklist", json={"groups": bad}).status_code == 422
     adb.tables["vendors"].append({"id": "v1", "name": "Omron Dealer"})
     adb.tables["purchase_orders"] += [
         {"id": "po1", "po_no": "ETS/PO/001/26-27", "po_date": "2026-11-01", "status": "sent", "vendor_id": "v1"},
@@ -151,6 +152,11 @@ def test_checklist_admin_only_and_price_check():
     assert [x["unit_price"] for x in got["po_lines"]] == [1450, 1500]
     assert got["po_lines"][0]["vendor"] == "Omron Dealer"
     assert got["stock"] == [{"code": "ELE-002", "name": "Proximity sensor M12", "part_no": "E2E-X4", "unit": "Nos", "on_hand": 3.0}]
+    # the same check on the cost sheet, for quotation users without New Requirement
+    from app import deps
+    q, _ = make_client(role="user", modules=["quotations"])
+    q.app.dependency_overrides[deps.get_db] = lambda: adb
+    assert [x["unit_price"] for x in q.get("/api/v1/quotes/price-check?q=sensor e2e").json()["po_lines"]] == [1450, 1500]
 
 
 def test_enquiry_type_saved_checked_and_filtered():
@@ -271,3 +277,36 @@ def test_list_status_dropdown_saves_with_reason():
     assert got["status"] == "open" and got["quote_id"] == p["quote_id"]
     db.tables["pursuits"][0]["status"] = "won"
     assert c.patch(url, json={"status": "dropped", "outcome_note": "x"}).status_code == 422
+
+
+
+def _grouped(db):
+    from app.services.pursuit_checklist import DEFAULT_CHECKLIST
+    next(r for r in db.tables["app_settings"] if r["key"] == "pursuit_checklist")["value"] = DEFAULT_CHECKLIST
+
+
+def test_questions_follow_what_they_want_and_change_with_it():
+    c, db = _setup()
+    _grouped(db)
+    p = _new(c, enquiry_type="functional_fixture")
+    reqs = {r["key"]: r for r in p["requirements"]}
+    assert reqs["dut"]["upload_kind"] == "requirement" and reqs["delivery"]["kind"] == "date"
+    assert reqs["install"]["kind"] == "yesno" and reqs["operation"]["options"] == ["Manual", "Semi-automatic", "Automatic"]
+    assert "budget" not in " ".join(r["q"].lower() for r in p["requirements"])
+    assert "instruments" in {r["key"] for r in _new(c, enquiry_type="ate_with_program")["requirements"]}
+    body = {"title": "Rack", "customer_id": "c1", "received_on": "2026-12-10", "enquiry_type": "custom_rack"}
+    p2 = c.put(f"{BASE}/{p['id']}", json=body).json()  # nothing answered yet: the custom list replaces it
+    assert p2["requirements"][0]["key"] == "what"
+    items = p2["requirements"]
+    items[0]["a"] = "42U rack"
+    c.put(f"{BASE}/{p['id']}/requirements", json={"items": items})
+    p3 = c.put(f"{BASE}/{p['id']}", json={**body, "enquiry_type": "ict_fixture"}).json()
+    assert p3["requirements"][0]["a"] == "42U rack" and p3["requirements"][0]["kind"] == "text"  # answers are kept
+
+
+def test_files_can_belong_to_a_question():
+    c, db = _setup()
+    p = _new(c)
+    r = c.post(f"{BASE}/{p['id']}/files?kind=requirement&question=dut",
+               files=[("files", ("board.jpg", b"\xff\xd8img", "image/jpeg"))])
+    assert r.json()["files"][0]["question"] == "dut"

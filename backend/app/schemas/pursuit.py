@@ -1,3 +1,4 @@
+import re
 from datetime import date
 from typing import Literal
 
@@ -50,8 +51,23 @@ class PursuitIn(BaseModel):
 
 
 class RequirementIn(BaseModel):
+    """One requirement question with its answer (dates as YYYY-MM-DD, yes / no as "Yes" / "No")."""
     q: str
     a: str = ""
+    key: str = ""
+    hint: str = ""
+    kind: Literal["text", "date", "yesno", "choice"] = "text"
+    options: list[str] = []
+    upload_kind: Literal["", "requirement", "drawing", "bom", "other"] = ""
+
+
+class QuestionIn(BaseModel):
+    key: str = ""
+    q: str
+    hint: str = ""
+    kind: Literal["text", "date", "yesno", "choice"] = "text"
+    options: list[str] = []
+    upload_kind: Literal["", "requirement", "drawing", "bom", "other"] = ""
 
 
 class RequirementsIn(BaseModel):
@@ -108,15 +124,26 @@ class HandlersIn(BaseModel):
 
 
 class ChecklistIn(BaseModel):
-    questions: list[str]
+    """The question lists per kind of work: {fixture | ate | custom: [question, ...]}."""
+    groups: dict[Literal["fixture", "ate", "custom"], list[QuestionIn]]
 
-    @field_validator("questions")
+    @field_validator("groups")
     @classmethod
-    def clean(cls, v: list[str]) -> list[str]:
-        out = []
-        for q in (x.strip() for x in v):
-            if q and q.lower() not in (o.lower() for o in out):
-                out.append(q)
-        if not out:
-            raise ValueError("Keep at least one question")
+    def clean(cls, v: dict) -> dict:
+        out = {}
+        for g, qs in v.items():
+            kept, seen = [], set()
+            for q in qs:
+                text = q.q.strip()
+                if not text or text.lower() in seen:
+                    continue
+                seen.add(text.lower())
+                key = q.key.strip() or re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:30]
+                opts = [o.strip() for o in q.options if o.strip()]
+                if q.kind == "choice" and len(opts) < 2:
+                    raise ValueError(f"Give at least two choices for: {text}")
+                kept.append(q.model_copy(update={"q": text, "key": key, "hint": q.hint.strip(), "options": opts}))
+            if not kept:
+                raise ValueError("Keep at least one question in each list")
+            out[g] = kept
         return out
