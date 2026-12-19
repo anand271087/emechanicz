@@ -32,7 +32,7 @@ interface Form {
   est_value: string;
   currency: Currency;
   description: string;
-  status: PursuitStatus;
+  status: PursuitStatus | "given";
   outcome_note: string;
 }
 
@@ -76,7 +76,7 @@ export default function PursuitForm() {
             title: p.title, customer_id: p.customer_id ?? "", prospect_name: p.prospect_name, contact_name: p.contact_name,
             contact_phone: p.contact_phone, contact_email: p.contact_email, address: p.address ?? "", region: p.region ?? "", source: p.source, enquiry_type: p.enquiry_type ?? "", received_on: p.received_on,
             quote_due_on: p.quote_due_on ?? "", owner_name: p.owner_name, est_value: p.est_value != null ? String(p.est_value) : "",
-            currency: p.currency, description: p.description, status: p.status, outcome_note: p.outcome_note ?? "",
+            currency: p.currency, description: p.description, status: p.status === "open" && p.steps.find((s) => s.key === "quote")?.status === "done" ? "given" : p.status, outcome_note: p.outcome_note ?? "",
           });
         } else {
           setForm({
@@ -294,8 +294,9 @@ export default function PursuitForm() {
             </div>
             <Field label="Status">{(fid) => (
               <Select id={fid} value={form.status} disabled={form.status === "won"}
-                onChange={(e) => set({ status: e.target.value as PursuitStatus })}>
-                <option value="open">Quotation to be given</option>
+                onChange={(e) => set({ status: e.target.value as PursuitStatus | "given" })}>
+                <option value="open">Quotation in progress</option>
+                <option value="given">Quotation given</option>
                 <option value="lost">Lost</option>
                 <option value="dropped">Not pursued</option>
                 {form.status === "won" && <option value="won">Won</option>}

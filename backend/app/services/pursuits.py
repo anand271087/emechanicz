@@ -256,7 +256,7 @@ def _sync_customer(db, row: dict) -> dict:
 
 def _status_change(old: str, body: PursuitIn, today: date) -> dict:
     """Columns for a status picked on the form (Won only comes from recording the outcome)."""
-    new = body.status
+    new = "open" if body.status == "given" else body.status
     if not new or new == old:
         if new in ("lost", "dropped") and body.outcome_note.strip():
             return {"outcome_note": body.outcome_note.strip()}
@@ -270,8 +270,21 @@ def _status_change(old: str, body: PursuitIn, today: date) -> dict:
     return {"status": new, "closed_on": today.isoformat(), "outcome_note": body.outcome_note.strip()}
 
 
+def _quote_given(db, pid: str, status: str | None, user: CurrentUser) -> None:
+    """Status "Quotation given" marks the quotation step done; "Quotation in progress" (open) undoes a step
+    marked by hand. A quotation marked sent keeps it given."""
+    if status not in ("open", "given"):
+        return
+    steps = _raw_steps(db, pid)
+    if status == "given" and not steps.get("quote"):
+        steps["quote"] = {"status": "done", "on": today_ist().isoformat(), "by": my_name(db, user), "note": "Status set to Quotation given"}
+        _save_steps(db, pid, steps)
+    elif status == "open" and steps.pop("quote", None) is not None:
+        _save_steps(db, pid, steps)
+
+
 def _ensure_quote(db, pid: str, user_id: str) -> None:
-    """An open enquiry ("Quotation to be given") for a saved customer gets a draft quotation in Quotations."""
+    """An open enquiry ("Quotation in progress") for a saved customer gets a draft quotation in Quotations."""
     from app.schemas.quote import QuoteIn, QuoteItemIn
     from app.services import quotes
 
@@ -302,6 +315,7 @@ def create(db, body: PursuitIn, user: CurrentUser) -> dict:
         "steps": {"enquiry": {"status": "done", "on": body.received_on.isoformat(), "by": name}},
     }).execute().data[0]
     _ensure_quote(db, row["id"], user.id)
+    _quote_given(db, row["id"], body.status, user)
     return fetch(db, row["id"])
 
 
@@ -318,15 +332,20 @@ def update(db, pid: str, body: PursuitIn, user: CurrentUser) -> dict:
         change["requirements"] = rq.seed(checklist(db)[rq.group_of(body.enquiry_type)])
     db.table("pursuits").update({**_sync_customer(db, _row(db, body)), **change, "updated_at": _now()}).eq("id", pid).execute()
     _ensure_quote(db, pid, user.id)
+    _quote_given(db, pid, body.status, user)
     return fetch(db, pid)
 
 
 def set_status(db, pid: str, body: StatusIn, user: CurrentUser) -> dict:
     """Quick change from the list: same rules as the form's Status field."""
     p = fetch(db, pid)
+    quote = next(s for s in p["steps"] if s["key"] == "quote")
+    if body.status == "open" and quote["auto"]:
+        raise HTTPException(422, "The linked quotation is marked sent, so this enquiry stays Quotation given.")
     change = _status_change(p["status"], body, today_ist())
     db.table("pursuits").update({**change, "updated_at": _now()}).eq("id", pid).execute()
     _ensure_quote(db, pid, user.id)
+    _quote_given(db, pid, body.status, user)
     return fetch(db, pid)
 
 
@@ -367,7 +386,7 @@ def set_step(db, pid: str, key: str, body: StepIn, user: CurrentUser) -> dict:
     if key not in MANUAL:
         raise HTTPException(422, "That step is filled in by itself.")
     if p["status"] != "open":
-        raise HTTPException(422, "This enquiry is closed. Set its status back to Quotation to be given first.")
+        raise HTTPException(422, "This enquiry is closed. Set its status back to Quotation in progress first.")
     if body.action == "skip":
         raise HTTPException(422, "This step can't be skipped.")
     steps = _raw_steps(db, pid)
@@ -384,7 +403,7 @@ def generate_quote(db, pid: str, user: CurrentUser) -> dict:
     (or the linked one kept) and the quotation step is marked done."""
     p = fetch(db, pid)
     if p["status"] != "open":
-        raise HTTPException(422, "This enquiry is closed. Set its status back to Quotation to be given first.")
+        raise HTTPException(422, "This enquiry is closed. Set its status back to Quotation in progress first.")
     if next(s for s in p["steps"] if s["key"] == "requirements")["status"] != "done":
         raise HTTPException(422, "Tick Requirements gathered first.")
     if not p.get("quote_id"):

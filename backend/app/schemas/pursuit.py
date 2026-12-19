@@ -35,8 +35,9 @@ class PursuitIn(BaseModel):
     est_value: float | None = Field(None, ge=0)
     currency: Literal["INR", "USD"] = "INR"
     description: str = ""
-    # Set from the form: open (quotation to be given), lost or dropped (not pursued); None keeps it as it is.
-    status: Literal["open", "lost", "dropped"] | None = None
+    # Set from the form: open (quotation in progress), given (quotation given: open with the quotation step done),
+    # lost or dropped (not pursued); None keeps it as it is.
+    status: Literal["open", "given", "lost", "dropped"] | None = None
     outcome_note: str = ""
 
     @field_validator("region")
@@ -105,8 +106,8 @@ class PursuitNoteIn(BaseModel):
 
 
 class StatusIn(BaseModel):
-    """The list's Status dropdown: open (quotation to be given), lost or dropped (not pursued)."""
-    status: Literal["open", "lost", "dropped"]
+    """The list's Status dropdown: open (quotation in progress), given (quotation given), lost or dropped (not pursued)."""
+    status: Literal["open", "given", "lost", "dropped"]
     outcome_note: str = ""
 
 

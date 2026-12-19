@@ -14,7 +14,6 @@ import FollowUpLight from "./FollowUpLight";
 
 const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const KIND_CHIP: Record<FileKind, string> = { requirement: "Customer", drawing: "Drawing", bom: "BOM / spec", other: "Other" };
-const MANUAL: StepKey[] = ["requirements", "quote"];
 
 function StepIcon({ s, current }: { s: Step; current: boolean }) {
   const cls = s.status === "done" ? "bg-sent text-white" : s.status === "skipped" ? "bg-line text-muted"
@@ -175,7 +174,7 @@ export default function PursuitView() {
             ? <Button onClick={() => navigate(`/quotes/${p.quotes!.id}`)}>Open quotation</Button>
             : <Button busy={busy === "gen"} disabled={!reqDone} onClick={generate}
                 title={reqDone ? "Make the draft quotation for this enquiry" : "Tick Requirements gathered first"}>Generate quotation</Button>)}
-          <Button variant="secondary" onClick={() => navigate(`/pursuits/${p.id}/edit`)}>Edit</Button>
+          <Button variant="secondary" onClick={() => navigate(`/pursuits/${p.id}/edit`)}>Edit enquiry</Button>
           <Button variant="secondary" busy={busy === "delete"} onClick={() => {
             if (!confirm(`Delete enquiry ${p.enq_no} with its files and follow-ups?`)) return;
             run("delete", async () => { await del(`/api/v1/pursuits/${p.id}`); navigate("/pursuits"); }, "Deleted");
@@ -184,17 +183,20 @@ export default function PursuitView() {
       </div>
 
       <ol className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-white px-4 py-2" aria-label="Steps">
-        {p.steps.map((s, idx) => {
+        {p.steps.filter((s) => s.key !== "quote").map((s, idx) => {
           const done = s.status === "done";
           return (
             <li key={s.key} className="flex items-center gap-3">
               {idx > 0 && <span className={`h-0.5 w-6 sm:w-12 ${done ? "bg-sent" : "bg-line"}`} aria-hidden="true" />}
               {s.key === "requirements" ? (
-                <label className={`flex items-center gap-2 ${open ? "cursor-pointer" : ""}`}>
-                  <input type="checkbox" className="size-5 accent-sent" checked={done} disabled={!open || busy !== ""}
-                    onChange={(e) => setGathered(e.target.checked)} />
+                <span className="flex items-center gap-2" title="Set by the Requirements gathered Yes / No below">
+                  {/* Shows the Yes / No in the Requirements header; it can't be ticked here. */}
+                  <span role="img" aria-label={done ? "Done" : "Not yet"}
+                    className={`grid size-5 place-items-center rounded border-2 text-xs font-bold ${done ? "border-sent bg-sent text-white" : "border-line bg-white"}`}>
+                    {done ? "✓" : ""}
+                  </span>
                   <span className={`text-sm font-medium ${done ? "text-sent" : "text-navy"}`}>{s.name}</span>
-                </label>
+                </span>
               ) : (
                 <span className="flex items-center gap-2">
                   <StepIcon s={s} current={open && cur === s.key} />
@@ -203,10 +205,7 @@ export default function PursuitView() {
               )}
               {done && (
                 <span className="text-xs text-muted">
-                  {s.on ? formatDate(s.on) : ""}{s.by ? ` · ${s.by}` : ""}{s.key === "quote" && s.note ? ` · ${s.note}` : ""}
-                  {open && s.key === "quote" && !s.auto && MANUAL.includes(s.key) && (
-                    <button type="button" className="ml-1.5 text-navy hover:underline" onClick={() => step("quote", "reopen", "Step reopened")}>Undo</button>
-                  )}
+                  {s.on ? formatDate(s.on) : ""}{s.by ? ` · ${s.by}` : ""}
                 </span>
               )}
             </li>
@@ -221,7 +220,7 @@ export default function PursuitView() {
               <p className="font-semibold">{p.status === "lost" ? "Lost" : "Not pursued"}
                 {p.closed_on && <span className="font-normal text-muted"> on {formatDate(p.closed_on)}</span>}</p>
               {p.outcome_note && <p className="mt-1 text-sm whitespace-pre-line">{p.outcome_note}</p>}
-              <p className="mt-1 text-xs text-muted">To take it up again, set the status back to Quotation to be given.</p>
+              <p className="mt-1 text-xs text-muted">To take it up again, set the status back to Quotation in progress.</p>
             </section>
           )}
 
@@ -368,14 +367,15 @@ export default function PursuitView() {
               e.preventDefault();
               if (!note.text.trim()) return toast("Write what happened first");
               run("note", async () => {
-                await post(`/api/v1/pursuits/${p.id}/notes`, { ...note, next_on: note.next_on || null });
+                await post(`/api/v1/pursuits/${p.id}/notes`, { ...note, noted_on: todayIso(), next_on: note.next_on || null });
                 setNote({ noted_on: todayIso(), text: "", next_on: "" });
                 await reload();
               }, "Follow-up added");
             }}>
               <div className="grid grid-cols-2 gap-2">
-                <label className="grid gap-0.5 text-xs text-muted"><span>Date</span>
-                  <Input type="date" aria-label="Date" className="py-1! text-sm!" value={note.noted_on} onChange={(e) => setNote({ ...note, noted_on: e.target.value })} /></label>
+                {/* The date the enquiry came in (set when it was entered); each follow-up itself is dated today. */}
+                <div className="grid gap-0.5 text-xs text-muted"><span>Enquiry received</span>
+                  <span className="rounded-md border border-line bg-paper px-3 py-1 text-sm text-ink">{formatDate(p.received_on)}</span></div>
                 <label className="grid gap-0.5 text-xs text-muted"><span>Next follow-up</span>
                   <Input type="date" aria-label="Next follow-up" className="py-1! text-sm!" value={note.next_on} onChange={(e) => setNote({ ...note, next_on: e.target.value })} /></label>
               </div>

@@ -335,3 +335,28 @@ def test_generate_quote_for_a_new_company_asks_for_the_customer():
     c.put(f"{BASE}/{p['id']}/requirements", json={"items": items, "done": True})
     r = c.post(f"{BASE}/{p['id']}/generate-quote")
     assert r.status_code == 422 and "Customer list" in r.json()["detail"]
+
+
+def test_status_quotation_given_and_back_to_in_progress():
+    c, db = _setup()
+    p = _new(c)
+    url = f"{BASE}/{p['id']}/status"
+    p = c.patch(url, json={"status": "given"}).json()
+    assert p["status"] == "open" and step(p, "quote")["status"] == "done"
+    p = c.patch(url, json={"status": "open"}).json()
+    assert step(p, "quote")["status"] == "pending"
+    # the form can set it too
+    body = {"title": "Leak test fixture", "customer_id": "c1", "received_on": "2026-12-10", "status": "given"}
+    assert step(c.put(f"{BASE}/{p['id']}", json=body).json(), "quote")["status"] == "done"
+    # a lost enquiry set to given is open again with the step done
+    c.patch(url, json={"status": "lost", "outcome_note": "Price"})
+    p = c.patch(url, json={"status": "given"}).json()
+    assert p["status"] == "open" and step(p, "quote")["status"] == "done"
+
+
+def test_sent_quotation_keeps_it_given():
+    c, db = _setup()
+    p = _new(c)
+    next(q for q in db.tables["quotes"] if q["id"] == p["quote_id"])["status"] = "sent"
+    r = c.patch(f"{BASE}/{p['id']}/status", json={"status": "open"})
+    assert r.status_code == 422 and "sent" in r.json()["detail"]

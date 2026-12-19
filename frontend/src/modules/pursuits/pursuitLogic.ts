@@ -100,7 +100,7 @@ export interface PursuitOptions {
 
 export const STATUS_LABELS: Record<PursuitStatus, string> = { open: "Open", won: "Won", lost: "Lost", dropped: "Not pursued" };
 export const STATUS_STYLES: Record<PursuitStatus, string> = {
-  open: "bg-fixture-soft text-navy", won: "bg-sent-soft text-sent", lost: "bg-danger-soft text-danger", dropped: "bg-paper text-muted",
+  open: "bg-orange-50 text-orange-800", won: "bg-sent-soft text-sent", lost: "bg-sky-50 text-sky-800", dropped: "bg-danger-soft text-danger",
 };
 export const SOURCE_LABELS: Record<PursuitSource, string> = {
   email: "Email", phone: "Phone call", visit: "Customer visit", tender: "Tender / RFQ portal", referral: "Referral",
@@ -121,10 +121,10 @@ export const STEP_HINT: Record<StepKey, string> = {
   quote: "Generate the quotation (top right, once requirements are gathered), then price it on its costing sheet.",
 };
 
-/** Status in words: an open enquiry is "Quotation to be given" until its quote is submitted. */
+/** Status in words: an open enquiry is "Quotation in progress" until its quotation step is done ("Quotation given"). */
 export function statusText(p: Pick<Pursuit, "status" | "steps">): string {
   if (p.status !== "open") return STATUS_LABELS[p.status];
-  return stepOf(p, "quote")?.status === "pending" ? "Quotation to be given" : "Quotation given";
+  return stepOf(p, "quote")?.status === "pending" ? "Quotation in progress" : "Quotation given";
 }
 
 export function stepOf(p: Pick<Pursuit, "steps">, key: StepKey): Step | undefined {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Button, EmptyState, ErrorNote, Input, PageHeader, Select, Spinner } from "../../components/ui";
-import { api } from "../../lib/api";
+import { Button, EmptyState, ErrorNote, Input, PageHeader, Select, Spinner, useToast } from "../../components/ui";
+import { api, del } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { formatDate, formatMoney } from "../../lib/inr";
 import { useLoad } from "../../lib/useLoad";
@@ -42,14 +42,16 @@ function NextFollowUp({ p }: { p: Pursuit }) {
   );
 }
 
-/** "to_quote" is open enquiries whose quote is not submitted yet (filtered here, fetched as open). */
-const STATUSES: [string, string][] = [["open", "Open"], ["to_quote", "Quotation to be given"], ["lost", "Lost"], ["dropped", "Not pursued"], ["all", "All"]];
+/** "to_quote" / "given" are open enquiries whose quotation step is pending / done (filtered here, fetched as open). */
+const STATUSES: [string, string][] = [["open", "Open"], ["to_quote", "Quotation in progress"], ["given", "Quotation given"], ["lost", "Lost"], ["dropped", "Not pursued"], ["all", "All"]];
 
 const toQuote = (p: Pursuit) => p.status === "open" && stepOf(p, "quote")?.status === "pending";
 
 export default function PursuitList() {
   const navigate = useNavigate();
-  const { isAdmin } = useAuth();
+  const { isAdmin, session } = useAuth();
+  const toast = useToast();
+  const [deleting, setDeleting] = useState("");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   // Coming back from saving a new enquiry: show its status and pick out its row.
@@ -64,11 +66,35 @@ export default function PursuitList() {
   }, [search]);
 
   const { data, setData, error, loading } = useLoad(
-    () => api<Pursuit[]>(`/api/v1/pursuits?status=${status === "to_quote" ? "open" : status}&search=${encodeURIComponent(query)}`), [status, query]);
-  const shown = data?.filter((p) => (!step || p.current_step === step) && (status !== "to_quote" || toQuote(p)));
+    () => api<Pursuit[]>(`/api/v1/pursuits?status=${status === "to_quote" || status === "given" ? "open" : status}&search=${encodeURIComponent(query)}`), [status, query]);
+  const shown = data?.filter((p) => (!step || p.current_step === step) && (status !== "to_quote" || toQuote(p)) && (status !== "given" || (p.status === "open" && !toQuote(p))));
   const strip = pipeline(data ?? []);
   /** A status saved from the row: keep it in the list until the next reload, so nothing jumps away mid-click. */
   const saved = (next: Pursuit) => setData((rows) => rows?.map((r) => (r.id === next.id ? next : r)) ?? rows);
+  /** Only the person who added an enquiry or an admin may delete it (the server checks too). */
+  const canDelete = (p: Pursuit) => isAdmin || (!!p.created_by && p.created_by === session?.user.id);
+  const remove = async (p: Pursuit) => {
+    if (!confirm(`Delete enquiry ${p.enq_no} (${p.title}) with its files and follow-ups?`)) return;
+    setDeleting(p.id);
+    try {
+      await del(`/api/v1/pursuits/${p.id}`);
+      setData((rows) => rows?.filter((r) => r.id !== p.id) ?? rows);
+      toast(`Deleted ${p.enq_no}`);
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setDeleting("");
+    }
+  };
+  const trash = (p: Pursuit) => canDelete(p) && (
+    <button type="button" aria-label={`Delete enquiry ${p.enq_no}`} title="Delete this enquiry" disabled={deleting === p.id}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); remove(p); }}
+      className="grid size-8 shrink-0 place-items-center rounded-md border border-line text-danger hover:bg-danger-soft disabled:opacity-50">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4" aria-hidden="true">
+        <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
+      </svg>
+    </button>
+  );
   const due = data?.filter((p) => p.follow_up_due || p.quote_overdue).length ?? 0;
 
   return (
@@ -84,7 +110,7 @@ export default function PursuitList() {
         <nav aria-label="Open enquiries by step" className="mb-4 flex flex-wrap gap-1.5">
           <button type="button" onClick={() => setStep("")} aria-pressed={step === ""}
             className={`rounded-full border px-3 py-1 text-sm font-medium ${step === "" ? "border-navy bg-navy text-white" : "border-line bg-white text-navy hover:bg-paper"}`}>
-            All open <span className="tabular-nums">{data.length}</span>
+            All <span className="tabular-nums">{data.length}</span>
           </button>
           {strip.map(({ key, count }) => (
             <button key={key} type="button" onClick={() => setStep(step === key ? "" : key)} aria-pressed={step === key} disabled={!count}
@@ -115,41 +141,48 @@ export default function PursuitList() {
           <table className="hidden w-full text-left md:table">
             <thead className="border-b border-line bg-fixture-soft text-sm text-navy">
               <tr>
-                <th className="px-4 py-2.5 font-semibold">Enquiry</th>
-                <th className="px-4 py-2.5 font-semibold">Customer</th>
-                <th className="px-4 py-2.5 font-semibold">Where it stands</th>
-                <th className="px-4 py-2.5 font-semibold">Quote due</th>
-                <th className="px-4 py-2.5 font-semibold">Next follow-up</th>
-                <th className="px-4 py-2.5 text-right font-semibold">Target value</th>
-                <th className="px-4 py-2.5 font-semibold">Status</th>
+                <th className="px-3 py-2.5 font-semibold whitespace-nowrap">No. / Date</th>
+                <th className="px-3 py-2.5 font-semibold">Enquiry</th>
+                <th className="px-3 py-2.5 font-semibold">Customer</th>
+                <th className="px-3 py-2.5 font-semibold">Where it stands</th>
+                <th className="px-3 py-2.5 font-semibold">Quote due</th>
+                <th className="px-3 py-2.5 font-semibold">Next follow-up</th>
+                <th className="px-3 py-2.5 text-right font-semibold">Target value</th>
+                <th className="px-3 py-2.5 font-semibold">Status</th>
+                <th className="px-2 py-2.5"><span className="sr-only">Delete</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {shown.map((p) => (
                 <tr key={p.id} className={`cursor-pointer align-top hover:bg-paper ${p.id === back.added ? "bg-fixture-soft" : ""}`} onClick={() => navigate(`/pursuits/${p.id}`)}>
-                  <td className="px-4 py-3">
+                  <td className="px-3 py-3 text-sm whitespace-nowrap">
+                    <span className="block font-medium tabular-nums">{p.enq_no}</span>
+                    <span className="block text-xs text-muted">{formatDate(p.received_on)}</span>
+                  </td>
+                  <td className="px-3 py-3">
                     <Link to={`/pursuits/${p.id}`} className="font-semibold text-navy" onClick={(e) => e.stopPropagation()}>{p.title}</Link>
-                    <span className="block text-xs text-muted">{p.enq_no} · {formatDate(p.received_on)}{p.owner_name ? ` · ${p.owner_name}` : ""}</span>
+                    {p.owner_name && <span className="block text-xs text-muted">{p.owner_name}</span>}
                     {p.enquiry_type && p.enquiry_type !== "other" && p.title !== ENQUIRY_TYPE_LABELS[p.enquiry_type] && <span className="mt-1 inline-block rounded bg-paper px-1.5 py-0.5 text-[11px] font-semibold text-navy">{ENQUIRY_TYPE_LABELS[p.enquiry_type]}</span>}
                   </td>
-                  <td className="px-4 py-3 text-sm">
+                  <td className="px-3 py-3 text-sm">
                     <span className="font-medium">{p.party}</span>
                     {!p.customer_id && <span className="block text-xs text-muted">New company</span>}
                     {(p.region || p.customers?.state) && <span className="block text-xs text-muted">{p.region || p.customers?.state}</span>}
                     {p.contact_name && <span className="block text-muted">{p.contact_name}</span>}
                   </td>
-                  <td className="px-4 py-3 text-sm">
+                  <td className="px-3 py-3 text-sm">
                     {p.status === "open" ? <span className="font-medium">{standing(p)}</span> : <PursuitBadge status={p.status} />}
                     <span className="mt-1 block"><StepDots p={p} /></span>
                     {p.quotes && <span className="mt-0.5 block text-xs text-muted">{p.quotes.ref_no} · {p.quotes.status === "sent" ? "sent" : "draft"}</span>}
                   </td>
-                  <td className="px-4 py-3 text-sm whitespace-nowrap">
+                  <td className="px-3 py-3 text-sm whitespace-nowrap">
                     <span className={p.quote_overdue ? "font-semibold text-danger" : ""}>{p.quote_due_on ? formatDate(p.quote_due_on) : "—"}</span>
                     {p.quote_overdue && <span className="block text-xs text-danger">Overdue</span>}
                   </td>
-                  <td className="px-4 py-3 text-sm whitespace-nowrap"><NextFollowUp p={p} /></td>
-                  <td className="px-4 py-3 text-right text-sm tabular-nums whitespace-nowrap">{p.est_value != null ? formatMoney(p.est_value, p.currency) : "—"}</td>
-                  <td className="px-4 py-3"><StatusSelect p={p} onSaved={saved} /></td>
+                  <td className="px-3 py-3 text-sm whitespace-nowrap"><NextFollowUp p={p} /></td>
+                  <td className="px-3 py-3 text-right text-sm tabular-nums whitespace-nowrap">{p.est_value != null ? formatMoney(p.est_value, p.currency) : "—"}</td>
+                  <td className="px-3 py-3"><StatusSelect p={p} onSaved={saved} /></td>
+                  <td className="px-2 py-3">{trash(p)}</td>
                 </tr>
               ))}
             </tbody>
@@ -160,7 +193,7 @@ export default function PursuitList() {
                 <Link to={`/pursuits/${p.id}`} className="block space-y-1.5 px-4 py-3 active:bg-paper">
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-2 font-semibold text-navy"><FollowUpLight p={p} />{p.title}</span>
-                    {p.status !== "open" && <PursuitBadge status={p.status} />}
+                    <span className="flex items-center gap-2">{p.status !== "open" && <PursuitBadge status={p.status} />}{trash(p)}</span>
                   </div>
                   <p className="text-sm font-medium">{p.party} <span className="font-normal text-muted">· {p.enq_no}</span></p>
                   {p.status === "open" && <p className="text-sm">{standing(p)}</p>}
