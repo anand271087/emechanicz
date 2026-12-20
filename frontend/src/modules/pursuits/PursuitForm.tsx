@@ -41,9 +41,11 @@ const NEW = "__new";
 const ADD = "__add";
 const OTHER = "__other";
 
-/** Add a customer enquiry, or change its details. */
-export default function PursuitForm() {
-  const { id } = useParams();
+/** Add a customer enquiry, or change its details. On its own page, or inside the enquiry page's
+ * edit pop-up (`editId` + `onDone`, called with the saved enquiry, or nothing on Cancel). */
+export default function PursuitForm({ editId, onDone }: { editId?: string; onDone?: (saved?: Pursuit) => void } = {}) {
+  const params = useParams();
+  const id = editId ?? params.id;
   const navigate = useNavigate();
   const toast = useToast();
   const [form, setForm] = useState<Form | null>(null);
@@ -139,7 +141,8 @@ export default function PursuitForm() {
         toast((id ? "Enquiry saved" : `Enquiry ${saved.enq_no} added`) + (docs.length ? ` with ${docs.length} document${docs.length === 1 ? "" : "s"}` : "") + newQuote);
       }
       // A new enquiry goes back to the New Requirement list, picked out there; an edit returns to its page.
-      if (id) navigate(`/pursuits/${saved.id}`);
+      if (onDone) onDone(saved);
+      else if (id) navigate(`/pursuits/${saved.id}`);
       else navigate("/pursuits", { state: { added: saved.id, show: saved.status } });
     } catch (err) {
       toast((err as Error).message);
@@ -153,15 +156,15 @@ export default function PursuitForm() {
     if (big) return toast(big);
     setDocs([...docs, ...files.map((file) => ({ file, kind: "requirement" as FileKind }))]);
   };
-  const cancel = () => navigate(id ? `/pursuits/${id}` : "/pursuits");
+  const cancel = () => (onDone ? onDone() : navigate(id ? `/pursuits/${id}` : "/pursuits"));
 
   return (
     <form onSubmit={save}>
-      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-        <div>
+      <div className={`mb-3 flex flex-wrap justify-between gap-3 ${onDone ? "items-center sticky top-0 z-10 -mx-5 -mt-4 border-b border-line bg-white px-5 py-3" : "items-end"}`}>
+        {onDone ? <h2 className="text-lg font-semibold text-navy">Edit enquiry</h2> : <div>
           <Link to={id ? `/pursuits/${id}` : "/pursuits"} className="text-sm font-medium text-navy hover:underline">← {id ? "Enquiry" : "New Requirement"}</Link>
           <h1 className="text-2xl font-bold leading-tight text-navy">{id ? "Edit enquiry" : "New enquiry"}</h1>
-        </div>
+        </div>}
         <div className="flex gap-2">
           <Button type="button" variant="secondary" onClick={cancel}>Cancel</Button>
           <Button type="submit" busy={busy}>Save</Button>

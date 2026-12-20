@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button, ErrorNote, Input, Panel, Select, Spinner, Textarea, useToast } from "../../components/ui";
 import { api, del, downloadFile, post, put, uploadFiles } from "../../lib/api";
@@ -11,6 +11,7 @@ import {
   type FileKind, type Pursuit, type PursuitFile, type PursuitOptions, type Requirement, type Step, type StepKey,
 } from "./pursuitLogic";
 import FollowUpLight from "./FollowUpLight";
+import PursuitForm from "./PursuitForm";
 
 const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const KIND_CHIP: Record<FileKind, string> = { requirement: "Customer", drawing: "Drawing", bom: "BOM / spec", other: "Other" };
@@ -57,6 +58,7 @@ export default function PursuitView() {
   const { data: p, error, reload } = useLoad(() => api<Pursuit>(`/api/v1/pursuits/${id}`), [id]);
   const { data: opts } = useLoad(() => api<PursuitOptions>("/api/v1/pursuits/options"), []);
   const [busy, setBusy] = useState("");
+  const [editing, setEditing] = useState(false);
   const [answers, setAnswers] = useState<Requirement[] | null>(null);
   const [newQ, setNewQ] = useState("");
   const [note, setNote] = useState({ noted_on: todayIso(), text: "", next_on: "" });
@@ -198,7 +200,7 @@ export default function PursuitView() {
             ? <Button onClick={() => navigate(`/quotes/${p.quotes!.id}`)}>Open quotation</Button>
             : <Button busy={busy === "gen"} disabled={!reqDone} onClick={generate}
                 title={reqDone ? "Make the draft quotation for this enquiry" : "Tick Requirements gathered first"}>Generate quotation</Button>)}
-          <Button variant="secondary" onClick={() => navigate(`/pursuits/${p.id}/edit`)}>Edit enquiry</Button>
+          <Button variant="secondary" onClick={() => setEditing(true)}>Edit enquiry</Button>
           <Button variant="secondary" busy={busy === "delete"} onClick={() => {
             if (!confirm(`Delete enquiry ${p.enq_no} with its files and follow-ups?`)) return;
             run("delete", async () => { await del(`/api/v1/pursuits/${p.id}`); navigate("/pursuits"); }, "Deleted");
@@ -473,7 +475,14 @@ export default function PursuitView() {
             )}
           </Panel>
 
-          <Panel title="Details">
+          <Panel title="Details" actions={
+            <button type="button" onClick={() => setEditing(true)} title="Edit enquiry details"
+              aria-label="Edit enquiry details"
+              className="rounded p-1 text-muted hover:bg-paper hover:text-navy focus-visible:outline-2 focus-visible:outline-navy">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-4 w-4" aria-hidden="true">
+                <path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" strokeLinejoin="round" />
+              </svg>
+            </button>}>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
               <dt className="text-muted">Customer</dt><dd className="font-medium">{p.party}</dd>
               {(p.region || p.customers?.state) && (<><dt className="text-muted">Region</dt><dd>{p.region || p.customers?.state}</dd></>)}
@@ -492,6 +501,25 @@ export default function PursuitView() {
           </Panel>
         </div>
       </div>
+      {editing && <EditDialog id={p.id} onDone={async (saved) => {
+        setEditing(false);
+        if (saved) { setAnswers(null); await reload(); }
+      }} />}
     </div>
+  );
+}
+
+/** The Edit enquiry form in a pop-up over the enquiry page, so the page stays where it is. */
+function EditDialog({ id, onDone }: { id: string; onDone: (saved?: Pursuit) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} aria-label="Edit enquiry" onCancel={(e) => { e.preventDefault(); onDone(); }}
+      className="m-auto w-[min(1200px,calc(100vw-1.5rem))] rounded-lg border border-line p-0 text-ink shadow-xl
+        backdrop:bg-navy-deep/40 max-sm:w-full max-sm:max-w-full">
+      <div className="max-h-[90vh] overflow-y-auto px-5 py-4">
+        <PursuitForm editId={id} onDone={onDone} />
+      </div>
+    </dialog>
   );
 }
