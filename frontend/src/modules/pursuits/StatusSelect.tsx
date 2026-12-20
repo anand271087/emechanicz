@@ -22,6 +22,8 @@ export default function StatusSelect({ p, onSaved }: { p: Pursuit; onSaved: (p: 
   const [busy, setBusy] = useState(false);
   /** An open enquiry is "Quotation given" once its quotation step is done, else "Quotation in progress". */
   const value: PursuitStatus | "given" = p.status === "open" && stepOf(p, "quote")?.status === "done" ? "given" : p.status;
+  /** Quotation still in progress after its "Quote due by" date: the status shows solid red. */
+  const overdue = value === "open" && !!p.quote_overdue;
 
   async function save(status: Pick, outcome_note = "") {
     setBusy(true);
@@ -39,17 +41,19 @@ export default function StatusSelect({ p, onSaved }: { p: Pursuit; onSaved: (p: 
 
   return (
     <span onClick={(e) => e.stopPropagation()}>
-      <select aria-label={`Status of ${p.enq_no}`} title={p.status === "won" ? "Won is changed from the enquiry page" : "Change the status"}
+      <select aria-label={`Status of ${p.enq_no}`} title={p.status === "won" ? "Won is changed from the enquiry page" : overdue ? "The quote due date has passed" : "Change the status"}
         value={value} disabled={p.status === "won" || busy}
-        className={`cursor-pointer appearance-none whitespace-nowrap rounded-full border py-1 pl-3 pr-7 text-xs font-semibold outline-offset-2 disabled:cursor-default disabled:opacity-80 ${STYLE[value]}`}
-        style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%23475569' stroke-width='1.5'/%3E%3C/svg%3E\")", backgroundRepeat: "no-repeat", backgroundPosition: "right 0.5rem center", backgroundSize: "0.75rem" }}
+        className={`cursor-pointer appearance-none whitespace-nowrap rounded-full border py-1 pl-3 pr-7 text-xs font-semibold outline-offset-2 disabled:cursor-default disabled:opacity-80 ${overdue ? "border-danger bg-danger text-white" : STYLE[value]}`}
+        style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%23${overdue ? "ffffff" : "475569"}' stroke-width='1.5'/%3E%3C/svg%3E")`, backgroundRepeat: "no-repeat", backgroundPosition: "right 0.5rem center", backgroundSize: "0.75rem" }}
         onChange={(e) => {
           const v = e.target.value as Pick;
           if (v === "open" || v === "given") save(v);
           else { setNote(""); setAsking(v); }
         }}>
         {p.status === "won" && <option value="won">Won</option>}
-        {(Object.keys(LABELS) as Pick[]).map((k) => <option key={k} value={k}>{LABELS[k]}</option>)}
+        {(Object.keys(LABELS) as Pick[]).map((k) => (
+          <option key={k} value={k} className="bg-white text-ink">{k === "open" && overdue ? "Quotation overdue" : LABELS[k]}</option>
+        ))}
       </select>
       {asking && (
         <Modal open onClose={() => setAsking(null)} title={`${p.enq_no}: ${LABELS[asking]}`} footer={<>

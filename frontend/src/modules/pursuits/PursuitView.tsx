@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button, ErrorNote, Input, Panel, Select, Spinner, Textarea, useToast } from "../../components/ui";
 import { api, del, downloadFile, post, put, uploadFiles } from "../../lib/api";
@@ -59,6 +59,20 @@ export default function PursuitView() {
   const { data: opts } = useLoad(() => api<PursuitOptions>("/api/v1/pursuits/options"), []);
   const [busy, setBusy] = useState("");
   const [editing, setEditing] = useState(false);
+  // On a wide screen the two columns reach the bottom of the window; a box that has more than fits scrolls inside.
+  const cols = useRef<HTMLDivElement>(null);
+  const [colsHeight, setColsHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const fit = () => {
+      const el = cols.current;
+      if (!el || window.innerWidth < 1024) return setColsHeight(null);
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setColsHeight(Math.max(480, window.innerHeight - top - 40)); // 40 = the page's bottom padding
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  });
   const [answers, setAnswers] = useState<Requirement[] | null>(null);
   const [newQ, setNewQ] = useState("");
   const [note, setNote] = useState({ noted_on: todayIso(), text: "", next_on: "" });
@@ -183,6 +197,24 @@ export default function PursuitView() {
     </span>
   );
 
+  /** The Details panel: every field is listed; an empty one shows a red "To fill" that opens the edit pop-up. */
+  const region = p.region || p.customers?.state;
+  const details: { label: string; value: ReactNode | null }[] = [
+    { label: "Customer", value: p.party ? <span className="font-medium">{p.party}</span> : null },
+    { label: "Region", value: region || null },
+    { label: "Address", value: p.address ? <span className="whitespace-pre-line">{p.address}</span> : null },
+    { label: "What they want", value: p.enquiry_type ? ENQUIRY_TYPE_LABELS[p.enquiry_type] : null },
+    { label: "Contact", value: p.contact_name || null },
+    { label: "Phone", value: p.contact_phone ? <a href={`tel:${p.contact_phone}`} className="text-navy hover:underline">{p.contact_phone}</a> : null },
+    { label: "Email", value: p.contact_email ? <a href={`mailto:${p.contact_email}`} className="break-all text-navy hover:underline">{p.contact_email}</a> : null },
+    { label: "Came by", value: SOURCE_LABELS[p.source] ?? null },
+    { label: "Received", value: p.received_on ? formatDate(p.received_on) : null },
+    { label: "Quote due", value: p.quote_due_on ? <span className={p.quote_overdue ? "font-semibold text-danger" : ""}>{formatDate(p.quote_due_on)}</span> : null },
+    { label: "Handled from ETS", value: p.owner_name || null },
+    { label: "Target value", value: p.est_value != null ? formatMoney(p.est_value, p.currency) : <span className="text-muted">Not given</span> },
+  ];
+  const toFill = details.filter((d) => d.value == null).length;
+
   return (
     <div>
       <Link to="/pursuits" className="text-sm font-medium text-navy hover:underline">← New Requirement</Link>
@@ -193,6 +225,7 @@ export default function PursuitView() {
           <div className="flex flex-wrap items-center gap-2 text-sm empty:hidden">
             {p.quote_overdue && <span className="font-semibold text-danger">Quote overdue</span>}
             {p.follow_up_due && <span className="inline-flex items-center gap-1.5 font-semibold text-danger"><FollowUpLight p={p} />Follow-up due</span>}
+            {p.quote_overdue && <span className="rounded-full bg-danger px-2.5 py-0.5 text-xs font-semibold text-white">Quotation overdue</span>}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -200,7 +233,6 @@ export default function PursuitView() {
             ? <Button onClick={() => navigate(`/quotes/${p.quotes!.id}`)}>Open quotation</Button>
             : <Button busy={busy === "gen"} disabled={!reqDone} onClick={generate}
                 title={reqDone ? "Make the draft quotation for this enquiry" : "Tick Requirements gathered first"}>Generate quotation</Button>)}
-          <Button variant="secondary" onClick={() => setEditing(true)}>Edit enquiry</Button>
           <Button variant="secondary" busy={busy === "delete"} onClick={() => {
             if (!confirm(`Delete enquiry ${p.enq_no} with its files and follow-ups?`)) return;
             run("delete", async () => { await del(`/api/v1/pursuits/${p.id}`); navigate("/pursuits"); }, "Deleted");
@@ -239,8 +271,8 @@ export default function PursuitView() {
         })}
       </ol>
 
-      <div className="grid gap-3 lg:grid-cols-[1fr_21rem]">
-        <div className="space-y-3">
+      <div ref={cols} style={colsHeight ? { height: colsHeight } : undefined} className="grid gap-3 lg:grid-cols-[1fr_21rem]">
+        <div className="flex min-h-0 min-w-0 flex-col gap-3 [&>*]:shrink-0">
           {!open && p.status !== "won" && (
             <section className="rounded-lg border border-line bg-paper p-4">
               <p className="font-semibold">{p.status === "lost" ? "Lost" : "Not pursued"}
@@ -250,7 +282,7 @@ export default function PursuitView() {
             </section>
           )}
 
-          <Panel title="Requirements" actions={
+          <Panel title="Requirements" className="flex min-h-0 flex-1 shrink! flex-col" bodyClassName="flex min-h-0 flex-1 flex-col overflow-y-auto" actions={
             <span className="flex items-center gap-3">
             {reqDone && missing > 0 && (
               <button type="button" title="These questions have no answer yet: ask the customer"
@@ -275,16 +307,16 @@ export default function PursuitView() {
             </label>
             </span>}>
             {reqs.length === 0 && <p className="text-sm text-muted">No questions. Add one below.</p>}
-            <ol className="grid gap-x-4 gap-y-2 md:grid-cols-2">
+            <ol className="grid flex-1 content-evenly gap-x-4 gap-y-1 md:grid-cols-2">
               {reqs.map((r, i) => {
                 if (i === di) return null;
                 const n = di >= 0 && i > di ? i : i + 1;
                 const attached = files.filter((f) => r.key && f.question === r.key);
                 return (
-                  <li key={r.key || i}>
+                  <li key={r.key || i} className="flex flex-col justify-end">
                     <label htmlFor={`req-${i}`} className="mb-0.5 flex items-start justify-between gap-2 text-xs font-medium leading-snug">
-                      <span className="min-w-0 truncate" title={r.q}><span className="text-muted">{n}.</span> {r.q}</span>
-                      {attached.length > 0 && <span className="ml-auto flex min-w-0 shrink gap-1 overflow-hidden">{attached.map(fileChip)}</span>}
+                      <span className="min-w-0 flex-1"><span className="text-muted">{n}.</span> {r.q}</span>
+                      {attached.length > 0 && <span className="flex min-w-0 max-w-[40%] shrink-0 gap-1 overflow-hidden">{attached.map(fileChip)}</span>}
                       <button type="button" className="shrink-0 text-xs font-normal text-muted hover:text-danger" title="Remove this question" aria-label={`Remove question ${i + 1}`}
                         onClick={() => setAnswers(reqs.filter((_, j) => j !== i))}>✕</button>
                     </label>
@@ -404,7 +436,6 @@ export default function PursuitView() {
                 </div>
                 <Button variant="secondary" onClick={() => navigate(`/quotes/${p.quotes!.id}`)}>Open quotation</Button>
                 <Button onClick={() => navigate(`/quotes/${p.quotes!.id}/pricing`)}>Costing sheet</Button>
-                <Button variant="secondary" busy={busy === "quote"} onClick={() => linkQuote(null)}>Unlink</Button>
               </div>
             ) : (
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
@@ -426,7 +457,7 @@ export default function PursuitView() {
           }} />
         </div>
 
-        <div className="space-y-3 self-start">
+        <div className="flex min-h-0 flex-col gap-3 [&>*]:shrink-0">
           <Panel title="Follow-ups" actions={p.follow_up_due ? <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-danger"><FollowUpLight p={p} />Due</span> : undefined}>
             {di >= 0 && (
               <label className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-3 text-sm">
@@ -475,27 +506,27 @@ export default function PursuitView() {
             )}
           </Panel>
 
-          <Panel title="Details" actions={
+          <Panel title="Details" className="flex min-h-0 flex-1 shrink! flex-col" bodyClassName="min-h-0 flex-1 overflow-y-auto" actions={<span className="flex items-center gap-2">
+            {toFill > 0 && <span className="text-xs font-semibold text-danger">{toFill} to fill</span>}
             <button type="button" onClick={() => setEditing(true)} title="Edit enquiry details"
               aria-label="Edit enquiry details"
-              className="rounded p-1 text-muted hover:bg-paper hover:text-navy focus-visible:outline-2 focus-visible:outline-navy">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-4 w-4" aria-hidden="true">
+              className="rounded-md bg-navy p-1.5 text-white hover:bg-navy-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4" aria-hidden="true">
                 <path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" strokeLinejoin="round" />
               </svg>
-            </button>}>
+            </button></span>}>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              <dt className="text-muted">Customer</dt><dd className="font-medium">{p.party}</dd>
-              {(p.region || p.customers?.state) && (<><dt className="text-muted">Region</dt><dd>{p.region || p.customers?.state}</dd></>)}
-              {p.address && (<><dt className="text-muted">Address</dt><dd className="whitespace-pre-line">{p.address}</dd></>)}
-              <dt className="text-muted">What they want</dt><dd>{p.enquiry_type ? ENQUIRY_TYPE_LABELS[p.enquiry_type] : "—"}</dd>
-              {p.contact_name && (<><dt className="text-muted">Contact</dt><dd>{p.contact_name}</dd></>)}
-              {p.contact_phone && (<><dt className="text-muted">Phone</dt><dd><a href={`tel:${p.contact_phone}`} className="text-navy hover:underline">{p.contact_phone}</a></dd></>)}
-              {p.contact_email && (<><dt className="text-muted">Email</dt><dd className="break-all"><a href={`mailto:${p.contact_email}`} className="text-navy hover:underline">{p.contact_email}</a></dd></>)}
-              <dt className="text-muted">Came by</dt><dd>{SOURCE_LABELS[p.source]}</dd>
-              <dt className="text-muted">Received</dt><dd>{formatDate(p.received_on)}</dd>
-              <dt className="text-muted">Quote due</dt><dd className={p.quote_overdue ? "font-semibold text-danger" : ""}>{p.quote_due_on ? formatDate(p.quote_due_on) : "—"}</dd>
-              <dt className="text-muted">Handled from ETS</dt><dd>{p.owner_name || "—"}</dd>
-              <dt className="text-muted">Target value</dt><dd>{p.est_value != null ? formatMoney(p.est_value, p.currency) : "—"}</dd>
+              {details.map(({ label, value }) => (
+                <Fragment key={label}>
+                  <dt className="text-muted">{label}</dt>
+                  <dd className="min-w-0">{value ?? (
+                    <button type="button" onClick={() => setEditing(true)} title={`Fill in ${label.toLowerCase()}`}
+                      className="rounded border border-dashed border-danger bg-danger-soft px-1.5 text-xs font-semibold text-danger hover:bg-danger-soft/70">
+                      To fill
+                    </button>
+                  )}</dd>
+                </Fragment>
+              ))}
             </dl>
             {p.description && <p className="mt-3 border-t border-line pt-3 text-sm whitespace-pre-line">{p.description}</p>}
           </Panel>
@@ -514,7 +545,7 @@ function EditDialog({ id, onDone }: { id: string; onDone: (saved?: Pursuit) => v
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   return (
-    <dialog ref={ref} aria-label="Edit enquiry" onCancel={(e) => { e.preventDefault(); onDone(); }}
+    <dialog ref={ref} aria-label="Edit enquiry" onCancel={(e) => { e.preventDefault(); if (e.target === e.currentTarget) onDone(); }}
       className="m-auto w-[min(1200px,calc(100vw-1.5rem))] rounded-lg border border-line p-0 text-ink shadow-xl
         backdrop:bg-navy-deep/40 max-sm:w-full max-sm:max-w-full">
       <div className="max-h-[90vh] overflow-y-auto px-5 py-4">

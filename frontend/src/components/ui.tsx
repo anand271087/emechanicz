@@ -3,6 +3,7 @@ import {
   type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode,
   type SelectHTMLAttributes, type TextareaHTMLAttributes,
 } from "react";
+import { createPortal } from "react-dom";
 import type { QuoteStatus } from "../lib/types";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
@@ -97,8 +98,8 @@ export function PageHeader({ title, actions, children }:
   );
 }
 
-export function Panel({ title, children, className = "", actions }:
-  { title?: string; children: ReactNode; className?: string; actions?: ReactNode }) {
+export function Panel({ title, children, className = "", bodyClassName = "", actions }:
+  { title?: string; children: ReactNode; className?: string; bodyClassName?: string; actions?: ReactNode }) {
   return (
     <section className={`rounded-lg border border-line bg-white ${className}`}>
       {title && (
@@ -107,7 +108,7 @@ export function Panel({ title, children, className = "", actions }:
           {actions}
         </header>
       )}
-      <div className="p-4">{children}</div>
+      <div className={`p-4 ${bodyClassName}`}>{children}</div>
     </section>
   );
 }
@@ -144,20 +145,25 @@ export function Modal({ open, onClose, title, children, footer }:
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
   }, [open]);
-  return (
+  // Rendered at the end of <body>, and submits stop here: a pop-up opened from inside a form (Find on web,
+  // Add a new customer) must not submit or reload the form behind it.
+  return createPortal(
     <dialog
       ref={ref}
-      onClose={onClose}
+      onClose={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onCancel={(e) => e.stopPropagation()}
+      onSubmit={(e) => e.stopPropagation()}
       className="m-auto w-[min(640px,calc(100vw-1.5rem))] rounded-lg border border-line p-0 text-ink
         shadow-xl backdrop:bg-navy-deep/40 max-sm:mb-0 max-sm:w-full max-sm:max-w-full max-sm:rounded-b-none"
     >
       <header className="flex items-center justify-between border-b border-line px-5 py-3">
         <h2 className="text-lg font-semibold text-navy">{title}</h2>
-        <button onClick={onClose} aria-label="Close" className="rounded p-1 text-muted hover:bg-paper">✕</button>
+        <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-muted hover:bg-paper">✕</button>
       </header>
       <div className="max-h-[70vh] overflow-y-auto px-5 py-4">{children}</div>
       {footer && <footer className="flex justify-end gap-2 border-t border-line px-5 py-3">{footer}</footer>}
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }
 
