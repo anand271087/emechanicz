@@ -416,3 +416,19 @@ def test_enquiries_and_quotations_share_one_number_series():
     made = next(r for r in db.tables["pursuits"] if r["quote_id"] == q["id"])
     assert made["enq_no"] == ref
     assert _new(c)["enq_no"] == f"ETS/ENQ/0003/{fy}"
+
+
+def test_file_with_several_kinds_and_other_note():
+    c, db = _setup(role="user", user_id="u1")
+    p = _new(c)
+    r = c.post(f"{BASE}/{p['id']}/files?kinds=requirement,drawing,other&note=  Sample   photos ",
+               files=[("files", ("a.pdf", b"%PDF-1", "application/pdf")), ("files", ("b.jpg", b"jpg", "image/jpeg"))])
+    assert r.status_code == 201
+    got = r.json()["files"]
+    assert len(got) == 2 and all(f["kind"] == "requirement" and f["kinds"] == ["requirement", "drawing", "other"] for f in got)
+    assert got[0]["kind_note"] == "Sample photos"
+    # the note is kept only when "other" is one of the kinds
+    r = c.post(f"{BASE}/{p['id']}/files?kinds=bom&note=ignored", files=[("files", ("c.xlsx", b"x", "application/octet-stream"))])
+    f = [x for x in r.json()["files"] if x["name"] == "c.xlsx"][0]
+    assert f["kind"] == "bom" and f["kinds"] == ["bom"] and f["kind_note"] == ""
+    assert c.post(f"{BASE}/{p['id']}/files?kinds=bom,bad", files=[("files", ("d.pdf", b"x", "application/pdf"))]).status_code == 422

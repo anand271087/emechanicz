@@ -105,11 +105,14 @@ def delete_note(pid: str, nid: str, db=Depends(get_db), user: CurrentUser = Depe
 
 
 @router.post("/{pid}/files", status_code=201)
-async def upload(pid: str, kind: str = "requirement", question: str = "", files: list[UploadFile] = File(...), db=Depends(get_db),
-                 user: CurrentUser = Depends(get_current_user)):
-    """Requirement documents, concept drawings, BOMs or anything else, up to 50 MB each."""
+async def upload(pid: str, kind: str = "requirement", question: str = "", kinds: str = "", note: str = "",
+                 files: list[UploadFile] = File(...), db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """Requirement documents, concept drawings, BOMs or anything else, up to 50 MB each.
+    `kinds` (comma-separated) tags a file with several kinds; `note` says what it is when one is "other"."""
+    picked = [k.strip() for k in kinds.split(",") if k.strip()] or [kind]
     for f in files:
-        svc.add_file(db, pid, f.filename or "file", await f.read(svc.MAX_FILE_BYTES + 1), f.content_type, user.id, kind, question)
+        svc.add_file(db, pid, f.filename or "file", await f.read(svc.MAX_FILE_BYTES + 1), f.content_type, user.id,
+                     picked[0], question, kinds=picked, note=note)
     return svc.fetch(db, pid)
 
 

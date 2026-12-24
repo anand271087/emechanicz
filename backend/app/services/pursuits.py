@@ -612,10 +612,14 @@ def _remove_stored(db, paths: list[str]) -> None:
 
 
 def add_file(db, pid: str, name: str, content: bytes, content_type: str | None, user_id: str,
-             kind: str = "requirement", question: str = "") -> None:
+             kind: str = "requirement", question: str = "", kinds: list[str] | None = None, note: str = "") -> None:
     fetch(db, pid)
-    if kind not in FILE_KINDS:
+    kinds = list(dict.fromkeys(kinds or [kind]))
+    if kind not in FILE_KINDS or any(k not in FILE_KINDS for k in kinds):
         raise HTTPException(422, "Unknown file kind")
+    if kind not in kinds:
+        kinds.insert(0, kind)
+    note = " ".join(note.split())[:80] if "other" in kinds else ""
     if not content:
         raise HTTPException(400, f"{name or 'The file'} is empty.")
     if len(content) > MAX_FILE_BYTES:
@@ -625,7 +629,7 @@ def add_file(db, pid: str, name: str, content: bytes, content_type: str | None, 
     path = f"{pid}/{uuid.uuid4().hex}-{clean}"
     db.storage.from_(BUCKET).upload(path, content, {"content-type": ctype, "upsert": "false"})
     try:
-        db.table("pursuit_files").insert({"pursuit_id": pid, "kind": kind, "question": question[:40], "name": clean, "path": path,
+        db.table("pursuit_files").insert({"pursuit_id": pid, "kind": kind, "kinds": kinds, "kind_note": note, "question": question[:40], "name": clean, "path": path,
                                           "size": len(content), "content_type": ctype,
                                           "uploaded_by": user_id}).execute()
     except Exception:

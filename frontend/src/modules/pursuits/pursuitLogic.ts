@@ -35,7 +35,7 @@ export interface Step {
 }
 
 export interface PursuitNote { id: string; noted_on: string; text: string; next_on: string | null; author_name: string; created_by: string | null }
-export interface PursuitFile { id: string; kind: FileKind; question?: string; name: string; size: number; content_type: string; uploaded_by: string | null; created_at: string }
+export interface PursuitFile { id: string; kind: FileKind; kinds?: FileKind[]; kind_note?: string; question?: string; name: string; size: number; content_type: string; uploaded_by: string | null; created_at: string }
 
 export interface Pursuit {
   id: string;
@@ -111,6 +111,12 @@ export const SOURCE_LABELS: Record<PursuitSource, string> = {
 export const FILE_KIND_LABELS: Record<FileKind, string> = {
   requirement: "Requirement / customer file", drawing: "Concept drawing", bom: "BOM / costing", other: "Other",
 };
+
+/** What a document is, in words: its kinds (older files have only `kind`), "Other" replaced by what was typed for it. */
+export function fileKindText(f: Pick<PursuitFile, "kind" | "kinds" | "kind_note">, labels: Record<FileKind, string> = FILE_KIND_LABELS): string {
+  const ks = f.kinds?.length ? f.kinds : [f.kind];
+  return ks.map((k) => (k === "other" && f.kind_note ? f.kind_note : labels[k])).join(", ");
+}
 
 /** Short names for the step chips and the pipeline strip, in flow order. */
 export const STEP_SHORT: Record<StepKey, string> = { enquiry: "Enquiry", requirements: "Requirements", quote: "Quotation" };

@@ -7,10 +7,11 @@ import { useLoad } from "../../lib/useLoad";
 import { formatSize } from "../customer-pos/cpoLogic";
 import { DOWNLOAD_ICON, UPLOAD_ICON } from "../customer-pos/FileDrop";
 import {
-  ENQUIRY_TYPE_LABELS, FILE_KIND_LABELS, openPursuitFile, SOURCE_LABELS, stepOf, tooBig,
+  ENQUIRY_TYPE_LABELS, fileKindText, openPursuitFile, SOURCE_LABELS, stepOf, tooBig,
   type FileKind, type Pursuit, type PursuitFile, type PursuitOptions, type Requirement, type Step, type StepKey,
 } from "./pursuitLogic";
 import FollowUpLight from "./FollowUpLight";
+import KindPicker from "./KindPicker";
 import PursuitForm from "./PursuitForm";
 
 const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -76,13 +77,14 @@ export default function PursuitView() {
   const [answers, setAnswers] = useState<Requirement[] | null>(null);
   const [newQ, setNewQ] = useState("");
   const [note, setNote] = useState({ noted_on: todayIso(), text: "", next_on: "" });
-  const [kind, setKind] = useState<FileKind>("requirement");
+  const [kinds, setKinds] = useState<FileKind[]>(["requirement"]);
+  const [otherText, setOtherText] = useState("");
   const [docsOpen, setDocsOpen] = useState(true);
   const [dropping, setDropping] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [delivery, setDelivery] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const target = useRef<{ kind: FileKind; question: string }>({ kind: "requirement", question: "" });
+  const target = useRef<{ kinds: FileKind[]; question: string }>({ kinds: ["requirement"], question: "" });
 
   if (error) return <ErrorNote message={error} />;
   if (!p) return <Spinner />;
@@ -161,17 +163,20 @@ export default function PursuitView() {
     }, "Selected files deleted");
   };
 
-  /** Opens the file picker; the files go up as `kind`, attached to a question when one is given. */
-  const pick = (k: FileKind, question = "") => {
-    target.current = { kind: k, question };
+  /** Why the panel's upload can't go yet: no kind ticked, or "Other" without saying what it is. */
+  const kindsMissing = !kinds.length ? "Pick what the documents are first." : kinds.includes("other") && !otherText.trim() ? "Say what the other documents are." : "";
+  /** Opens the file picker; the files go up as `ks`, attached to a question when one is given. */
+  const pick = (ks: FileKind[], question = "") => {
+    target.current = { kinds: ks, question };
     fileInput.current?.click();
   };
   const upload = (list: File[]) => {
     const big = tooBig(list);
     if (big) return toast(big);
-    const { kind: k, question } = target.current;
+    const { kinds: ks, question } = target.current;
+    const other = !question && ks.includes("other") ? `&note=${encodeURIComponent(otherText.trim())}` : "";
     run(`upload-${question}`, async () => {
-      await uploadFiles(`/api/v1/pursuits/${p.id}/files?kind=${k}&question=${encodeURIComponent(question)}`, list);
+      await uploadFiles(`/api/v1/pursuits/${p.id}/files?kind=${ks[0]}&kinds=${ks.join(",")}&question=${encodeURIComponent(question)}${other}`, list);
       await reload();
     }, `Uploaded ${list.length} file${list.length === 1 ? "" : "s"}`);
   };
@@ -323,7 +328,7 @@ export default function PursuitView() {
                     <div className="flex items-center gap-1.5">
                       <div className="min-w-0 flex-1"><Answer r={r} id={`req-${i}`} flag={reqDone && !r.a.trim()} onChange={(a) => setAnswer(i, a)} /></div>
                       {r.upload_kind && r.key && (
-                        <button type="button" disabled={busy === `upload-${r.key}`} onClick={() => pick(r.upload_kind as FileKind, r.key)}
+                        <button type="button" disabled={busy === `upload-${r.key}`} onClick={() => pick([r.upload_kind as FileKind], r.key)}
                           title="Upload a photo or document for this question" aria-label={`Upload for question ${i + 1}`}
                           className="grid size-8 shrink-0 place-items-center rounded-md border border-line text-navy hover:bg-paper disabled:opacity-50">
                           {UPLOAD_ICON}
@@ -352,7 +357,8 @@ export default function PursuitView() {
             onDrop={(e) => {
               if (!e.dataTransfer.files.length) return;
               e.preventDefault(); setDropping(false);
-              target.current = { kind, question: "" };
+              if (kindsMissing) return toast(kindsMissing);
+              target.current = { kinds, question: "" };
               upload([...e.dataTransfer.files]);
             }}
             className={`rounded-lg border bg-white ${dropping ? "border-2 border-dashed border-navy bg-fixture-soft" : "border-line"}`}>
@@ -392,12 +398,12 @@ export default function PursuitView() {
                   <li key={f.id} className={`flex items-center gap-2 py-1 ${sel.includes(f.id) ? "bg-fixture-soft/50" : ""}`}>
                     <input type="checkbox" className="size-4 shrink-0 accent-navy" aria-label={`Select ${f.name}`}
                       checked={sel.includes(f.id)} onChange={() => togglePick(f.id)} />
-                    <span className="w-20 shrink-0 rounded-md bg-paper px-1 py-0.5 text-center text-[11px] font-semibold text-navy">{KIND_CHIP[f.kind]}</span>
+                    <span title={fileKindText(f)} className="max-w-40 min-w-20 shrink-0 truncate rounded-md bg-paper px-1.5 py-0.5 text-center text-[11px] font-semibold text-navy">{fileKindText(f, KIND_CHIP)}</span>
                     <div className="flex min-w-0 flex-1 items-baseline gap-2">
                       <button type="button" className="max-w-[50%] shrink-0 truncate text-left text-sm font-medium text-navy hover:underline"
                         onClick={() => openPursuitFile(p.id, f).catch((e) => toast(e.message))}>{f.name}</button>
                       <p className="truncate text-xs text-muted">
-                        {questionOf(f) ? `For: ${questionOf(f)}` : FILE_KIND_LABELS[f.kind]} · {formatSize(f.size)} · added {formatDate(f.created_at.slice(0, 10))}
+                        {questionOf(f) ? `For: ${questionOf(f)}` : fileKindText(f)} · {formatSize(f.size)} · added {formatDate(f.created_at.slice(0, 10))}
                       </p>
                     </div>
                     <button type="button" disabled={busy === `dl-${f.id}`} title="Download" aria-label={`Download ${f.name}`}
@@ -414,10 +420,13 @@ export default function PursuitView() {
               </ul>
             )}
             <div className="flex flex-wrap items-center gap-2">
-              <Select aria-label="Kind of file" value={kind} onChange={(e) => setKind(e.target.value as FileKind)} className="sm:w-60 py-1! text-sm!">
-                {(Object.entries(FILE_KIND_LABELS) as [FileKind, string][]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </Select>
-              <Button variant="secondary" busy={busy === "upload-"} onClick={() => pick(kind)} title="Pick several files at once with Ctrl / ⌘ + click">Upload documents</Button>
+              <KindPicker value={kinds} onChange={setKinds} />
+              {kinds.includes("other") && (
+                <Input aria-label="What the other documents are" placeholder="Other: say what they are" value={otherText} maxLength={80}
+                  onChange={(e) => setOtherText(e.target.value)} className={`sm:w-56 py-1! text-sm! ${otherText.trim() ? "" : "border-danger!"}`} />
+              )}
+              <Button variant="secondary" busy={busy === "upload-"} disabled={!!kindsMissing} onClick={() => pick(kinds)}
+                title={kindsMissing || "Pick several files at once with Ctrl / ⌘ + click"}>Upload documents</Button>
               <span className="text-xs text-muted">Pick several (Ctrl / ⌘ + click) or drop here · 50 MB each</span>
             </div>
             </div>}
