@@ -25,7 +25,7 @@ export default function Leave() {
 
   if (error) return <ErrorNote message={error} />;
   if (!me) return <Spinner />;
-  const canApply = !!me.person || isAdmin;
+  const canApply = true;  // anyone with Leave picks the employee on the form
 
   const tabs: [Tab, string][] = [["calendar", "Team calendar"], ["mine", "My leave"], ["holidays", "Company holidays"],
     ...(isAdmin ? [["approvals", `Approvals${pendingAll?.length ? ` (${pendingAll.length})` : ""}`], ["settings", "Leave rules"]] as [Tab, string][] : [])];
@@ -37,12 +37,6 @@ export default function Leave() {
           {" "}{me.settings.notice_days} days' notice; sick and family emergency leave don't.</p>
       </PageHeader>
 
-      {!me.person && (
-        <p className="mb-4 rounded-md border border-draft/30 bg-draft-soft px-3 py-2 text-sm text-draft">
-          {isAdmin ? "You're not linked to a name in People, so you can apply only for others. Link your login under People → More."
-            : "Your login isn't linked to a name in the People list yet, so you can't apply. Ask an admin to link it."}
-        </p>
-      )}
       {me.person && <Balances balances={me.balances} fy={me.fy} />}
 
       <div role="tablist" className="mb-4 flex flex-wrap gap-1 border-b border-line">
@@ -174,9 +168,10 @@ function TeamCalendar({ me, version, onPick }: { me: LeaveMe; version: number; o
 function ApplyDialog({ me, isAdmin, initial, onClose, onSaved }:
   { me: LeaveMe; isAdmin: boolean; initial: { from: string; to: string }; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
-  const { data: people } = useLoad(
-    () => (isAdmin ? api<{ id: string; name: string; team: string }[]>("/api/v1/leave/people") : Promise.resolve([])), [isAdmin]);
+  const { data: people } = useLoad(() => api<{ id: string; name: string; team: string }[]>("/api/v1/leave/people"), []);
   const [personId, setPersonId] = useState(me.person?.id ?? "");
+  const { data: picked } = useLoad(
+    () => (personId && personId !== me.person?.id ? api<Balance[]>(`/api/v1/leave/balances/${personId}`) : Promise.resolve(null)), [personId]);
   const [type, setType] = useState<LeaveType>("casual");
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to || initial.from);
@@ -189,9 +184,9 @@ function ApplyDialog({ me, isAdmin, initial, onClose, onSaved }:
   const holidayDates = useMemo(() => me.holidays.map((h) => h.on_date), [me.holidays]);
   const days = countDays(from, to, me.settings.weekly_off, holidayDates);
   const holidaysIn = me.holidays.filter((h) => from && to && h.on_date >= from && h.on_date <= to);
-  const bal = forSelf ? me.balances.find((b) => b.leave_type === type) : undefined;
+  const bal = (forSelf ? me.balances : picked ?? []).find((b) => b.leave_type === type);
   const over = bal && bal.left !== null && days > bal.left;
-  const problem = !personId ? "Pick who the leave is for." : !from || !to ? "Pick the from and to dates."
+  const problem = !personId ? "Pick the employee's name." : !from || !to ? "Pick the from and to dates."
     : to < from ? "The 'to' date is before the 'from' date." : days === 0 ? "Those days are all weekly offs or company holidays."
     : tooSoon ? `${LEAVE_LABELS[type]} leave needs ${me.settings.notice_days} days' notice: the earliest start is ${dmy(earliest!)}.` : "";
 
@@ -199,7 +194,7 @@ function ApplyDialog({ me, isAdmin, initial, onClose, onSaved }:
     setBusy(true);
     setError("");
     try {
-      await post("/api/v1/leave/requests", { leave_type: type, from_date: from, to_date: to, reason, person_id: isAdmin ? personId : null });
+      await post("/api/v1/leave/requests", { leave_type: type, from_date: from, to_date: to, reason, person_id: personId });
       toast(isAdmin && !forSelf ? "Leave entered and approved" : "Leave requested: an admin will approve it");
       onSaved();
     } catch (e) {
@@ -212,16 +207,14 @@ function ApplyDialog({ me, isAdmin, initial, onClose, onSaved }:
   return (
     <Modal open onClose={onClose} title="Apply for leave">
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!problem) submit(); }}>
-        {isAdmin && (
-          <Field label="For">
-            {(id) => (
-              <Select id={id} value={personId} onChange={(e) => setPersonId(e.target.value)}>
-                <option value="">Pick a person…</option>
-                {(people ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.id === me.person?.id ? " (me)" : ""}{p.team ? ` · ${p.team}` : ""}</option>)}
-              </Select>
-            )}
-          </Field>
-        )}
+        <Field label="Employee name">
+          {(id) => (
+            <Select id={id} value={personId} onChange={(e) => setPersonId(e.target.value)} className={personId ? "" : "border-danger!"}>
+              <option value="">Pick the employee…</option>
+              {(people ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.id === me.person?.id ? " (me)" : ""}{p.team ? ` · ${p.team}` : ""}</option>)}
+            </Select>
+          )}
+        </Field>
         <fieldset>
           <legend className="mb-1.5 text-sm font-medium text-muted">Type of leave</legend>
           <div className="flex flex-wrap gap-2" role="radiogroup">
@@ -242,7 +235,7 @@ function ApplyDialog({ me, isAdmin, initial, onClose, onSaved }:
         {days > 0 && (
           <p className="text-sm"><b>{days} day{days === 1 ? "" : "s"}</b> of leave
             <span className="text-muted"> (weekly offs{holidaysIn.length ? ` and ${holidaysIn.map((h) => h.name).join(", ")}` : " and holidays"} not counted){bal && bal.left !== null ? ` · ${bal.left} ${LEAVE_LABELS[type].toLowerCase()} left this year` : ""}</span>
-            {over && <span className="block font-semibold text-draft">That's more than you have left; the admin will see it.</span>}
+            {over && <span className="block font-semibold text-draft">That's more than {forSelf ? "you have" : "they have"} left; the admin will see it.</span>}
           </p>
         )}
         <Field label="Reason (optional)">{(id) => <Textarea id={id} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>
@@ -262,7 +255,7 @@ function RequestRow({ r, actions }: { r: LeaveRequest; actions?: ReactNode }) {
     <li className="flex flex-wrap items-start gap-3 py-3">
       <span className={`mt-0.5 rounded px-2 py-0.5 text-xs font-semibold ${LEAVE_STYLES[r.leave_type]}`}>{LEAVE_LABELS[r.leave_type]}</span>
       <div className="min-w-0 flex-1 text-sm">
-        <p className="font-semibold">{r.mine ? "" : `${r.person_name} · `}{dmy(r.from_date)}{r.to_date !== r.from_date ? ` to ${dmy(r.to_date)}` : ""}
+        <p className="font-semibold">{`${r.person_name} · `}{dmy(r.from_date)}{r.to_date !== r.from_date ? ` to ${dmy(r.to_date)}` : ""}
           <span className="font-normal text-muted"> · {r.days} day{r.days === 1 ? "" : "s"}</span></p>
         {r.reason && <p className="text-muted">{r.reason}</p>}
         {r.decision_note && <p className="text-xs text-muted">Admin: {r.decision_note}</p>}

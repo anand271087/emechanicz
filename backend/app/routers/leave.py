@@ -18,17 +18,15 @@ def me(db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
 
 
 @router.get("/people")
-def people_options(db=Depends(get_db), admin: CurrentUser = Depends(require_admin)):
-    """Names to apply for, for admins."""
+def people_options(db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """Active ETS People: the names leave can be applied for."""
     return [{"id": p["id"], "name": p["name"], "team": p["team"]}
             for p in db.table("people").select("id, name, team, active").order("name").execute().data if p["active"]]
 
 
 @router.get("/balances/{person_id}")
 def balances(person_id: str, fy: str | None = None, db=Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    me = svc.my_person(db, user)
-    if user.role != "admin" and (me is None or me["id"] != person_id):
-        raise HTTPException(403, "You can see only your own balances.")
+    """Days taken and left per type; shown on the form for the employee picked."""
     return svc.balances(db, person_id, fy)
 
 

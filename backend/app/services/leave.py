@@ -62,8 +62,9 @@ def balances(db, person_id: str, fy: str | None = None) -> list[dict]:
 
 def _shape(r: dict, user: CurrentUser) -> dict:
     p = r.get("people") or {}
+    own = bool(p.get("user_id")) and p.get("user_id") == user.id
     return {**r, "person_name": p.get("name", ""), "team": p.get("team", ""),
-            "mine": bool(p.get("user_id")) and p.get("user_id") == user.id}
+            "mine": own or r.get("requested_by") == user.id}  # their own leave, or leave they entered for someone
 
 
 def fetch(db, lid: str, user: CurrentUser) -> dict:
@@ -74,14 +75,19 @@ def fetch(db, lid: str, user: CurrentUser) -> dict:
 
 
 def list_requests(db, user: CurrentUser, status: str = "", person_id: str = "") -> list[dict]:
-    """Admins see everyone's requests; members their own."""
+    """Admins see everyone's requests; members those they entered and those for their own name."""
     q = db.table("leave_requests").select(SELECT).order("from_date", desc=True)
     if user.role != "admin":
         me = my_person(db, user)
-        if me is None:
-            return []
-        q = q.eq("person_id", me["id"])
-    elif person_id:
+        rows = {}
+        for col, val in (("requested_by", user.id), ("person_id", me["id"] if me else None)):
+            if val:
+                qq = db.table("leave_requests").select(SELECT).eq(col, val)
+                if status:
+                    qq = qq.eq("status", status)
+                rows.update({r["id"]: r for r in qq.limit(2000).execute().data})
+        return [_shape(r, user) for r in sorted(rows.values(), key=lambda r: r["from_date"], reverse=True)]
+    if person_id:
         q = q.eq("person_id", person_id)
     if status:
         q = q.eq("status", status)
@@ -116,12 +122,12 @@ def calendar(db, user: CurrentUser, start: date, end: date) -> list[dict]:
 
 def apply(db, body: LeaveIn, user: CurrentUser) -> dict:
     admin = user.role == "admin"
-    if body.person_id and admin:
+    if body.person_id:  # anyone may pick the name; a member's request still waits for an admin
         person = _person(db, body.person_id)
     else:
         person = my_person(db, user)
         if person is None:
-            raise HTTPException(409, "You're not linked to a name in the People list yet. Ask an admin to link your login.")
+            raise HTTPException(422, "Pick the employee the leave is for.")
     if not person.get("active", True):
         raise HTTPException(422, f"{person['name']} is marked as no longer working here.")
     if body.to_date < body.from_date:

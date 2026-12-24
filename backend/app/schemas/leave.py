@@ -41,7 +41,7 @@ class LeaveIn(BaseModel):
     from_date: date
     to_date: date
     reason: str = ""
-    person_id: str | None = None   # admins apply for anyone; members always for themselves
+    person_id: str | None = None   # the employee, picked from ETS People (empty = the caller's linked name)
 
 
 class LeaveDecisionIn(BaseModel):

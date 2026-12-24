@@ -121,7 +121,7 @@ def test_count_days_skips_weekly_off():
 
 def test_member_applies_with_notice_rule():
     c, db = make_client(role="user", modules=["leave"])
-    assert ask(c).status_code == 409  # not linked in People yet
+    assert ask(c).status_code == 422  # no name picked and not linked in People
     setup_people(db)
     r = ask(c, f="2026-12-08", to="2026-12-08")
     assert r.status_code == 422 and "at least 2 days" in r.json()["detail"] and "09-12-2026" in r.json()["detail"]
@@ -136,13 +136,28 @@ def test_member_applies_with_notice_rule():
     assert clash.status_code == 409 and "already has leave" in clash.json()["detail"]
     assert ask(c, f="2026-12-12", to="2026-12-10").status_code == 422
     assert ask(c, f="2026-12-13", to="2026-12-13").status_code == 422  # a Sunday only
-    # A member can't apply for someone else: person_id is ignored.
-    assert ask(c, t="sick", f="2026-12-21", to="2026-12-21", person_id="other").json()["person_id"] == "me"
+    # A member may pick another employee's name: it still waits for an admin, and they can see and cancel it.
+    other = ask(c, t="sick", f="2026-12-21", to="2026-12-21", person_id="other")
+    assert other.status_code == 201 and other.json()["person_id"] == "other"
+    assert other.json()["status"] == "pending" and other.json()["mine"]
     mine = c.get(f"{L}/me").json()
     casual = next(b for b in mine["balances"] if b["leave_type"] == "casual")
     assert (casual["allowance"], casual["pending"], casual["left"]) == (12, 5, 7)
-    assert c.get(f"{L}/balances/other").status_code == 403
-    assert all(r["person_id"] == "me" for r in c.get(f"{L}/requests").json())
+    assert c.get(f"{L}/balances/other").status_code == 200
+    assert [p["id"] for p in c.get(f"{L}/people").json()]  # the names to pick from
+    assert {r["person_id"] for r in c.get(f"{L}/requests").json()} == {"me", "other"}
+    assert c.post(f"{L}/requests/{other.json()['id']}/cancel").json()["status"] == "cancelled"
+
+
+def test_member_without_a_login_link_picks_the_name():
+    c, db = make_client(role="user", modules=["leave"], user_id="shared")
+    setup_people(db)
+    r = ask(c, t="sick", f="2026-12-07", to="2026-12-07", person_id="me")
+    assert r.status_code == 201 and r.json()["status"] == "pending" and r.json()["person_name"] == "Ravi"
+    # someone else's leave entered by another login isn't listed for this one
+    db.tables["leave_requests"].append({**db.tables["leave_requests"][0], "id": "x2", "requested_by": "u9",
+                                        "from_date": "2026-12-30", "to_date": "2026-12-30"})
+    assert [x["id"] for x in c.get(f"{L}/requests").json()] == [r.json()["id"]]
 
 
 def test_admin_approves_rejects_and_enters_for_others():
